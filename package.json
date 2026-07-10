@@ -1,0 +1,23 @@
+{
+  "name": "nara",
+  "version": "0.1.0",
+  "private": true,
+  "description": "나라장터 발주계획 검색 화면 (g2b-order-plan-search 스킬 연동)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "next": "^15.3.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.0"
+  }
+}
