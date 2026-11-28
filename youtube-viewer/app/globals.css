@@ -140,3 +140,5 @@ html, body { overflow-x: hidden; }
 a.pill { color: var(--text); text-decoration: none; }
 .pill.on, .pill.on:hover:not(:disabled) { background: var(--text); color: #0f0f0f; }
 @media (hover: none) { button:hover:not(:disabled) { background: var(--surface2); } .pill.on:hover { background: var(--text); } }
+.cast-btn { display: block; margin: 10px 0 6px; padding: 12px 14px; border-radius: 10px; text-align: center; font-weight: 700;
+  background: var(--primary); color: #0f0f0f; text-decoration: none; border: 0; }
