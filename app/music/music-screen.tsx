@@ -4,9 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   appleMusicSearchUrl,
   formatDuration,
-  itunesJsonp,
-  itunesUrl,
-  normalize,
   type Country,
   type Entity,
   type MusicItem,
@@ -84,7 +81,6 @@ export default function MusicScreen() {
   const [plFilter, setPlFilter] = useState("");
   const [recent, setRecent] = useState<string[]>([]);
   const [toast, setToast] = useState("");
-  const [diagText, setDiagText] = useState("");
   // 미리듣기
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<MusicItem | null>(null);
@@ -115,36 +111,11 @@ export default function MusicScreen() {
     setKeyword("");
     const all = { country, ...params };
     try {
-      let list: MusicItem[] | null = null;
-      const diag: string[] = [];
-      const url = itunesUrl(all);
-      // 1순위: 기기에서 Apple에 직접 조회 (CORS fetch → JSONP 순)
-      try {
-        const r = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-        const b = await r.json();
-        list = (Array.isArray(b?.results) ? b.results : []).map(normalize).filter((x: MusicItem | null): x is MusicItem => !!x && !!x.id);
-        diag.push(`fetch:${r.status}:${b?.resultCount}`);
-      } catch (e) {
-        diag.push(`fetch:err:${e instanceof Error ? e.name + "/" + e.message : String(e)}`.slice(0, 80));
-      }
-      if (list === null) {
-        try {
-          list = await itunesJsonp(url);
-          diag.push(`jsonp:${list.length}`);
-        } catch (e) {
-          diag.push(`jsonp:err:${e instanceof Error ? e.message : String(e)}`);
-        }
-      }
-      // 2순위: 서버 중계 (/api/music) — 진단 정보를 함께 보내 서버 로그에 남김
-      if (list === null || list.length === 0) {
-        const res = await fetch(`/api/music?${new URLSearchParams({ ...all, diag: diag.join(" | ") })}`);
-        const body = await res.json();
-        if (!res.ok) throw new Error(body?.message ?? "검색에 실패했습니다.");
-        list = body.items ?? [];
-      }
-      setItems(list ?? []);
+      const res = await fetch(`/api/music?${new URLSearchParams(all)}`);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.message ?? "검색에 실패했습니다.");
+      setItems(body.items ?? []);
       setHeading(title);
-      setDiagText(diag.join(" | "));
     } catch (e) {
       setItems([]);
       setError(e instanceof Error ? e.message : "검색에 실패했습니다.");
@@ -409,9 +380,6 @@ export default function MusicScreen() {
           )}
 
           {error && <div className={s.error}>{error}</div>}
-          {heading && !loading && items.length === 0 && diagText && (
-            <p className={s.muted}>진단 정보: {diagText} · UA: {typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 90) : ""}</p>
-          )}
 
           {!heading && !error && (
             <div className={s.empty}>

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { COUNTRIES, ENTITIES, normalize, type Country, type Entity, type MusicItem } from "@/lib/music";
+import { COUNTRIES, ENTITIES, catalogCountry, localizeUrl, normalize, type Country, type Entity, type MusicItem } from "@/lib/music";
 
 // 브라우저에서 itunes.apple.com을 직접 호출하면 CORS/네트워크 정책에 막힐 수 있어 서버에서 중계한다.
 // GET /api/music?mode=search&term=아이유&entity=song&country=kr&limit=50
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   if (!COUNTRIES.includes(country)) return bad("지원하지 않는 국가입니다.");
 
   // lang은 en_us / ja_jp만 공식 지원 (ko_kr 등 미지원 값은 빈 결과의 원인이 될 수 있어 생략)
-  const q = new URLSearchParams({ country });
+  const q = new URLSearchParams({ country: catalogCountry(country) });
   let path: string;
 
   if (mode === "search") {
@@ -75,20 +75,11 @@ export async function GET(request: NextRequest) {
     } catch {
       console.error(`[music] non-JSON upstream body: ${text.slice(0, 200)}`);
     }
-    const diag = p.get("diag");
-    if (diag) console.log(`[music] client diag: ${diag.slice(0, 300)} | ua=${request.headers.get("user-agent")?.slice(0, 120)}`);
     console.log(`[music] ${path} ${q.get("term") ?? q.get("id")} -> ${res.status}, resultCount=${body?.resultCount}`);
     const items = (Array.isArray(body?.results) ? body.results : [])
       .map(normalize)
-      .filter((x: MusicItem | null): x is MusicItem => !!x && !!x.id);
-    if (!items.length && country !== "us") {
-      // 진단: 국가 스토어 문제인지 확인하기 위해 us 스토어 결과 수만 로그로 남김
-      const probe = new URLSearchParams(q);
-      probe.set("country", "us");
-      const pr = await fetch(`${BASE}${path}?${probe}`, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" }).catch(() => null);
-      const pb = pr ? await pr.json().catch(() => null) : null;
-      console.log(`[music] probe country=us -> ${pr?.status}, resultCount=${pb?.resultCount}`);
-    }
+      .filter((x: MusicItem | null): x is MusicItem => !!x && !!x.id)
+      .map((x: MusicItem) => ({ ...x, url: localizeUrl(x.url, country) }));
     if (items.length) cache.set(key, { expires: Date.now() + TTL_MS, items }); // 빈 결과는 캐시하지 않음
     if (cache.size > 300) {
       const now = Date.now();
