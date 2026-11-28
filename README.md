@@ -60,3 +60,8 @@ Apple 공개 검색 API(iTunes Search API, 인증 키 불필요)로 Apple Music 
 BFF: `GET /api/music?mode=search&term=…&entity=song|album|musicArtist|musicVideo&country=kr`,
 `GET /api/music?mode=lookup&id=…` (10분 인메모리 캐시).
 Apple Music 보관함에 직접 쓰기·공식 플레이리스트 API 검색은 Apple Developer 토큰(MusicKit)이 필요해 v1 범위에서 제외.
+
+운영 메모 (2026-11):
+- iTunes Search API는 `country=kr`로 조회 시 0건을 반환한다. 한국은 `us` 카탈로그로 검색하고 링크만 `music.apple.com/kr/`로 변환한다 (`lib/music.ts`의 `catalogCountry`, `localizeUrl`).
+- iOS Safari에서 브라우저가 itunes.apple.com을 직접 호출하면 차단(Load failed)되므로 서버 중계(`/api/music`)만 사용한다.
+- 배포: Vercel 프로젝트 `nara` → https://nara-eight-sand.vercel.app/music
