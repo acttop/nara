@@ -7,7 +7,7 @@ import { COUNTRIES, ENTITIES, catalogCountry, localizeUrl, normalize, type Count
 //
 // 한국(kr) 처리 (2026-11 Vercel 빌드 환경에서 확인):
 // - search는 country=kr이면 0건 → us 카탈로그로 검색
-// - lookup은 country=kr이 정상 동작하며 한글 제목을 돌려줌 ("Through the Night / IU" → "밤편지 / 아이유")
+// - ID 지정 lookup은 country=kr이 정상 동작하며 한글 제목을 돌려줌 (단, 앨범 수록곡 lookup은 kr에서 앨범만 반환) ("Through the Night / IU" → "밤편지 / 아이유")
 // → us로 검색한 뒤 결과 ID를 kr로 다시 조회해 한글 제목·한국 링크로 덮어쓰고, kr에 없는 항목은 표시한다.
 const BASE = "https://itunes.apple.com";
 const TIMEOUT_MS = 10_000;
@@ -100,7 +100,8 @@ export async function GET(request: NextRequest) {
   } else if (mode === "lookup") {
     const id = p.get("id") ?? "";
     if (!/^\d{1,15}$/.test(id)) return bad("id가 올바르지 않습니다.");
-    q = new URLSearchParams({ country, id, entity: p.get("entity") === "album" ? "album" : "song", limit: "50" });
+    // kr 앨범 lookup은 수록곡 없이 앨범 1건만 돌려준다(2026-11 확인) → 검색과 같이 us로 조회 후 현지화
+    q = new URLSearchParams({ country: catalogCountry(country), id, entity: p.get("entity") === "album" ? "album" : "song", limit: "50" });
     path = "/lookup";
   } else {
     return bad("mode는 search 또는 lookup이어야 합니다.");
@@ -114,7 +115,9 @@ export async function GET(request: NextRequest) {
 
   try {
     let items = await itunes(path, q);
-    if (path === "/search" && q.get("country") !== country && items.length) {
+    // lookup 결과의 첫 항목은 조회 대상(앨범/아티스트) 자신이므로 곡만 남긴다
+    if (path === "/lookup" && q.get("entity") === "song") items = items.filter((x) => x.type === "song" || x.type === "video");
+    if (q.get("country") !== country && items.length) {
       items = await localize(items, country);
     }
     console.log(`[music] ${path} ${q.get("term") ?? q.get("id")} (${country}) -> ${items.length}`);
