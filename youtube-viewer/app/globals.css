@@ -149,3 +149,5 @@ a.pill { color: var(--text); text-decoration: none; }
 .tag.warn { background: #4d3a12; color: #f6cf72; }
 .sub-btn { display: block; margin: 8px 0 4px; padding: 9px 12px; border-radius: 10px; text-align: center; font-size: 13px;
   background: var(--surface2); color: var(--text); text-decoration: none; }
+.lock-btn { display: block; width: 100%; margin: 10px 0 6px; padding: 11px 12px; border-radius: 10px; font-weight: 700; border: 0; background: var(--surface2); }
+.lock-btn.on, .lock-btn.on:hover:not(:disabled) { background: var(--primary); color: #0f0f0f; }
