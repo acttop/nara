@@ -15,6 +15,16 @@ export type ShowSummary = {
   overview: string;
 };
 
+export type Credit = ShowSummary & { role: string; episodes: number; guest: boolean };
+
+export type PersonResult = {
+  id: number;
+  name: string;
+  profile: string | null;
+  department: string | null;
+  credits: Credit[];
+};
+
 export type Provider = {
   id: number;
   name: string;
@@ -48,6 +58,11 @@ export function providerUrl(id: number, showName: string, fallback: string | nul
   const q = encodeURIComponent(showName);
   const fn = PROVIDER_SEARCH[id];
   return fn ? fn(q) : fallback ?? `https://www.google.com/search?q=${q}+다시보기`;
+}
+
+// 띄어쓰기·대소문자 무시 비교 ("유 재석" == "유재석")
+export function norm(v: string): string {
+  return v.replace(/\s+/g, "").toLowerCase();
 }
 
 export function img(path: string | null | undefined, size = "w342"): string | null {

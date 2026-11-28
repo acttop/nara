@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { Provider, ShowDetail, ShowSummary } from "@/lib/tv";
+import type { Credit, PersonResult, Provider, ShowDetail, ShowSummary } from "@/lib/tv";
 import s from "./tv.module.css";
 
 const TYPE_LABEL: Record<Provider["type"], string> = {
@@ -18,6 +18,7 @@ export default function TvScreen() {
   const sp = useSearchParams();
   const [input, setInput] = useState(sp.get("q") ?? "");
   const [results, setResults] = useState<ShowSummary[] | null>(null);
+  const [person, setPerson] = useState<PersonResult | null>(null);
   const [detail, setDetail] = useState<ShowDetail | null>(null);
   const [loading, setLoading] = useState<"search" | "detail" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,9 +34,11 @@ export default function TvScreen() {
       const body = await res.json();
       if (!res.ok) throw new Error(body.message);
       setResults(body.results);
+      setPerson(body.person ?? null);
     } catch (e) {
       setError((e as Error).message || "검색 실패");
       setResults(null);
+      setPerson(null);
     } finally {
       setLoading(null);
     }
@@ -60,7 +63,10 @@ export default function TvScreen() {
 
   useEffect(() => {
     if (q) runSearch(q);
-    else setResults(null);
+    else {
+      setResults(null);
+      setPerson(null);
+    }
   }, [q, runSearch]);
 
   useEffect(() => {
@@ -82,7 +88,7 @@ export default function TvScreen() {
     <main className={s.wrap}>
       <header className={s.header}>
         <h1 className={s.title}>TV 다시보기 찾기</h1>
-        <p className={s.sub}>프로그램명을 입력하면 어디서 볼 수 있는지 알려드려요</p>
+        <p className={s.sub}>프로그램명·출연자로 다시보기를 찾아드려요</p>
       </header>
 
       <form className={s.search} onSubmit={submit} role="search">
@@ -90,8 +96,8 @@ export default function TvScreen() {
           className={s.input}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="예: 나 혼자 산다, 런닝맨, 유 퀴즈 온 더 블럭"
-          aria-label="프로그램명"
+          placeholder="프로그램명 또는 출연자 (예: 런닝맨, 유재석)"
+          aria-label="프로그램명 또는 출연자"
           autoFocus
         />
         <button className={s.button} type="submit" disabled={!input.trim()}>
@@ -148,30 +154,71 @@ export default function TvScreen() {
 
       {loading && <p className={s.muted}>{loading === "search" ? "검색 중…" : "불러오는 중…"}</p>}
 
-      {results && results.length === 0 && !loading && <p className={s.muted}>“{q}” 검색 결과가 없습니다.</p>}
+      {results && results.length === 0 && !person && !loading && <p className={s.muted}>“{q}” 검색 결과가 없습니다.</p>}
+
+      {person && person.credits.length > 0 && (
+        <section className={s.section}>
+          <h2 className={s.sectionTitle}>
+            {person.profile && <img className={s.avatar} src={person.profile} alt="" />}
+            {person.name} 출연작 <span className={s.count}>{person.credits.length}</span>
+          </h2>
+          <Grid items={person.credits} activeId={id} q={q} onOpen={open} />
+        </section>
+      )}
 
       {results && results.length > 0 && (
-        <ul className={s.grid}>
-          {results.map((r) => (
-            <li key={r.id}>
-              <a
-                className={`${s.card} ${String(r.id) === id ? s.active : ""}`}
-                href={`/tv?q=${encodeURIComponent(q)}&id=${r.id}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  open(r.id);
-                }}
-              >
-                <div className={s.posterBox}>
-                  {r.poster ? <img src={r.poster} alt="" className={s.poster} loading="lazy" /> : <div className={s.noPoster}>No Image</div>}
-                </div>
-                <span className={s.cardTitle}>{r.name}</span>
-                <span className={s.cardYear}>{r.firstAirDate?.slice(0, 4) ?? ""}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
+        <section className={s.section}>
+          {person && person.credits.length > 0 && <h2 className={s.sectionTitle}>프로그램명 검색 결과</h2>}
+          <Grid items={results} activeId={id} q={q} onOpen={open} />
+        </section>
       )}
     </main>
+  );
+}
+
+function Grid({
+  items,
+  activeId,
+  q,
+  onOpen,
+}: {
+  items: (ShowSummary | Credit)[];
+  activeId: string | null;
+  q: string;
+  onOpen: (id: number) => void;
+}) {
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <ul className={s.grid}>
+      {items.map((r) => {
+        const credit = "guest" in r ? r : null;
+        return (
+          <li key={r.id}>
+            <a
+              className={`${s.card} ${String(r.id) === activeId ? s.active : ""}`}
+              href={`/tv?q=${encodeURIComponent(q)}&id=${r.id}`}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpen(r.id);
+              }}
+            >
+              <div className={s.posterBox}>
+                {r.poster ? <img src={r.poster} alt="" className={s.poster} loading="lazy" /> : <div className={s.noPoster}>No Image</div>}
+                {credit?.guest && <span className={s.guest}>게스트</span>}
+              </div>
+              <span className={s.cardTitle}>{r.name}</span>
+              <span className={s.cardYear}>
+                {[
+                  r.firstAirDate && r.firstAirDate > today ? "방영예정" : r.firstAirDate?.slice(0, 4),
+                  credit && credit.episodes > 0 ? `${credit.episodes}회 출연` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
