@@ -1019,37 +1019,49 @@ function Player({
 
             {panel === "tv" && (
               <div className="pv-help">
-                <b>크롬캐스트 · TV로 보기</b>
-                <a className="cast-btn" href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer" onClick={openInYouTubeAt}>
-                  ▶ YouTube 앱에서 이어보기 (지금 위치부터)
-                </a>
-                <span className="muted small">YouTube 앱이 열리면 화면 위쪽의 전송(📡) 아이콘 → 크롬캐스트/TV를 선택하세요.</span>
-                <ul>
-                  {platform === "ios" && (
-                    <>
+                <b>TV로 보기</b>
+                <div className="tv-opt good">
+                  <div className="tv-head">
+                    <span className="tag good">추천 · 광고 적음</span> 화면 미러링
+                  </div>
+                  <span className="muted small">MyTube 화면을 그대로 TV에 비추는 방식이라 광고 수준이 지금 앱과 같습니다.</span>
+                  <ul>
+                    {platform === "ios" && (
+                      <>
+                        <li>
+                          <b>AirPlay TV</b>(애플TV, AirPlay 지원 삼성·LG TV): 영상 전체화면 → <b>AirPlay</b> 아이콘 → TV 선택
+                        </li>
+                        <li>
+                          <b>크롬캐스트:</b> 아이폰은 웹에서 크롬캐스트로 바로 보낼 수 없습니다(애플 정책). 크롬캐스트에 미러링 수신 앱(예:
+                          Replica)을 설치하면 아이폰 <b>화면 미러링</b>으로 비출 수 있습니다.
+                        </li>
+                      </>
+                    )}
+                    {platform === "android" && (
                       <li>
-                        <b>아이폰:</b> 애플 정책상 Safari 등 웹 브라우저에서는 크롬캐스트 전송이 지원되지 않아, 위 버튼으로 YouTube 앱에서
-                        전송하는 방식입니다.
+                        빠른 설정 → <b>화면 전송/스마트뷰</b> → 크롬캐스트 선택 → MyTube에서 재생(전체화면 권장)
                       </li>
+                    )}
+                    {platform === "desktop" && (
                       <li>
-                        <b>AirPlay TV</b>(애플TV, AirPlay 지원 삼성·LG TV)는 이 앱에서 바로 가능: 영상 전체화면 → AirPlay 아이콘 → TV
-                        선택.
+                        크롬 메뉴 ⋮ → <b>전송…</b> → 소스에서 <b>탭 전송</b> → 크롬캐스트 선택 → 영상 전체화면
                       </li>
-                    </>
-                  )}
-                  {platform === "android" && (
-                    <li>
-                      <b>안드로이드:</b> 위 버튼으로 YouTube 앱에서 전송하거나, 영상 플레이어 오른쪽 위에 전송 아이콘이 보이면 바로 누르세요.
-                    </li>
-                  )}
-                  {platform === "desktop" && (
-                    <li>
-                      <b>PC 크롬:</b> 영상 플레이어의 전송 아이콘을 누르거나, 크롬 메뉴 ⋮ → <b>전송…</b> → 크롬캐스트 선택(탭 전체 전송).
-                    </li>
-                  )}
-                  <li>TV와 휴대폰/PC가 같은 와이파이에 연결돼 있어야 합니다.</li>
-                </ul>
-                <span className="muted small">TV에서 재생되는 동안의 광고 여부는 TV 쪽 YouTube 정책을 따릅니다.</span>
+                    )}
+                    <li>TV와 기기가 같은 와이파이에 있어야 하며, 기기 화면이 켜져 있어야 계속 재생됩니다.</li>
+                  </ul>
+                </div>
+                <div className="tv-opt">
+                  <div className="tv-head">
+                    <span className="tag warn">광고 나올 수 있음</span> YouTube 앱으로 전송
+                  </div>
+                  <span className="muted small">
+                    화질이 가장 좋고 휴대폰을 꺼도 되지만, YouTube 앱·TV가 직접 재생하므로 Premium이 아니면 광고가 나옵니다.
+                  </span>
+                  <a className="sub-btn" href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer" onClick={openInYouTubeAt}>
+                    YouTube 앱에서 이어보기 (지금 위치부터) ↗
+                  </a>
+                  <span className="muted small">앱이 열리면 위쪽의 전송 아이콘 → 크롬캐스트/TV 선택</span>
+                </div>
               </div>
             )}
 
