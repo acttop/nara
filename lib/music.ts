@@ -96,3 +96,55 @@ export function formatDuration(ms?: number): string {
 export function appleMusicSearchUrl(term: string, country: string): string {
   return `https://music.apple.com/${country}/search?term=${encodeURIComponent(term)}`;
 }
+
+/** 화면 파라미터(mode/term/entity/id/attribute/country/limit)를 iTunes API URL로 변환 */
+export function itunesUrl(p: Record<string, string>): string {
+  const q = new URLSearchParams({ country: p.country ?? "kr" });
+  if (p.mode === "lookup") {
+    q.set("id", p.id);
+    q.set("entity", p.entity === "album" ? "album" : "song");
+    q.set("limit", "50");
+    return `https://itunes.apple.com/lookup?${q}`;
+  }
+  q.set("term", p.term);
+  q.set("media", p.entity === "musicVideo" ? "musicVideo" : "music");
+  q.set("entity", p.entity ?? "song");
+  q.set("limit", p.limit ?? "50");
+  if (p.attribute) q.set("attribute", p.attribute);
+  return `https://itunes.apple.com/search?${q}`;
+}
+
+/**
+ * 브라우저에서 iTunes API를 공식 지원 JSONP(callback 파라미터)로 호출한다.
+ * 서버(Vercel)에서 호출하면 Apple이 200 + 0건을 돌려주는 현상이 있어 사용자 기기 조회를 기본으로 쓴다.
+ */
+let jsonpSeq = 0;
+export function itunesJsonp(url: string, timeoutMs = 10_000): Promise<MusicItem[]> {
+  return new Promise((resolve, reject) => {
+    const name = `__itunes_cb_${Date.now()}_${jsonpSeq++}`;
+    const script = document.createElement("script");
+    const w = window as unknown as Record<string, unknown>;
+    const cleanup = () => {
+      clearTimeout(timer);
+      delete w[name];
+      script.remove();
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("timeout"));
+    }, timeoutMs);
+    w[name] = (body: { results?: unknown[] }) => {
+      cleanup();
+      const items = (Array.isArray(body?.results) ? body.results : [])
+        .map(normalize)
+        .filter((x): x is MusicItem => !!x && !!x.id);
+      resolve(items);
+    };
+    script.onerror = () => {
+      cleanup();
+      reject(new Error("network"));
+    };
+    script.src = `${url}&callback=${name}`;
+    document.head.appendChild(script);
+  });
+}

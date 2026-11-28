@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   appleMusicSearchUrl,
   formatDuration,
+  itunesJsonp,
+  itunesUrl,
   type Country,
   type Entity,
   type MusicItem,
@@ -109,11 +111,23 @@ export default function MusicScreen() {
     setError("");
     setGenre("");
     setKeyword("");
+    const all = { country, ...params };
     try {
-      const res = await fetch(`/api/music?${new URLSearchParams({ country, ...params })}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body?.message ?? "검색에 실패했습니다.");
-      setItems(body.items ?? []);
+      let list: MusicItem[] | null = null;
+      // 1순위: 기기에서 Apple에 직접 조회 (JSONP)
+      try {
+        list = await itunesJsonp(itunesUrl(all));
+      } catch {
+        list = null;
+      }
+      // 2순위: 서버 중계 (/api/music)
+      if (list === null) {
+        const res = await fetch(`/api/music?${new URLSearchParams(all)}`);
+        const body = await res.json();
+        if (!res.ok) throw new Error(body?.message ?? "검색에 실패했습니다.");
+        list = body.items ?? [];
+      }
+      setItems(list ?? []);
       setHeading(title);
     } catch (e) {
       setItems([]);
