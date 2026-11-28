@@ -74,14 +74,52 @@ async function findPerson(q: string, hasShows: boolean): Promise<PersonResult | 
   };
 }
 
+// 띄어쓰기 없이 입력해도 찾도록 보완 검색
+// TMDB는 "놀면뭐하니"는 0건이지만 "놀면"은 찾으므로, 검색어 앞부분(접두어)으로 여러 번 검색한 뒤
+// 띄어쓰기를 무시한 제목이 검색어를 포함하는 결과만 골라낸다.
+const MIN_PREFIX = 2;
+const MAX_PREFIX_TRIES = 6;
+
+function matches(r: TmdbShow, nq: string): boolean {
+  return norm(r.name).includes(nq) || norm(r.original_name).includes(nq);
+}
+
+async function searchShows(q: string): Promise<TmdbShow[]> {
+  const first = await tmdb<TmdbSearch<TmdbShow>>("/search/tv", { query: q, language: "ko-KR", page: "1" });
+  const nq = norm(q);
+  if (nq.length <= MIN_PREFIX || first.results.some((r) => matches(r, nq))) return first.results;
+
+  const compact = q.replace(/\s+/g, "");
+  const prefixes: string[] = [];
+  for (let len = compact.length - 1; len >= MIN_PREFIX && prefixes.length < MAX_PREFIX_TRIES; len--) {
+    prefixes.push(compact.slice(0, len));
+  }
+  const tries = await Promise.allSettled(
+    prefixes.map((p) => tmdb<TmdbSearch<TmdbShow>>("/search/tv", { query: p, language: "ko-KR", page: "1" })),
+  );
+  const found: TmdbShow[] = [];
+  const seen = new Set(first.results.map((r) => r.id));
+  for (const t of tries) {
+    if (t.status !== "fulfilled") continue;
+    for (const r of t.value.results) {
+      if (!seen.has(r.id) && matches(r, nq)) {
+        seen.add(r.id);
+        found.push(r);
+      }
+    }
+  }
+  // 보완 검색으로 찾은 정확한 결과를 앞에, 원래 결과를 뒤에
+  return [...found.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)), ...first.results];
+}
+
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get("q")?.trim() ?? "";
   if (q.length < 1 || q.length > 100) {
     return NextResponse.json({ error: "bad_request", message: "프로그램명이나 출연자를 입력해 주세요." }, { status: 400 });
   }
   try {
-    const shows = await tmdb<TmdbSearch<TmdbShow>>("/search/tv", { query: q, language: "ko-KR", page: "1" });
-    const results = shows.results.slice(0, 12).map(toSummary);
+    const shows = await searchShows(q);
+    const results = shows.slice(0, 12).map(toSummary);
     let person: PersonResult | null = null;
     try {
       person = await findPerson(q, results.length > 0);
