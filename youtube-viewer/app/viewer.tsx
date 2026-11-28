@@ -766,6 +766,36 @@ function ChannelRow({
 }
 
 // ───────────────────────── 플레이어 ─────────────────────────
+// YouTube IFrame Player API 사용: 끝나면 자동 다음, 백그라운드로 가면 재생 재시도
+
+declare global {
+  interface Window {
+    YT?: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+let ytApi: Promise<any> | null = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+function loadYT() {
+  if (ytApi) return ytApi;
+  ytApi = new Promise((resolve) => {
+    if (window.YT?.Player) return resolve(window.YT);
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      prev?.();
+      resolve(window.YT);
+    };
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    s.onerror = () => (ytApi = null);
+    document.head.appendChild(s);
+  });
+  return ytApi;
+}
+
+const YT_PLAYING = 1;
+const YT_PAUSED = 2;
+const YT_ENDED = 0;
 
 function Player({
   list,
@@ -785,6 +815,93 @@ function Player({
   const v = list[index];
   const hasPrev = index > 0;
   const hasNext = index < list.length - 1;
+  const fav = !!v.channelId && favIds.has(v.channelId);
+
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const loadedId = useRef(v.id);
+  const wasPlaying = useRef(false);
+  const [fallback, setFallback] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [autoNext, setAutoNext] = useState(() => {
+    try {
+      return localStorage.getItem("mytube:autoNext") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const latest = useRef({ index, list, autoNext, onNavigate });
+  latest.current = { index, list, autoNext, onNavigate };
+
+  // 플레이어는 한 번만 만들고, 영상이 바뀌면 loadVideoById 로 교체 (백그라운드 연속 재생에 유리)
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => !playerRef.current && setFallback(true), 8000);
+    loadYT().then((YT) => {
+      if (cancelled || !wrapRef.current) return;
+      const el = document.createElement("div");
+      wrapRef.current.appendChild(el);
+      playerRef.current = new YT.Player(el, {
+        host: "https://www.youtube-nocookie.com",
+        videoId: loadedId.current,
+        playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3 },
+        events: {
+          onStateChange: (e: { data: number }) => {
+            if (e.data === YT_PLAYING) wasPlaying.current = true;
+            else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
+            else if (e.data === YT_ENDED) {
+              wasPlaying.current = false;
+              const c = latest.current;
+              if (c.autoNext && c.index < c.list.length - 1) c.onNavigate(c.index + 1);
+            }
+          },
+        },
+      });
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      try {
+        playerRef.current?.destroy?.();
+      } catch {
+        /* ignore */
+      }
+      playerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    setExpanded(false);
+    scrollRef.current?.scrollTo({ top: 0 });
+    if (v.id === loadedId.current) return;
+    loadedId.current = v.id;
+    try {
+      playerRef.current?.loadVideoById?.(v.id);
+    } catch {
+      /* ignore */
+    }
+  }, [v.id]);
+
+  // 화면이 꺼지거나 다른 앱으로 전환되면 YouTube가 일시정지하므로 재생을 다시 시도
+  useEffect(() => {
+    const onVis = () => {
+      if (!document.hidden || !wasPlaying.current) return;
+      [150, 700, 1600].forEach((ms) =>
+        setTimeout(() => {
+          try {
+            const p = playerRef.current;
+            if (p?.getPlayerState?.() !== YT_PLAYING) p?.playVideo?.();
+          } catch {
+            /* ignore */
+          }
+        }, ms),
+      );
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -800,45 +917,128 @@ function Player({
     };
   }, [index, hasNext, hasPrev, onClose, onNavigate]);
 
+  function toggleAuto() {
+    setAutoNext((a) => {
+      try {
+        localStorage.setItem("mytube:autoNext", a ? "0" : "1");
+      } catch {
+        /* ignore */
+      }
+      return !a;
+    });
+  }
+
+  const upNext = list.slice(index + 1, index + 31);
+
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="player" onClick={(e) => e.stopPropagation()}>
-        <div className="frame">
-          <iframe
-            key={v.id}
-            src={embedUrl(v.id)}
-            title={v.title}
-            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-            allowFullScreen
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
-        </div>
-        <div className="player-info">
-          <div className="grow">
-            <div className="ptitle">{v.title}</div>
-            <div className="meta">
-              {v.channelTitle} {v.publishedAt && `· ${timeAgo(v.publishedAt)}`}
-            </div>
+    <div className="pv" ref={scrollRef} role="dialog" aria-label={v.title}>
+      <div className="pv-bar">
+        <button className="icon" onClick={onClose} aria-label="닫기">
+          ⌄
+        </button>
+        <span className="muted small">
+          {index + 1} / {list.length}
+        </span>
+        <button className="icon" onClick={onClose} aria-label="닫기">
+          ✕
+        </button>
+      </div>
+
+      <div className="pv-body">
+        <div className="pv-main">
+          <div className="pv-frame">
+            {fallback ? (
+              <iframe
+                key={v.id}
+                src={embedUrl(v.id)}
+                title={v.title}
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+              />
+            ) : (
+              <div ref={wrapRef} className="pv-host" />
+            )}
           </div>
-          {v.channelId && (
-            <button
-              className={favIds.has(v.channelId) ? "primary" : ""}
-              onClick={() => onToggleFav({ id: v.channelId, title: v.channelTitle })}
-            >
-              {favIds.has(v.channelId) ? "★ 즐겨찾기됨" : "☆ 채널 즐겨찾기"}
-            </button>
-          )}
-          <button disabled={!hasPrev} onClick={() => onNavigate(index - 1)}>
-            ◀ 이전
-          </button>
-          <button disabled={!hasNext} onClick={() => onNavigate(index + 1)}>
-            다음 ▶
-          </button>
-          <a className="btn" href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer">
-            YouTube에서 열기
-          </a>
-          <button onClick={onClose}>닫기 (Esc)</button>
+
+          <div className="pv-info">
+            <h2 className={expanded ? "pv-title open" : "pv-title"} onClick={() => setExpanded((x) => !x)}>
+              {v.title}
+            </h2>
+            <div className="meta">
+              {v.channelTitle}
+              {v.publishedAt && ` · ${timeAgo(v.publishedAt)}`}
+            </div>
+
+            <div className="pv-actions">
+              {v.channelId && (
+                <button
+                  className={fav ? "pill on" : "pill"}
+                  onClick={() => onToggleFav({ id: v.channelId, title: v.channelTitle })}
+                >
+                  {fav ? "★ 즐겨찾기됨" : "☆ 즐겨찾기"}
+                </button>
+              )}
+              <button className="pill" disabled={!hasPrev} onClick={() => onNavigate(index - 1)}>
+                ⏮ 이전
+              </button>
+              <button className="pill" disabled={!hasNext} onClick={() => onNavigate(index + 1)}>
+                다음 ⏭
+              </button>
+              <button className={autoNext ? "pill on" : "pill"} onClick={toggleAuto}>
+                자동 다음 {autoNext ? "ON" : "OFF"}
+              </button>
+              <button className={showHelp ? "pill on" : "pill"} onClick={() => setShowHelp((h) => !h)}>
+                🎧 백그라운드 재생
+              </button>
+              <a className="pill" href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer">
+                YouTube ↗
+              </a>
+            </div>
+
+            {showHelp && (
+              <div className="pv-help">
+                <b>화면을 끄거나 다른 앱을 써도 계속 듣는 방법</b>
+                <ul>
+                  <li>
+                    <b>아이폰 (작은 화면 띄우기):</b> 영상 오른쪽 아래 전체화면 버튼 → 전체화면에서 PiP(작은 창) 버튼 → 홈으로
+                    나가도 작은 창으로 계속 재생됩니다.
+                  </li>
+                  <li>
+                    <b>아이폰 (화면 잠금):</b> 잠그면 멈출 수 있습니다. 앱이 자동으로 다시 재생을 시도하고, 그래도 멈추면 잠금 화면의
+                    ▶ 버튼을 누르세요.
+                  </li>
+                  <li>
+                    <b>안드로이드 크롬:</b> 앱이 자동으로 다시 재생을 시도합니다. 멈추면 알림창의 ▶를 누르세요.
+                  </li>
+                  <li>홈 화면 아이콘으로 연 앱보다 <b>Safari/크롬에서 직접 연 탭</b>이 백그라운드 재생이 더 잘 유지됩니다.</li>
+                </ul>
+                <span className="muted small">YouTube·휴대폰 정책상 기기와 OS 버전에 따라 동작이 다를 수 있습니다.</span>
+              </div>
+            )}
+          </div>
         </div>
+
+        <aside className="pv-next">
+          <h3>다음 영상 {upNext.length > 0 && <span className="muted small">({list.length - index - 1})</span>}</h3>
+          {upNext.length === 0 ? (
+            <p className="muted small">마지막 영상입니다.</p>
+          ) : (
+            upNext.map((n, i) => (
+              <button key={n.id + i} className="next-row" onClick={() => onNavigate(index + 1 + i)}>
+                <span className="nthumb">
+                  <img src={n.thumbnail} alt="" loading="lazy" />
+                </span>
+                <span className="ntext">
+                  <span className="ntitle">{n.title}</span>
+                  <span className="meta">
+                    {n.channelTitle}
+                    {n.publishedAt && ` · ${timeAgo(n.publishedAt)}`}
+                  </span>
+                </span>
+              </button>
+            ))
+          )}
+        </aside>
       </div>
     </div>
   );
