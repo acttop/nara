@@ -141,6 +141,9 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <form method="post" action="/api/logout" className="logout">
+          <button title="로그아웃">로그아웃</button>
+        </form>
       </header>
 
       <main className="main">

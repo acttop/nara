@@ -91,6 +91,13 @@ input:focus, select:focus { outline: 2px solid var(--primary); outline-offset: -
   padding: 10px 18px; border-radius: 8px; z-index: 100; font-weight: 600; }
 
 @media (max-width: 640px) {
-  .topbar { flex-wrap: wrap; gap: 8px; padding: 10px 16px; } .main { padding: 12px 16px 40px; }
+  .topbar { gap: 6px; padding: 8px 12px; } .brand { font-size: 0; gap: 0; } .brand .logo { font-size: 14px; }
+  .tabs button { padding: 6px 9px; } .logout button { padding: 6px 4px; border: 0; font-size: 12px; } .main { padding: 12px 16px 40px; }
   .grid { grid-template-columns: 1fr; } .channel-row { flex-wrap: wrap; } .searchbar { flex-wrap: wrap; }
 }
+
+.login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.login form { width: min(360px, 100%); display: grid; gap: 12px; }
+.login .brand { justify-content: center; }
+.login p { text-align: center; margin: 0; }
+.logout { margin-left: auto; } .logout button { background: transparent; color: var(--muted); }

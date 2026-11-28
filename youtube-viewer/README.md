@@ -16,6 +16,13 @@ npm run dev                  # http://localhost:3100
 | --- | --- | --- |
 | `YOUTUBE_API_KEY` | 검색 시 | YouTube Data API v3 키. 피드/채널 추가는 키 없이 동작 |
 | `FEED_CACHE_TTL_SECONDS` | - | 채널 RSS 서버 캐시(기본 300초) |
+| `APP_PASSWORD` | 배포 시 | 접속 비밀번호. 설정하면 로그인 화면 활성화(쿠키 90일 유지) |
+
+## 배포 (Vercel)
+
+- 프로젝트: `mytube` → https://mytube-sage.vercel.app
+- 환경변수 `APP_PASSWORD`, `YOUTUBE_API_KEY`는 Vercel 프로젝트 Settings → Environment Variables에서 관리 (변경 후 Redeploy)
+- Vercel Authentication(Deployment Protection)은 꺼야 모바일에서 앱 로그인 화면이 보임
 
 ## 기능
 
