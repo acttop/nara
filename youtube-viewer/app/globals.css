@@ -101,3 +101,11 @@ input:focus, select:focus { outline: 2px solid var(--primary); outline-offset: -
 .login .brand { justify-content: center; }
 .login p { text-align: center; margin: 0; }
 .logout { margin-left: auto; } .logout button { background: transparent; color: var(--muted); }
+
+/* 긴 제목이 버튼의 nowrap 때문에 카드 폭을 밀어내 화면이 옆으로 넘치던 문제 수정 */
+.grid { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+.grid > *, .card, .card .plain { min-width: 0; width: 100%; white-space: normal; }
+.title { overflow-wrap: anywhere; }
+.meta { overflow: hidden; text-overflow: ellipsis; }
+html, body { overflow-x: hidden; }
+.thumb img { position: absolute; inset: 0; }
