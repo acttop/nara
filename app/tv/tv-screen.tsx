@@ -12,7 +12,13 @@ const TYPE_LABEL: Record<Provider["type"], string> = {
   ads: "광고형",
   rent: "대여",
   buy: "구매",
+  est: "방송사 기준",
 };
+
+// 한국 시간 기준 오늘 (YYYY-MM-DD)
+function kstToday(): string {
+  return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
 
 // ── 내 구독 OTT (이 기기 브라우저에만 저장) ──
 const SUBS_KEY = "tv.subs";
@@ -246,6 +252,9 @@ export default function TvScreen() {
             {detail.providers.length === 0 && !detail.homepage && (
               <p className={s.muted}>현재 한국에서 확인된 시청처가 없습니다.</p>
             )}
+            {detail.providers.some((p) => p.type === "est") && (
+              <p className={s.hint}>시청처 정보가 아직 없어, 방송사 기준으로 볼 수 있을 만한 곳을 안내해요.</p>
+            )}
             <div className={s.providers}>
               {[...myProviders, ...otherProviders].map((p) => (
                 <a key={p.id} className={s.provider} href={p.url} target="_blank" rel="noopener noreferrer">
@@ -264,7 +273,15 @@ export default function TvScreen() {
               )}
             </div>
 
-            {detail.seasons.length > 0 && <Episodes key={detail.id} showId={detail.id} seasons={detail.seasons} />}
+            {detail.seasons.length > 0 && (
+              <Episodes
+                key={detail.id}
+                showId={detail.id}
+                seasons={detail.seasons}
+                watch={primary ?? detail.providers[0] ?? null}
+                homepage={detail.homepage}
+              />
+            )}
 
             {detail.cast.length > 0 && (
               <>
@@ -377,11 +394,22 @@ function Trailer({ video }: { video: Video }) {
 
 const EP_PAGE = 10;
 
-function Episodes({ showId, seasons }: { showId: number; seasons: ShowDetail["seasons"] }) {
+function Episodes({
+  showId,
+  seasons,
+  watch,
+  homepage,
+}: {
+  showId: number;
+  seasons: ShowDetail["seasons"];
+  watch: Provider | null;
+  homepage: string | null;
+}) {
   const [season, setSeason] = useState(seasons[0].number);
   const [open, setOpen] = useState(false);
   const [episodes, setEpisodes] = useState<Episode[] | null>(null);
   const [limit, setLimit] = useState(EP_PAGE);
+  const [showUpcoming, setShowUpcoming] = useState(false);
   const [err, setErr] = useState(false);
 
   useEffect(() => {
@@ -390,6 +418,7 @@ function Episodes({ showId, seasons }: { showId: number; seasons: ShowDetail["se
     setEpisodes(null);
     setErr(false);
     setLimit(EP_PAGE);
+    setShowUpcoming(false);
     fetch(`/api/tv/${showId}/season/${season}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((b) => alive && setEpisodes(b.episodes))
@@ -399,13 +428,56 @@ function Episodes({ showId, seasons }: { showId: number; seasons: ShowDetail["se
     };
   }, [open, showId, season]);
 
+  const today = kstToday();
+  const aired = episodes?.filter((e) => e.airDate && e.airDate <= today) ?? [];
+  const upcoming = episodes?.filter((e) => !e.airDate || e.airDate > today).reverse() ?? []; // 가까운 회차 먼저
   const current = seasons.find((x) => x.number === season);
+  // 회차를 누르면 이동할 곳: 구독 OTT → 첫 시청처 → 방송사 홈페이지
+  const target = watch?.url ?? homepage;
+  const targetName = watch ? watch.name : homepage ? "방송사 홈페이지" : null;
+
+  const renderEp = (e: Episode, future: boolean) => {
+    const hasTitle = e.name && !/^(에피소드|Episode) \d+$/.test(e.name) && e.name.length <= 40;
+    const body = (
+      <>
+        <div className={s.epStill}>
+          {e.still ? <img src={e.still} alt="" loading="lazy" /> : <span className={s.epNum}>{e.number}</span>}
+        </div>
+        <div className={s.epBody}>
+          <div className={s.epTitle}>
+            {e.number}회{hasTitle ? ` · ${e.name}` : ""}
+            {future && <span className={s.upcomingTag}>방영예정</span>}
+          </div>
+          <div className={s.epMeta}>{[e.airDate, e.runtime ? `${e.runtime}분` : null].filter(Boolean).join(" · ")}</div>
+          {e.overview ? (
+            <p className={s.epOverview}>{e.overview}</p>
+          ) : (
+            !hasTitle && !future && <p className={s.epOverview}>줄거리 미등록</p>
+          )}
+        </div>
+      </>
+    );
+    return (
+      <li key={e.number}>
+        {target && !future ? (
+          <a className={s.ep} href={target} target="_blank" rel="noopener noreferrer" title={`${targetName}에서 보기`}>
+            {body}
+            <span className={s.epGo}>›</span>
+          </a>
+        ) : (
+          <div className={s.ep}>{body}</div>
+        )}
+      </li>
+    );
+  };
 
   return (
     <div className={s.episodes}>
       <button type="button" className={s.epToggle} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span className={s.h3inline}>회차 정보</span>
-        <span className={s.count}>{current ? `${current.episodeCount}회` : ""}</span>
+        <span className={s.count}>
+          {episodes ? `${aired.length}회 방영${upcoming.length ? ` · 총 ${episodes.length}회` : ""}` : current ? `총 ${current.episodeCount}회` : ""}
+        </span>
         <span className={s.epArrow}>{open ? "▲" : "▼"}</span>
       </button>
       {open && (
@@ -419,30 +491,27 @@ function Episodes({ showId, seasons }: { showId: number; seasons: ShowDetail["se
               ))}
             </select>
           )}
+          {targetName && episodes && aired.length > 0 && <p className={s.hint}>회차를 누르면 {targetName}(으)로 이동해요.</p>}
           {err && <p className={s.muted}>회차 정보를 불러오지 못했습니다.</p>}
           {!episodes && !err && <p className={s.muted}>불러오는 중…</p>}
+          {episodes && aired.length === 0 && <p className={s.muted}>아직 방송된 회차가 없습니다.</p>}
           {episodes && (
             <ul className={s.epList}>
-              {episodes.slice(0, limit).map((e) => (
-                <li key={e.number} className={s.ep}>
-                  <div className={s.epStill}>{e.still && <img src={e.still} alt="" loading="lazy" />}</div>
-                  <div className={s.epBody}>
-                    <div className={s.epTitle}>
-                      {e.number}회{e.name && !/^(에피소드|Episode) \d+$/.test(e.name) ? ` · ${e.name}` : ""}
-                    </div>
-                    <div className={s.epMeta}>
-                      {[e.airDate, e.runtime ? `${e.runtime}분` : null].filter(Boolean).join(" · ")}
-                    </div>
-                    {e.overview && <p className={s.epOverview}>{e.overview}</p>}
-                  </div>
-                </li>
-              ))}
+              {aired.slice(0, limit).map((e) => renderEp(e, false))}
             </ul>
           )}
-          {episodes && episodes.length > limit && (
+          {aired.length > limit && (
             <button type="button" className={s.more} onClick={() => setLimit((v) => v + EP_PAGE * 3)}>
-              더 보기 ({episodes.length - limit}회 남음)
+              이전 회차 더 보기 ({aired.length - limit}회 남음)
             </button>
+          )}
+          {upcoming.length > 0 && (
+            <>
+              <button type="button" className={s.more} onClick={() => setShowUpcoming((v) => !v)}>
+                방영 예정 {upcoming.length}회 {showUpcoming ? "접기" : "보기"}
+              </button>
+              {showUpcoming && <ul className={s.epList}>{upcoming.slice(0, 5).map((e) => renderEp(e, true))}</ul>}
+            </>
           )}
         </>
       )}

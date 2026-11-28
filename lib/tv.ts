@@ -29,7 +29,7 @@ export type Provider = {
   id: number;
   name: string;
   logo: string | null;
-  type: "flatrate" | "free" | "ads" | "rent" | "buy";
+  type: "flatrate" | "free" | "ads" | "rent" | "buy" | "est"; // est: 방송사 기준 추정
   url: string;
 };
 

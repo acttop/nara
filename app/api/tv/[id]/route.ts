@@ -62,7 +62,14 @@ const GENRE_KO: Record<string, string> = {
   "War & Politics": "전쟁·정치",
 };
 
-const TYPES: Provider["type"][] = ["flatrate", "free", "ads", "rent", "buy"];
+const TYPES: Exclude<Provider["type"], "est">[] = ["flatrate", "free", "ads", "rent", "buy"];
+
+// TMDB에 국내 시청처가 없을 때 방송사 기준으로 추정하는 OTT
+// 지상파 3사·EBS → 웨이브, CJ ENM·JTBC 계열 → 티빙
+const NETWORK_OTT: { re: RegExp; id: number; name: string }[] = [
+  { re: /^(KBS|KBS1|KBS2|KBS 1TV|KBS 2TV|MBC|SBS|EBS)$/i, id: 356, name: "웨이브" },
+  { re: /^(tvN|OCN|Mnet|JTBC|TVING|O'live|tvN STORY|XtvN)$/i, id: 1883, name: "티빙" },
+];
 const NETFLIX_IDS = new Set([8, 1796]);
 const APPLE_IDS = new Set([350, 2]);
 const VIDEO_TYPE_RANK: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3 };
@@ -121,6 +128,16 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
                 : providerUrl(p.provider_id, d.name, link),
         });
         if ((NETFLIX_IDS.has(p.provider_id) && netflixUrl) || (APPLE_IDS.has(p.provider_id) && appleUrl)) direct.push(p.provider_id);
+      }
+    }
+
+    // TMDB 시청처가 없으면 방송사 기준 추정 링크 제공
+    if (providers.length === 0) {
+      for (const n of d.networks) {
+        const m = NETWORK_OTT.find((x) => x.re.test(n.name.trim()));
+        if (m && !providers.some((p) => p.id === m.id)) {
+          providers.push({ id: m.id, name: m.name, logo: null, type: "est", url: providerUrl(m.id, d.name, link) });
+        }
       }
     }
 
