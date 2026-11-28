@@ -1,17 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
-import { img, providerUrl, tmdb, type CastMember, type Provider, type ShowDetail } from "@/lib/tv";
+import {
+  img,
+  netflixIdFromWikidata,
+  providerUrl,
+  tmdb,
+  type CastMember,
+  type Provider,
+  type Season,
+  type ShowDetail,
+  type Video,
+} from "@/lib/tv";
 
 type TmdbProvider = { provider_id: number; provider_name: string; logo_path: string | null; display_priority: number };
-type TmdbDetail = {
+type TmdbShowLite = {
   id: number;
+  origin_country?: string[];
   name: string;
   original_name: string;
   first_air_date?: string;
   poster_path?: string | null;
   overview?: string;
+};
+type TmdbDetail = TmdbShowLite & {
   homepage?: string;
   status: string;
   networks: { name: string }[];
+  genres: { name: string }[];
+  vote_average?: number;
+  vote_count?: number;
+  number_of_episodes?: number;
+  created_by?: { name: string }[];
+  seasons?: { season_number: number; name: string; episode_count: number; air_date: string | null }[];
   last_episode_to_air?: { season_number: number; episode_number: number; air_date: string; name: string } | null;
   next_episode_to_air?: { episode_number: number; air_date: string } | null;
   aggregate_credits?: {
@@ -25,9 +44,39 @@ type TmdbDetail = {
     }[];
   };
   "watch/providers"?: { results?: { KR?: Partial<Record<Provider["type"], TmdbProvider[]>> & { link?: string } } };
+  external_ids?: { wikidata_id?: string | null };
+  videos?: { results: { key: string; name: string; type: string; site: string; iso_639_1?: string; official?: boolean }[] };
+  content_ratings?: { results: { iso_3166_1: string; rating: string }[] };
+  recommendations?: { results: TmdbShowLite[] };
+};
+
+// TMDB가 한국어 번역을 주지 않는 TV 장르명 보정
+const GENRE_KO: Record<string, string> = {
+  Reality: "리얼리티",
+  Talk: "토크",
+  News: "뉴스",
+  Kids: "키즈",
+  Soap: "일일극",
+  "Sci-Fi & Fantasy": "SF·판타지",
+  "Action & Adventure": "액션·모험",
+  "War & Politics": "전쟁·정치",
 };
 
 const TYPES: Provider["type"][] = ["flatrate", "free", "ads", "rent", "buy"];
+const NETFLIX_IDS = new Set([8, 1796]);
+const VIDEO_TYPE_RANK: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3 };
+
+function pickTrailer(videos: NonNullable<TmdbDetail["videos"]>["results"]): Video | null {
+  const yt = videos.filter((v) => v.site === "YouTube");
+  if (yt.length === 0) return null;
+  yt.sort(
+    (a, b) =>
+      (a.iso_639_1 === "ko" ? 0 : 1) - (b.iso_639_1 === "ko" ? 0 : 1) ||
+      (VIDEO_TYPE_RANK[a.type] ?? 9) - (VIDEO_TYPE_RANK[b.type] ?? 9),
+  );
+  const v = yt[0];
+  return { key: v.key, name: v.name, type: v.type };
+}
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -35,9 +84,17 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "bad_request", message: "잘못된 프로그램 ID입니다." }, { status: 400 });
   }
   try {
-    const d = await tmdb<TmdbDetail>(`/tv/${id}`, { language: "ko-KR", append_to_response: "watch/providers,aggregate_credits" });
+    const d = await tmdb<TmdbDetail>(`/tv/${id}`, {
+      language: "ko-KR",
+      append_to_response: "watch/providers,aggregate_credits,external_ids,videos,content_ratings,recommendations",
+      include_video_language: "ko,en,null",
+    });
     const kr = d["watch/providers"]?.results?.KR;
     const link = kr?.link ?? null;
+    const onNetflix = TYPES.some((t) => (kr?.[t] ?? []).some((p) => NETFLIX_IDS.has(p.provider_id)));
+    const netflixId = onNetflix ? await netflixIdFromWikidata(d.external_ids?.wikidata_id) : null;
+    const netflixUrl = netflixId ? `https://www.netflix.com/title/${netflixId}` : null;
+
     const seen = new Set<number>();
     const providers: Provider[] = [];
     for (const type of TYPES) {
@@ -50,10 +107,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
           name: p.provider_name,
           logo: img(p.logo_path, "w92"),
           type,
-          url: providerUrl(p.provider_id, d.name, link),
+          url: NETFLIX_IDS.has(p.provider_id) && netflixUrl ? netflixUrl : providerUrl(p.provider_id, d.name, link),
         });
       }
     }
+
     const MAX_CAST = 12;
     const cast: CastMember[] = (d.aggregate_credits?.cast ?? [])
       .slice()
@@ -67,6 +125,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         former: (c.roles ?? []).some((r) => /former/i.test(r.character ?? "")),
       }));
 
+    const seasons: Season[] = (d.seasons ?? [])
+      .filter((x) => x.episode_count > 0)
+      .map((x) => ({ number: x.season_number, name: x.name, episodeCount: x.episode_count, airDate: x.air_date }))
+      .sort((a, b) => (a.number === 0 ? 1 : b.number === 0 ? -1 : b.number - a.number)); // 최신 시즌 먼저, 스페셜은 마지막
+
     const le = d.last_episode_to_air;
     const body: ShowDetail = {
       id: d.id,
@@ -76,7 +139,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       poster: img(d.poster_path),
       overview: d.overview ?? "",
       networks: d.networks.map((n) => n.name),
-      homepage: d.homepage || null,
+      homepage: d.homepage && !/netflix\.com|tving\.com|wavve\.com|disneyplus\.com|coupangplay\.com|watcha\.com/i.test(d.homepage) ? d.homepage : null,
       status: d.status,
       lastEpisode: le ? { season: le.season_number, episode: le.episode_number, airDate: le.air_date, name: le.name } : null,
       nextEpisode: d.next_episode_to_air
@@ -85,6 +148,27 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       providers,
       tmdbWatchLink: link,
       cast,
+      rating: d.content_ratings?.results.find((r) => r.iso_3166_1 === "KR")?.rating || null,
+      vote: d.vote_count && d.vote_count >= 5 ? Math.round((d.vote_average ?? 0) * 10) / 10 : null,
+      voteCount: d.vote_count ?? 0,
+      genres: d.genres.map((g) => GENRE_KO[g.name] ?? g.name),
+      totalEpisodes: d.number_of_episodes ?? null,
+      creators: (d.created_by ?? []).map((c) => c.name).slice(0, 3),
+      trailer: pickTrailer(d.videos?.results ?? []),
+      seasons,
+      // 한국 작품을 먼저 보여 줌
+      recommendations: [...(d.recommendations?.results ?? [])]
+        .sort((a, b) => Number(!a.origin_country?.includes("KR")) - Number(!b.origin_country?.includes("KR")))
+        .slice(0, 12)
+        .map((r) => ({
+        id: r.id,
+        name: r.name,
+        originalName: r.original_name,
+        firstAirDate: r.first_air_date || null,
+        poster: img(r.poster_path, "w185"),
+        overview: "",
+      })),
+      netflixUrl,
     };
     return NextResponse.json(body);
   } catch (e) {

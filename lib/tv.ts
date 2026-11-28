@@ -42,7 +42,33 @@ export type ShowDetail = ShowSummary & {
   providers: Provider[];
   tmdbWatchLink: string | null;
   cast: CastMember[];
+} & ShowExtra;
+
+export type Video = { key: string; name: string; type: string };
+export type Season = { number: number; name: string; episodeCount: number; airDate: string | null };
+export type Episode = {
+  number: number;
+  name: string;
+  airDate: string | null;
+  runtime: number | null;
+  overview: string;
+  still: string | null;
 };
+
+export type ShowExtra = {
+  rating: string | null; // 한국 시청 등급 (예: "15")
+  vote: number | null; // TMDB 평점 (0~10)
+  voteCount: number;
+  genres: string[];
+  totalEpisodes: number | null;
+  creators: string[];
+  trailer: Video | null;
+  seasons: Season[];
+  recommendations: ShowSummary[];
+  netflixUrl: string | null; // 넷플릭스 작품 페이지 직접 링크 (확인된 경우)
+};
+
+export { OTT_LIST } from "./ott";
 
 export type CastMember = {
   id: number;
@@ -105,4 +131,42 @@ export async function tmdb<T>(path: string, params: Record<string, string> = {})
   if (cache.size > 500) cache.clear();
   cache.set(key, { expires: Date.now() + CACHE_TTL_MS, body });
   return body;
+}
+
+// 한국 시간 기준 오늘 날짜 (YYYY-MM-DD)
+export function kstToday(): string {
+  return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+// 넷플릭스 작품 ID: TMDB의 위키데이터 ID → 위키데이터 속성 P1874(Netflix ID)
+const NETFLIX_TTL_MS = 24 * 3600 * 1000;
+const netflixCache = new Map<string, { expires: number; id: string | null }>();
+
+export async function netflixIdFromWikidata(qid: string | null | undefined): Promise<string | null> {
+  if (!qid || !/^Q\d+$/.test(qid)) return null;
+  const hit = netflixCache.get(qid);
+  if (hit && hit.expires > Date.now()) return hit.id;
+  let id: string | null = null;
+  try {
+    // api.php는 공용 IP에서 요청 제한이 잦아, 캐시되는 EntityData 엔드포인트를 사용
+    const url = `https://www.wikidata.org/wiki/Special:EntityData/${qid}.json`;
+    const res = await undiciFetch(url, {
+      headers: { accept: "application/json", "user-agent": "tv-dasibogi/1.0 (personal non-commercial app)" },
+      signal: AbortSignal.timeout(5_000),
+      dispatcher,
+    });
+    if (res.ok) {
+      type Claims = { P1874?: { mainsnak?: { datavalue?: { value?: string } } }[] };
+      const body = (await res.json()) as { entities?: Record<string, { claims?: Claims }> };
+      const entity = body.entities ? Object.values(body.entities)[0] : undefined;
+      const v = entity?.claims?.P1874?.[0]?.mainsnak?.datavalue?.value;
+      id = v && /^\d+$/.test(v) ? v : null;
+    }
+  } catch (e) {
+    console.error("[netflixIdFromWikidata]", qid, e);
+    return null; // 실패는 캐시하지 않음
+  }
+  if (netflixCache.size > 1000) netflixCache.clear();
+  netflixCache.set(qid, { expires: Date.now() + NETFLIX_TTL_MS, id });
+  return id;
 }
