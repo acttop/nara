@@ -44,3 +44,19 @@ npm run dev                  # http://localhost:3000
 
 - 나라장터 로그인/인증서/입찰 참가/제출/결제/계약 처리 없음
 - CSV/Excel 내보내기는 v1.1 후보
+
+---
+
+## 음악 찾기 (`/music`) — Apple Music 검색 도우미
+
+Apple 공개 검색 API(iTunes Search API, 인증 키 불필요)로 Apple Music 카탈로그를 검색하는 화면.
+
+- 곡/앨범/아티스트/뮤직비디오 검색, 검색 범위(곡명·아티스트명·앨범명) 지정, 스토어 국가(한국·미국·일본·영국)
+- 결과 내 필터: 장르 칩, 발매연도 범위, 결과 내 키워드, 19금 제외, 정렬(최신·오래된·길이·제목)
+- 아티스트명 클릭 → 인기곡, 앨범명 클릭 → 수록곡
+- 30초 미리듣기, Apple Music 바로가기, Apple Music 웹 검색(공식 플레이리스트) 링크
+- 내 플레이리스트: 여러 개 생성·이름/메모·순서 변경·검색, 목록 복사, JSON 내보내기/가져오기 (브라우저 localStorage 저장)
+
+BFF: `GET /api/music?mode=search&term=…&entity=song|album|musicArtist|musicVideo&country=kr`,
+`GET /api/music?mode=lookup&id=…` (10분 인메모리 캐시).
+Apple Music 보관함에 직접 쓰기·공식 플레이리스트 API 검색은 Apple Developer 토큰(MusicKit)이 필요해 v1 범위에서 제외.
