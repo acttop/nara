@@ -126,7 +126,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="logo">▶</span> MyTube
+          <img className="logo" src="/logo.svg" alt="" /> MyTube
         </div>
         <nav className="tabs">
           {(

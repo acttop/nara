@@ -6,7 +6,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <div className="login">
       <form method="post" action="/api/login" className="panel">
         <div className="brand">
-          <span className="logo">▶</span> MyTube
+          <img className="logo" src="/logo.svg" alt="" /> MyTube
         </div>
         <p className="muted">비밀번호를 입력해 주세요.</p>
         <input type="password" name="password" placeholder="비밀번호" autoFocus required autoComplete="current-password" />
