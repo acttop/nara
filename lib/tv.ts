@@ -41,6 +41,15 @@ export type ShowDetail = ShowSummary & {
   nextEpisode: { episode: number; airDate: string } | null;
   providers: Provider[];
   tmdbWatchLink: string | null;
+  cast: CastMember[];
+};
+
+export type CastMember = {
+  id: number;
+  name: string;
+  profile: string | null;
+  episodes: number;
+  former: boolean; // 하차(전 멤버) 여부
 };
 
 // 서비스별 검색 페이지 (TMDB는 서비스별 직접 링크를 주지 않으므로 검색 결과로 연결)

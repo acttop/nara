@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { img, providerUrl, tmdb, type Provider, type ShowDetail } from "@/lib/tv";
+import { img, providerUrl, tmdb, type CastMember, type Provider, type ShowDetail } from "@/lib/tv";
 
 type TmdbProvider = { provider_id: number; provider_name: string; logo_path: string | null; display_priority: number };
 type TmdbDetail = {
@@ -14,6 +14,16 @@ type TmdbDetail = {
   networks: { name: string }[];
   last_episode_to_air?: { season_number: number; episode_number: number; air_date: string; name: string } | null;
   next_episode_to_air?: { episode_number: number; air_date: string } | null;
+  aggregate_credits?: {
+    cast: {
+      id: number;
+      name: string;
+      profile_path: string | null;
+      total_episode_count?: number;
+      order?: number;
+      roles?: { character?: string }[];
+    }[];
+  };
   "watch/providers"?: { results?: { KR?: Partial<Record<Provider["type"], TmdbProvider[]>> & { link?: string } } };
 };
 
@@ -25,7 +35,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "bad_request", message: "잘못된 프로그램 ID입니다." }, { status: 400 });
   }
   try {
-    const d = await tmdb<TmdbDetail>(`/tv/${id}`, { language: "ko-KR", append_to_response: "watch/providers" });
+    const d = await tmdb<TmdbDetail>(`/tv/${id}`, { language: "ko-KR", append_to_response: "watch/providers,aggregate_credits" });
     const kr = d["watch/providers"]?.results?.KR;
     const link = kr?.link ?? null;
     const seen = new Set<number>();
@@ -44,6 +54,19 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         });
       }
     }
+    const MAX_CAST = 12;
+    const cast: CastMember[] = (d.aggregate_credits?.cast ?? [])
+      .slice()
+      .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999))
+      .slice(0, MAX_CAST)
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        profile: img(c.profile_path, "w185"),
+        episodes: c.total_episode_count ?? 0,
+        former: (c.roles ?? []).some((r) => /former/i.test(r.character ?? "")),
+      }));
+
     const le = d.last_episode_to_air;
     const body: ShowDetail = {
       id: d.id,
@@ -61,6 +84,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         : null,
       providers,
       tmdbWatchLink: link,
+      cast,
     };
     return NextResponse.json(body);
   } catch (e) {

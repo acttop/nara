@@ -144,6 +144,35 @@ export default function TvScreen() {
                 </a>
               )}
             </div>
+            {detail.cast.length > 0 && (
+              <>
+                <h3 className={s.h3}>출연진</h3>
+                <ul className={s.cast}>
+                  {detail.cast.map((c) => (
+                    <li key={c.id}>
+                      <a
+                        className={s.castItem}
+                        href={`/tv?q=${encodeURIComponent(c.name)}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setInput(c.name);
+                          router.push(`/tv?q=${encodeURIComponent(c.name)}`);
+                        }}
+                        title={`${c.name} 출연작 보기`}
+                      >
+                        <span className={s.castPhoto}>
+                          {c.profile ? <img src={c.profile} alt="" loading="lazy" /> : <span>{c.name.slice(0, 1)}</span>}
+                        </span>
+                        <span className={s.castName}>{c.name}</span>
+                        <span className={s.castMeta}>
+                          {c.former ? "전 멤버" : c.episodes > 0 ? `${c.episodes}회` : ""}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {detail.overview && <p className={s.overview}>{detail.overview}</p>}
             <p className={s.source}>
               시청처 정보: TMDB · JustWatch (한국 기준, 실제와 다를 수 있음)
