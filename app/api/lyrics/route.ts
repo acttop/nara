@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { COUNTRIES, catalogCountry, type Country, type MusicItem } from "@/lib/music";
 import { itunes, localize } from "@/lib/itunes";
+import { retryQueries } from "@/lib/lyrics";
 
 // 가사 한 구절로 곡 찾기
 // GET /api/lyrics?q=이 밤 그날의 반딧불을&country=kr
@@ -66,6 +67,37 @@ async function findOnApple(c: LyricsCandidate, store: string): Promise<MusicItem
   return null;
 }
 
+type Hit = { type: string; result: GeniusSong };
+
+class GeniusError extends Error {
+  constructor(public status: number) {
+    super(`genius ${status}`);
+  }
+}
+
+async function geniusSearch(q: string, token: string): Promise<LyricsCandidate[]> {
+  const res = await fetch(`${GENIUS}/search?${new URLSearchParams({ q, per_page: "20" })}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new GeniusError(res.status);
+  const body = (await res.json()) as { response?: { hits?: Hit[] } };
+  const seen = new Set<string>();
+  const candidates: LyricsCandidate[] = [];
+  for (const h of body.response?.hits ?? []) {
+    if (h.type !== "song") continue;
+    const c = toCandidate(h.result);
+    if (!c) continue;
+    const k = norm(`${variants(c.artist)[0]}|${variants(c.title)[0]}`);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    candidates.push(c);
+    if (candidates.length >= MAX_CANDIDATES) break;
+  }
+  return candidates;
+}
+
 export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const q = p.get("q")?.trim() ?? "";
@@ -88,30 +120,16 @@ export async function GET(request: NextRequest) {
   if (hit && hit.expires > Date.now()) return NextResponse.json(hit.body, { headers: { "x-cache": "hit" } });
 
   try {
-    const res = await fetch(`${GENIUS}/search?${new URLSearchParams({ q, per_page: "20" })}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: "no-store",
-    });
-    if (!res.ok) {
-      console.error(`[lyrics] genius ${res.status}`);
-      return NextResponse.json(
-        { error: "upstream_unavailable", message: res.status === 401 ? "가사 검색 토큰이 올바르지 않습니다." : "가사 검색 서비스가 응답하지 않습니다." },
-        { status: 503 },
-      );
-    }
-    const body = (await res.json()) as { response?: { hits?: { type: string; result: GeniusSong }[] } };
-    const seen = new Set<string>();
-    const candidates: LyricsCandidate[] = [];
-    for (const h of body.response?.hits ?? []) {
-      if (h.type !== "song") continue;
-      const c = toCandidate(h.result);
-      if (!c) continue;
-      const k = norm(`${variants(c.artist)[0]}|${variants(c.title)[0]}`);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      candidates.push(c);
-      if (candidates.length >= MAX_CANDIDATES) break;
+    let candidates = await geniusSearch(q, token);
+    let retriedWith: string | null = null;
+    if (!candidates.length) {
+      for (const alt of retryQueries(q)) {
+        candidates = await geniusSearch(alt, token);
+        if (candidates.length) {
+          retriedWith = alt;
+          break;
+        }
+      }
     }
 
     const store = catalogCountry(country);
@@ -129,11 +147,18 @@ export async function GET(request: NextRequest) {
       }
     });
     const items = store !== country && found.length ? await localize(found, country) : found;
-    console.log(`[lyrics] "${q.slice(0, 40)}" -> genius ${candidates.length}, apple ${items.length}`);
-    const out = { items, missing };
+    console.log(`[lyrics] -> genius ${candidates.length}, apple ${items.length}${retriedWith ? " (재검색으로 찾음)" : ""}`);
+    const out = { items, missing, retriedWith };
     if (candidates.length) cache.set(key, { expires: Date.now() + TTL_MS, body: out });
     return NextResponse.json(out);
   } catch (error) {
+    if (error instanceof GeniusError) {
+      console.error(`[lyrics] genius ${error.status}`);
+      return NextResponse.json(
+        { error: "upstream_unavailable", message: error.status === 401 ? "가사 검색 토큰이 올바르지 않습니다." : "가사 검색 서비스가 응답하지 않습니다." },
+        { status: 503 },
+      );
+    }
     console.error("[lyrics] failed:", error);
     return NextResponse.json({ error: "network_error", message: "가사 검색 중 오류가 발생했습니다. 다시 시도해주세요." }, { status: 504 });
   }

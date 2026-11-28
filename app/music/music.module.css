@@ -221,3 +221,4 @@
 .missing .muted { margin-bottom: 6px; }
 .missing a { color: var(--ink); text-decoration: none; padding: 8px 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .missing a span { color: var(--muted); }
+.retryNote { margin: 0 0 6px; padding: 8px 12px; border-radius: 10px; background: var(--fill); color: var(--muted); font-size: 13px; }

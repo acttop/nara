@@ -25,6 +25,7 @@ interface Page {
   items: MusicItem[];
   missing?: LyricsCandidate[]; // 가사 검색에서 Apple Music과 연결하지 못한 후보
   lyrics?: boolean;
+  retriedWith?: string | null; // 가사 검색이 0건이라 줄여서 다시 찾은 검색어
 }
 
 const ENTITY_TABS: { value: Tab; label: string }[] = [
@@ -251,7 +252,7 @@ export default function MusicScreen() {
       const body = await res.json();
       if (!res.ok) throw new Error(body?.message ?? "검색에 실패했습니다.");
       setHistory((h) => (drill && page ? [...h, page] : []));
-      setPage({ heading, items: body.items ?? [], missing: body.missing, lyrics: api === "/api/lyrics" });
+      setPage({ heading, items: body.items ?? [], missing: body.missing, retriedWith: body.retriedWith, lyrics: api === "/api/lyrics" });
       setGenre("");
       window.scrollTo({ top: 0 });
     } catch (e) {
@@ -539,6 +540,10 @@ export default function MusicScreen() {
                 필터{activeFilters ? ` ${activeFilters}` : ""}
               </button>
             </div>
+          )}
+
+          {page?.retriedWith && !loading && (
+            <p className={s.retryNote}>전체 구절로는 찾지 못해 “{page.retriedWith}”(으)로 다시 찾았습니다.</p>
           )}
 
           {page && showFilters && (
