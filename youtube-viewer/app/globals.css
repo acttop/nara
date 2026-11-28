@@ -159,3 +159,21 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   button:hover:not(:disabled):not(.primary):not(.on), .btn:hover, a.pill:hover, .sub-btn:hover { background: #3a3a3a; }
   .card:hover .thumb img { transform: scale(1.04); }
 }
+
+/* ── 채널 관리: 휴대폰에서 넘치지 않게 ── */
+.panel { min-width: 0; overflow: hidden; }
+.add-form input.grow { flex: 1 1 260px; min-width: 0; }
+.list-head h3 { margin: 0; }
+.list-head input { flex: 1 1 160px; min-width: 0; max-width: 260px; }
+.manage-row { flex-wrap: wrap; row-gap: 8px; padding: 10px 4px; }
+.ch-id { display: flex; align-items: center; gap: 10px; flex: 1 1 260px; min-width: 0; }
+.ch-name { min-width: 0; display: flex; flex-direction: column; }
+.ch-name b { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.ch-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ch-actions button, .ch-actions .btn { padding: 6px 10px; font-size: 13px; }
+.ch-actions select { padding: 5px 8px; font-size: 16px; }
+@media (max-width: 640px) {
+  .add-form input.grow, .list-head input { flex-basis: 100%; max-width: none; }
+  .add-form select { flex: 1; }
+  .ch-actions { width: 100%; padding-left: 50px; }
+}

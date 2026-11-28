@@ -103,6 +103,33 @@ export default function App() {
     [setStore, notify],
   );
 
+  useEffect(() => {
+    if (!ready) return;
+    const missing = store.favorites.filter((f) => !f.thumbnail).slice(0, 10);
+    if (missing.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (const f of missing) {
+        try {
+          const { channel } = await getJson<{ channel: Channel }>(`/api/channel?q=${f.id}`);
+          if (cancelled) return;
+          setStore((s) => ({
+            ...s,
+            favorites: s.favorites.map((x) =>
+              x.id === f.id ? { ...x, thumbnail: channel.thumbnail ?? x.thumbnail, handle: x.handle ?? channel.handle } : x,
+            ),
+          }));
+        } catch {
+          /* 다음 방문 때 다시 시도 */
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, store.favorites.length]);
+
   const removeFavorite = useCallback(
     (id: string) => setStore((s) => ({ ...s, favorites: s.favorites.filter((f) => f.id !== id) })),
     [setStore],
@@ -607,7 +634,7 @@ function ManageView({
     <div className="manage">
       <section className="panel">
         <h3>채널 추가</h3>
-        <form className="row" onSubmit={add}>
+        <form className="row wrap add-form" onSubmit={add}>
           <input
             className="grow"
             value={input}
@@ -661,13 +688,13 @@ function ManageView({
               )}
             </span>
           ))}
-          <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="새 그룹 이름" onKeyDown={(e) => e.key === "Enter" && addGroup()} />
+          <input className="grow" value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="새 그룹 이름" onKeyDown={(e) => e.key === "Enter" && addGroup()} />
           <button onClick={addGroup}>그룹 추가</button>
         </div>
       </section>
 
       <section className="panel">
-        <div className="row-between">
+        <div className="row-between wrap list-head">
           <h3>즐겨찾는 채널 ({store.favorites.length})</h3>
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="채널 이름 필터" />
         </div>
@@ -727,12 +754,15 @@ function ChannelRow({
 
   return (
     <div className="channel-block">
-      <div className="channel-row">
-        {fav.thumbnail ? <img src={fav.thumbnail} alt="" /> : <span className="ph">{fav.title.slice(0, 1)}</span>}
-        <span className="grow">
-          <b>{fav.title}</b>
-          {fav.handle && <span className="muted small"> {fav.handle}</span>}
-        </span>
+      <div className="channel-row manage-row">
+        <div className="ch-id">
+          {fav.thumbnail ? <img src={fav.thumbnail} alt="" /> : <span className="ph">{fav.title.slice(0, 1)}</span>}
+          <div className="ch-name">
+            <b>{fav.title}</b>
+            {fav.handle && <span className="muted small">{fav.handle}</span>}
+          </div>
+        </div>
+        <div className="ch-actions">
         <select value={fav.group} onChange={(e) => onGroup(e.target.value)}>
           {groups.map((g) => (
             <option key={g}>{g}</option>
@@ -751,6 +781,7 @@ function ChannelRow({
         <button className="danger" onClick={onRemove}>
           삭제
         </button>
+        </div>
       </div>
       {open && (
         <div className="channel-videos">
