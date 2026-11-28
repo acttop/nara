@@ -14,15 +14,24 @@ import s from "./music.module.css";
 
 type Sort = "relevance" | "newest" | "oldest" | "title";
 type View = "search" | "library";
+type Tab = Entity | "lyrics";
+interface LyricsCandidate {
+  title: string;
+  artist: string;
+  geniusUrl: string;
+}
 interface Page {
   heading: string;
   items: MusicItem[];
+  missing?: LyricsCandidate[]; // 가사 검색에서 Apple Music과 연결하지 못한 후보
+  lyrics?: boolean;
 }
 
-const ENTITY_TABS: { value: Entity; label: string }[] = [
+const ENTITY_TABS: { value: Tab; label: string }[] = [
   { value: "song", label: "곡" },
   { value: "album", label: "앨범" },
   { value: "musicArtist", label: "아티스트" },
+  { value: "lyrics", label: "가사" },
 ];
 const COUNTRY_LABEL: Record<Country, string> = { kr: "한국", us: "미국", jp: "일본", gb: "영국" };
 const SORT_LABEL: Record<Sort, string> = { relevance: "관련도순", newest: "최신순", oldest: "오래된 순", title: "제목순" };
@@ -82,7 +91,7 @@ export default function MusicScreen() {
   const [view, setView] = useState<View>("search");
   // 검색
   const [term, setTerm] = useState("");
-  const [entity, setEntity] = useState<Entity>("song");
+  const [entity, setEntity] = useState<Tab>("song");
   const [country, setCountry] = useState<Country>("kr");
   const [page, setPage] = useState<Page | null>(null);
   const [history, setHistory] = useState<Page[]>([]);
@@ -234,15 +243,15 @@ export default function MusicScreen() {
   }
 
   /* ── 검색 ───────────────────────────────────── */
-  async function call(params: Record<string, string>, heading: string, drill: boolean) {
+  async function call(params: Record<string, string>, heading: string, drill: boolean, api = "/api/music") {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`/api/music?${new URLSearchParams({ country, ...params })}`);
+      const res = await fetch(`${api}?${new URLSearchParams({ country, ...params })}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body?.message ?? "검색에 실패했습니다.");
       setHistory((h) => (drill && page ? [...h, page] : []));
-      setPage({ heading, items: body.items ?? [] });
+      setPage({ heading, items: body.items ?? [], missing: body.missing, lyrics: api === "/api/lyrics" });
       setGenre("");
       window.scrollTo({ top: 0 });
     } catch (e) {
@@ -261,7 +270,8 @@ export default function MusicScreen() {
     setRecent(nextRecent);
     save(LS_RECENT, nextRecent);
     (document.activeElement as HTMLElement | null)?.blur(); // 휴대폰 키보드 닫기
-    call({ mode: "search", term: t, entity: nextEntity, limit: "100" }, `“${t}”`, false);
+    if (nextEntity === "lyrics") call({ q: t }, `가사 “${t}”`, false, "/api/lyrics");
+    else call({ mode: "search", term: t, entity: nextEntity, limit: "100" }, `“${t}”`, false);
   }
   const openArtist = (it: MusicItem) =>
     it.artistId && call({ mode: "lookup", id: String(it.artistId), entity: "song" }, `${it.artist} 인기곡`, true);
@@ -463,7 +473,7 @@ export default function MusicScreen() {
               enterKeyHint="search"
               value={term}
               onChange={(e) => setTerm(e.target.value)}
-              placeholder="곡, 아티스트, 분위기 검색"
+              placeholder={entity === "lyrics" ? "기억나는 가사 한 구절" : "곡, 아티스트, 분위기 검색"}
               aria-label="검색어"
             />
             {term && (
@@ -621,17 +631,28 @@ export default function MusicScreen() {
               })}
             </ul>
           )}
-          {page && !loading && !error && visible.length === 0 && (
+          {page?.lyrics && !loading && !!page.missing?.length && (
+            <div className={s.missing}>
+              <p className={s.muted}>Apple Music에서 찾지 못한 후보 (Genius 가사 보기)</p>
+              {page.missing.map((m) => (
+                <a key={m.geniusUrl} href={m.geniusUrl} target="_blank" rel="noreferrer">
+                  {m.title} <span>· {m.artist}</span> ↗
+                </a>
+              ))}
+            </div>
+          )}
+          {page && !loading && !error && visible.length === 0 && !page.missing?.length && (
             <div className={s.emptyBox}>
-              결과가 없습니다.
+              {page.lyrics ? "이 가사로 찾은 곡이 없습니다. 다른 구절로 검색해보세요." : "결과가 없습니다."}
               {activeFilters > 0 && <button className={s.textLink} onClick={resetFilters}>필터 초기화</button>}
             </div>
           )}
-          {page && !loading && term && (
+          {page && !loading && term && !page.lyrics && (
             <a className={s.more} href={appleMusicSearchUrl(term, country)} target="_blank" rel="noreferrer">
               찾는 곡이 없나요? Apple Music에서 “{term}” 검색 ↗
             </a>
           )}
+          {page?.lyrics && !loading && <p className={s.more}>가사 검색 제공: Genius</p>}
         </section>
 
         {/* ── 내 플레이리스트 ── */}

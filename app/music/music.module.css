@@ -217,3 +217,7 @@
   box-shadow: 0 4px 16px rgb(0 0 0 / .2);
 }
 @media (prefers-reduced-motion: reduce) { .addBtn, .amBtn, .sync summary::after { transition: none; } }
+.missing { display: grid; gap: 2px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.missing .muted { margin-bottom: 6px; }
+.missing a { color: var(--ink); text-decoration: none; padding: 8px 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.missing a span { color: var(--muted); }

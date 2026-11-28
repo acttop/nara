@@ -26,6 +26,7 @@ export interface MusicItem {
   trackCount?: number;
   explicit?: boolean;
   unavailable?: boolean; // 선택한 국가의 Apple Music에서 제공되지 않음
+  lyricsUrl?: string; // 가사 검색으로 찾은 경우 Genius 가사 페이지
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

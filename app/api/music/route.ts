@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { COUNTRIES, ENTITIES, catalogCountry, localizeUrl, normalize, type Country, type Entity, type MusicItem } from "@/lib/music";
+import { COUNTRIES, ENTITIES, catalogCountry, type Country, type Entity, type MusicItem } from "@/lib/music";
+import { UpstreamError, itunes, localize } from "@/lib/itunes";
 
 // 브라우저에서 itunes.apple.com을 직접 호출하면 iOS Safari에서 차단되므로 서버에서 중계한다.
 // GET /api/music?mode=search&term=아이유&entity=song&country=kr&limit=50
@@ -9,64 +10,11 @@ import { COUNTRIES, ENTITIES, catalogCountry, localizeUrl, normalize, type Count
 // - search는 country=kr이면 0건 → us 카탈로그로 검색
 // - ID 지정 lookup은 country=kr이 정상 동작하며 한글 제목을 돌려줌 (단, 앨범 수록곡 lookup은 kr에서 앨범만 반환) ("Through the Night / IU" → "밤편지 / 아이유")
 // → us로 검색한 뒤 결과 ID를 kr로 다시 조회해 한글 제목·한국 링크로 덮어쓰고, kr에 없는 항목은 표시한다.
-const BASE = "https://itunes.apple.com";
-const TIMEOUT_MS = 10_000;
 const TTL_MS = 10 * 60 * 1000;
-const LOOKUP_CHUNK = 100;
 const cache = new Map<string, { expires: number; items: MusicItem[] }>();
 
 function bad(message: string) {
   return NextResponse.json({ error: "bad_request", message }, { status: 400 });
-}
-
-async function itunes(path: string, q: URLSearchParams): Promise<MusicItem[]> {
-  const res = await fetch(`${BASE}${path}?${q}`, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
-  if (!res.ok) throw new UpstreamError(res.status);
-  const body = (await res.json().catch(() => null)) as { results?: unknown[] } | null;
-  return (Array.isArray(body?.results) ? body.results : [])
-    .map(normalize)
-    .filter((x): x is MusicItem => !!x && !!x.id);
-}
-
-class UpstreamError extends Error {
-  constructor(public status: number) {
-    super(`upstream ${status}`);
-  }
-}
-
-const idOf = (x: MusicItem) => (x.type === "album" ? x.albumId : x.type === "artist" ? x.artistId : x.id);
-
-/** us 카탈로그 결과를 해당 국가 카탈로그로 다시 조회해 현지 제목/링크로 덮어쓴다 */
-async function localize(items: MusicItem[], country: Country): Promise<MusicItem[]> {
-  const ids = [...new Set(items.map(idOf).filter(Boolean))] as number[];
-  const local = new Map<number, MusicItem>();
-  for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) {
-    const q = new URLSearchParams({ id: ids.slice(i, i + LOOKUP_CHUNK).join(","), country });
-    try {
-      for (const x of await itunes("/lookup", q)) {
-        const id = idOf(x);
-        if (id) local.set(id, x);
-      }
-    } catch (e) {
-      // 현지화 실패 시 us 결과라도 보여준다
-      console.error("[music] localize lookup failed:", e);
-      return items.map((x) => ({ ...x, url: localizeUrl(x.url, country) }));
-    }
-  }
-  const out = items.map((x) => {
-    const k = local.get(idOf(x)!);
-    if (!k) return { ...x, url: localizeUrl(x.url, country), unavailable: true };
-    return {
-      ...x,
-      title: k.title || x.title,
-      artist: k.artist || x.artist,
-      album: k.album ?? x.album,
-      genre: k.genre ?? x.genre,
-      url: k.url ?? localizeUrl(x.url, country),
-    };
-  });
-  // 현지에서 들을 수 없는 항목은 뒤로
-  return [...out.filter((x) => !x.unavailable), ...out.filter((x) => x.unavailable)];
 }
 
 export async function GET(request: NextRequest) {
