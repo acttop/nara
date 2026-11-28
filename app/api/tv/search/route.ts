@@ -79,6 +79,7 @@ async function findPerson(q: string, hasShows: boolean): Promise<PersonResult | 
 // 띄어쓰기를 무시한 제목이 검색어를 포함하는 결과만 골라낸다.
 const MIN_PREFIX = 2;
 const MAX_PREFIX_TRIES = 6;
+const MAX_SPLIT_TRIES = 8;
 
 function matches(r: TmdbShow, nq: string): boolean {
   return norm(r.name).includes(nq) || norm(r.original_name).includes(nq);
@@ -105,6 +106,25 @@ async function searchShows(q: string): Promise<TmdbShow[]> {
       if (!seen.has(r.id) && matches(r, nq)) {
         seen.add(r.id);
         found.push(r);
+      }
+    }
+  }
+  if (found.length === 0 && first.results.length === 0) {
+    // 2단계: 띄어쓰기 한 칸을 위치별로 넣어 검색 ("나는솔로" → "나는 솔로" → TMDB가 "나는 SOLO"를 찾음)
+    const splits: string[] = [];
+    for (let i = MIN_PREFIX; i <= compact.length - MIN_PREFIX && splits.length < MAX_SPLIT_TRIES; i++) {
+      splits.push(`${compact.slice(0, i)} ${compact.slice(i)}`);
+    }
+    const tries2 = await Promise.allSettled(
+      splits.map((p) => tmdb<TmdbSearch<TmdbShow>>("/search/tv", { query: p, language: "ko-KR", page: "1" })),
+    );
+    for (const t of tries2) {
+      if (t.status !== "fulfilled") continue;
+      for (const r of t.value.results) {
+        if (!seen.has(r.id)) {
+          seen.add(r.id);
+          found.push(r);
+        }
       }
     }
   }
