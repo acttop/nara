@@ -33,6 +33,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     for (const type of TYPES) {
       for (const p of (kr?.[type] ?? []).sort((a, b) => a.display_priority - b.display_priority)) {
         if (seen.has(p.provider_id)) continue; // 구독형 우선, 중복 제거
+        if (p.provider_id === 1796 && seen.has(8)) continue; // 넷플릭스 광고형은 넷플릭스와 같은 링크
         seen.add(p.provider_id);
         providers.push({
           id: p.provider_id,

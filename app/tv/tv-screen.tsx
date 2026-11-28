@@ -49,6 +49,7 @@ export default function TvScreen() {
       const body = await res.json();
       if (!res.ok) throw new Error(body.message);
       setDetail(body);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       setError((e as Error).message || "조회 실패");
       setDetail(null);
@@ -124,7 +125,7 @@ export default function TvScreen() {
             <div className={s.providers}>
               {detail.providers.map((p) => (
                 <a key={p.id} className={s.provider} href={p.url} target="_blank" rel="noopener noreferrer">
-                  {p.logo && <img src={p.logo} alt="" width={32} height={32} />}
+                  {p.logo && <img src={p.logo} alt="" width={32} height={32} onError={(e) => (e.currentTarget.style.display = "none")} />}
                   <span className={s.pname}>{p.name}</span>
                   <span className={s.ptype}>{TYPE_LABEL[p.type]}</span>
                 </a>
