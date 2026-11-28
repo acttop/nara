@@ -44,3 +44,20 @@ npm run dev                  # http://localhost:3000
 
 - 나라장터 로그인/인증서/입찰 참가/제출/결제/계약 처리 없음
 - CSV/Excel 내보내기는 v1.1 후보
+
+---
+
+# /tv — TV 다시보기 찾기
+
+프로그램명을 입력하면 한국에서 **합법적으로** 시청 가능한 OTT(웨이브·티빙·왓챠·넷플릭스 등)와
+방송사 공식 페이지를 찾아 연결해 주는 광고 없는 화면.
+
+```
+[/tv 화면] → [/api/tv/search, /api/tv/{id} (BFF)] → [TMDB API: search/tv, tv/{id} + watch/providers(KR)]
+```
+
+- 환경변수 `TMDB_READ_TOKEN`: TMDB **API Read Access Token(v4)** (themoviedb.org → Settings → API)
+- 토큰은 서버(BFF)에서만 사용되며 브라우저로 노출되지 않음, 응답은 10분 인메모리 캐시
+- `HTTPS_PROXY`가 설정된 환경(사내망 등)에서는 자동으로 프록시 경유
+- 시청처 버튼은 각 서비스의 **검색 결과 페이지**로 연결(TMDB가 서비스별 직접 링크를 제공하지 않음)
+- 시청처 데이터 출처: TMDB · JustWatch (실제 서비스 현황과 다를 수 있음)
