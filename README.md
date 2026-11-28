@@ -62,6 +62,8 @@ BFF: `GET /api/music?mode=search&term=…&entity=song|album|musicArtist|musicVid
 Apple Music 보관함에 직접 쓰기·공식 플레이리스트 API 검색은 Apple Developer 토큰(MusicKit)이 필요해 v1 범위에서 제외.
 
 운영 메모 (2026-11):
-- iTunes Search API는 `country=kr`로 조회 시 0건을 반환한다. 한국은 `us` 카탈로그로 검색하고 링크만 `music.apple.com/kr/`로 변환한다 (`lib/music.ts`의 `catalogCountry`, `localizeUrl`).
+- iTunes Search API는 `country=kr`로 search 시 0건을 반환한다. 한국은 `us` 카탈로그로 검색한 뒤 결과 ID를 `country=kr` lookup으로 다시 조회해 한글 제목·한국 링크로 덮어쓴다. kr lookup에 없는 항목은 "한국 미제공"으로 표시 (`app/api/music/route.ts`).
 - iOS Safari에서 브라우저가 itunes.apple.com을 직접 호출하면 차단(Load failed)되므로 서버 중계(`/api/music`)만 사용한다.
 - 배포: Vercel 프로젝트 `nara` → https://nara-eight-sand.vercel.app/music
+- 재생: ▶는 `music.apple.com/kr/...&app=music` 링크로 Apple Music 앱을 연다(iOS/macOS). 앨범 커버의 "30초"는 미리듣기.
+- 기기 간 동기화: `/api/sync` + Vercel Blob(`nara-music-playlists`, 환경변수 `BLOB_READ_WRITE_TOKEN`). 로그인 없이 12자리 동기화 코드로 연결하며, 플레이리스트 단위로 최신 수정본을 채택해 병합한다(`lib/playlists.ts`).

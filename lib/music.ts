@@ -25,6 +25,7 @@ export interface MusicItem {
   durationMs?: number;
   trackCount?: number;
   explicit?: boolean;
+  unavailable?: boolean; // 선택한 국가의 Apple Music에서 제공되지 않음
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -110,4 +111,17 @@ export function catalogCountry(country: string): string {
 export function localizeUrl(url: string | undefined, country: string): string | undefined {
   if (!url) return url;
   return url.replace(/(music|itunes)\.apple\.com\/[a-z]{2}\//, `music.apple.com/${country}/`);
+}
+
+/** Apple Music 앱으로 바로 열리도록 app=music 힌트를 붙인 링크 (iOS/macOS에서 앱 실행) */
+export function appleMusicAppUrl(url?: string): string | undefined {
+  if (!url) return url;
+  try {
+    const u = new URL(url);
+    u.searchParams.delete("uo");
+    u.searchParams.set("app", "music");
+    return u.toString();
+  } catch {
+    return url;
+  }
 }

@@ -1,16 +1,72 @@
 import { NextRequest, NextResponse } from "next/server";
 import { COUNTRIES, ENTITIES, catalogCountry, localizeUrl, normalize, type Country, type Entity, type MusicItem } from "@/lib/music";
 
-// 브라우저에서 itunes.apple.com을 직접 호출하면 CORS/네트워크 정책에 막힐 수 있어 서버에서 중계한다.
+// 브라우저에서 itunes.apple.com을 직접 호출하면 iOS Safari에서 차단되므로 서버에서 중계한다.
 // GET /api/music?mode=search&term=아이유&entity=song&country=kr&limit=50
 // GET /api/music?mode=lookup&id=123&entity=song&country=kr   (아티스트 인기곡 / 앨범 수록곡)
+//
+// 한국(kr) 처리 (2026-11 Vercel 빌드 환경에서 확인):
+// - search는 country=kr이면 0건 → us 카탈로그로 검색
+// - lookup은 country=kr이 정상 동작하며 한글 제목을 돌려줌 ("Through the Night / IU" → "밤편지 / 아이유")
+// → us로 검색한 뒤 결과 ID를 kr로 다시 조회해 한글 제목·한국 링크로 덮어쓰고, kr에 없는 항목은 표시한다.
 const BASE = "https://itunes.apple.com";
 const TIMEOUT_MS = 10_000;
 const TTL_MS = 10 * 60 * 1000;
+const LOOKUP_CHUNK = 100;
 const cache = new Map<string, { expires: number; items: MusicItem[] }>();
 
 function bad(message: string) {
   return NextResponse.json({ error: "bad_request", message }, { status: 400 });
+}
+
+async function itunes(path: string, q: URLSearchParams): Promise<MusicItem[]> {
+  const res = await fetch(`${BASE}${path}?${q}`, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
+  if (!res.ok) throw new UpstreamError(res.status);
+  const body = (await res.json().catch(() => null)) as { results?: unknown[] } | null;
+  return (Array.isArray(body?.results) ? body.results : [])
+    .map(normalize)
+    .filter((x): x is MusicItem => !!x && !!x.id);
+}
+
+class UpstreamError extends Error {
+  constructor(public status: number) {
+    super(`upstream ${status}`);
+  }
+}
+
+const idOf = (x: MusicItem) => (x.type === "album" ? x.albumId : x.type === "artist" ? x.artistId : x.id);
+
+/** us 카탈로그 결과를 해당 국가 카탈로그로 다시 조회해 현지 제목/링크로 덮어쓴다 */
+async function localize(items: MusicItem[], country: Country): Promise<MusicItem[]> {
+  const ids = [...new Set(items.map(idOf).filter(Boolean))] as number[];
+  const local = new Map<number, MusicItem>();
+  for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) {
+    const q = new URLSearchParams({ id: ids.slice(i, i + LOOKUP_CHUNK).join(","), country });
+    try {
+      for (const x of await itunes("/lookup", q)) {
+        const id = idOf(x);
+        if (id) local.set(id, x);
+      }
+    } catch (e) {
+      // 현지화 실패 시 us 결과라도 보여준다
+      console.error("[music] localize lookup failed:", e);
+      return items.map((x) => ({ ...x, url: localizeUrl(x.url, country) }));
+    }
+  }
+  const out = items.map((x) => {
+    const k = local.get(idOf(x)!);
+    if (!k) return { ...x, url: localizeUrl(x.url, country), unavailable: true };
+    return {
+      ...x,
+      title: k.title || x.title,
+      artist: k.artist || x.artist,
+      album: k.album ?? x.album,
+      genre: k.genre ?? x.genre,
+      url: k.url ?? localizeUrl(x.url, country),
+    };
+  });
+  // 현지에서 들을 수 없는 항목은 뒤로
+  return [...out.filter((x) => !x.unavailable), ...out.filter((x) => x.unavailable)];
 }
 
 export async function GET(request: NextRequest) {
@@ -19,9 +75,8 @@ export async function GET(request: NextRequest) {
   const country = (p.get("country") ?? "kr") as Country;
   if (!COUNTRIES.includes(country)) return bad("지원하지 않는 국가입니다.");
 
-  // lang은 en_us / ja_jp만 공식 지원 (ko_kr 등 미지원 값은 빈 결과의 원인이 될 수 있어 생략)
-  const q = new URLSearchParams({ country: catalogCountry(country) });
   let path: string;
+  let q: URLSearchParams;
 
   if (mode === "search") {
     const term = p.get("term")?.trim() ?? "";
@@ -30,10 +85,13 @@ export async function GET(request: NextRequest) {
     const entity = (p.get("entity") ?? "song") as Entity;
     if (!ENTITIES.includes(entity)) return bad("검색 대상이 올바르지 않습니다.");
     const limit = Math.min(Math.max(Number(p.get("limit") ?? "50") || 50, 1), 200);
-    q.set("term", term);
-    q.set("media", entity === "musicVideo" ? "musicVideo" : "music");
-    q.set("entity", entity);
-    q.set("limit", String(limit));
+    q = new URLSearchParams({
+      country: catalogCountry(country),
+      term,
+      media: entity === "musicVideo" ? "musicVideo" : "music",
+      entity,
+      limit: String(limit),
+    });
     const attribute = p.get("attribute");
     if (attribute === "artistTerm" || attribute === "songTerm" || attribute === "albumTerm") {
       q.set("attribute", attribute);
@@ -42,44 +100,24 @@ export async function GET(request: NextRequest) {
   } else if (mode === "lookup") {
     const id = p.get("id") ?? "";
     if (!/^\d{1,15}$/.test(id)) return bad("id가 올바르지 않습니다.");
-    q.set("id", id);
-    q.set("entity", p.get("entity") === "album" ? "album" : "song");
-    q.set("limit", "50");
+    q = new URLSearchParams({ country, id, entity: p.get("entity") === "album" ? "album" : "song", limit: "50" });
     path = "/lookup";
   } else {
     return bad("mode는 search 또는 lookup이어야 합니다.");
   }
 
-  const key = `${path}?${q}`;
+  const key = `${country}:${path}?${q}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) {
     return NextResponse.json({ items: hit.items }, { headers: { "x-cache": "hit" } });
   }
 
   try {
-    const res = await fetch(`${BASE}${key}`, {
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: "no-store",
-    });
-    if (!res.ok) {
-      console.error(`[music] upstream ${res.status}`);
-      return NextResponse.json(
-        { error: "upstream_unavailable", message: "Apple 검색 서비스가 응답하지 않습니다. 잠시 후 다시 시도해주세요." },
-        { status: 503 },
-      );
+    let items = await itunes(path, q);
+    if (path === "/search" && q.get("country") !== country && items.length) {
+      items = await localize(items, country);
     }
-    const text = await res.text();
-    let body: { resultCount?: number; results?: unknown[] } | null = null;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      console.error(`[music] non-JSON upstream body: ${text.slice(0, 200)}`);
-    }
-    console.log(`[music] ${path} ${q.get("term") ?? q.get("id")} -> ${res.status}, resultCount=${body?.resultCount}`);
-    const items = (Array.isArray(body?.results) ? body.results : [])
-      .map(normalize)
-      .filter((x: MusicItem | null): x is MusicItem => !!x && !!x.id)
-      .map((x: MusicItem) => ({ ...x, url: localizeUrl(x.url, country) }));
+    console.log(`[music] ${path} ${q.get("term") ?? q.get("id")} (${country}) -> ${items.length}`);
     if (items.length) cache.set(key, { expires: Date.now() + TTL_MS, items }); // 빈 결과는 캐시하지 않음
     if (cache.size > 300) {
       const now = Date.now();
@@ -87,6 +125,13 @@ export async function GET(request: NextRequest) {
     }
     return NextResponse.json({ items }, { headers: { "x-cache": "miss" } });
   } catch (error) {
+    if (error instanceof UpstreamError) {
+      console.error(`[music] upstream ${error.status}`);
+      return NextResponse.json(
+        { error: "upstream_unavailable", message: "Apple 검색 서비스가 응답하지 않습니다. 잠시 후 다시 시도해주세요." },
+        { status: 503 },
+      );
+    }
     const timeout = error instanceof DOMException && error.name === "TimeoutError";
     console.error("[music] request failed:", error);
     return NextResponse.json(

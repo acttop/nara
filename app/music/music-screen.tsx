@@ -1,25 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  appleMusicAppUrl,
   appleMusicSearchUrl,
   formatDuration,
   type Country,
   type Entity,
   type MusicItem,
 } from "@/lib/music";
+import { mergeDocs, normalizeCode, type Playlist, type SyncDoc } from "@/lib/playlists";
 import s from "./music.module.css";
 
 type Attribute = "" | "songTerm" | "artistTerm" | "albumTerm";
 type Sort = "relevance" | "newest" | "oldest" | "shortest" | "longest" | "title";
-
-interface Playlist {
-  id: string;
-  name: string;
-  note: string;
-  tracks: MusicItem[];
-  updatedAt: number;
-}
 
 const ENTITY_TABS: { value: Entity; label: string }[] = [
   { value: "song", label: "곡" },
@@ -38,6 +32,10 @@ const PRESETS = ["아이유", "NewJeans", "비 오는 날", "드라이브", "재
 
 const LS_PLAYLISTS = "music.playlists.v1";
 const LS_RECENT = "music.recent.v1";
+const LS_SYNC = "music.sync.v1";
+const LS_DELETED = "music.deleted.v1";
+// 기본 플레이리스트는 고정 ID로 만들어 여러 기기에서 동기화해도 중복되지 않게 한다
+const defaultPlaylist = (): Playlist => ({ id: "default", name: "즐겨 듣는 곡", note: "", tracks: [], updatedAt: 0 });
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -88,16 +86,121 @@ export default function MusicScreen() {
 
   useEffect(() => {
     const pls = load<Playlist[]>(LS_PLAYLISTS, []);
-    const initial = pls.length
-      ? pls
-      : [{ id: uid(), name: "즐겨 듣는 곡", note: "", tracks: [], updatedAt: Date.now() }];
+    const initial = pls.length ? pls : [defaultPlaylist()];
     setPlaylists(initial);
     setActiveId(initial[0].id);
     setRecent(load<string[]>(LS_RECENT, []));
+    setDeleted(load<Record<string, number>>(LS_DELETED, {}));
+    setSyncCode(load<string>(LS_SYNC, ""));
+    loadedRef.current = true;
   }, []);
   useEffect(() => {
     if (playlists.length) save(LS_PLAYLISTS, playlists);
   }, [playlists]);
+
+  // ── 기기 간 동기화 ──────────────────────────────
+  const [syncCode, setSyncCode] = useState("");
+  const [deleted, setDeleted] = useState<Record<string, number>>({});
+  const [codeInput, setCodeInput] = useState("");
+  const [syncState, setSyncState] = useState<"idle" | "syncing" | "ok" | "error">("idle");
+  const [syncedAt, setSyncedAt] = useState<number | null>(null);
+  const [syncMsg, setSyncMsg] = useState("");
+  const loadedRef = useRef(false);
+  const remoteApplyRef = useRef(false); // 서버 결과를 반영하는 중에는 다시 업로드하지 않음
+  const docRef = useRef<SyncDoc>({ playlists: [], deleted: {} });
+  docRef.current = { playlists, deleted };
+  useEffect(() => {
+    if (loadedRef.current) save(LS_DELETED, deleted);
+  }, [deleted]);
+
+  const applyDoc = useCallback((doc: SyncDoc) => {
+    remoteApplyRef.current = true;
+    const pls = doc.playlists.length ? doc.playlists : [defaultPlaylist()];
+    setPlaylists(pls);
+    setDeleted(doc.deleted ?? {});
+    setActiveId((cur) => (pls.some((p) => p.id === cur) ? cur : pls[0].id));
+  }, []);
+
+  const pushSync = useCallback(
+    async (code: string) => {
+      setSyncState("syncing");
+      try {
+        const res = await fetch("/api/sync", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, doc: docRef.current }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body?.message ?? "동기화에 실패했습니다.");
+        applyDoc(body.doc);
+        setSyncState("ok");
+        setSyncedAt(Date.now());
+        setSyncMsg("");
+      } catch (e) {
+        setSyncState("error");
+        setSyncMsg(e instanceof Error ? e.message : "동기화에 실패했습니다.");
+      }
+    },
+    [applyDoc],
+  );
+
+  // 연결된 상태에서 플레이리스트가 바뀌면 1.5초 뒤 업로드
+  useEffect(() => {
+    if (!loadedRef.current || !syncCode) return;
+    if (remoteApplyRef.current) {
+      remoteApplyRef.current = false;
+      return;
+    }
+    const t = window.setTimeout(() => pushSync(syncCode), 1500);
+    return () => window.clearTimeout(t);
+  }, [playlists, deleted, syncCode, pushSync]);
+
+  // 앱을 다시 열거나 탭으로 돌아오면 서버 최신본과 병합
+  useEffect(() => {
+    if (!syncCode) return;
+    const onVisible = () => document.visibilityState === "visible" && pushSync(syncCode);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [syncCode, pushSync]);
+
+  async function createSync() {
+    try {
+      const res = await fetch("/api/sync", { method: "POST" });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.message);
+      setSyncCode(body.code);
+      save(LS_SYNC, body.code);
+      flash("동기화 코드를 만들었습니다. 다른 기기에서 이 코드를 입력하세요.");
+    } catch {
+      flash("동기화 코드를 만들 수 없습니다.");
+    }
+  }
+  async function connectSync() {
+    const code = normalizeCode(codeInput);
+    setSyncState("syncing");
+    try {
+      const res = await fetch(`/api/sync?code=${encodeURIComponent(code)}`);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.message ?? "연결할 수 없습니다.");
+      if (!body.doc) throw new Error("이 코드로 저장된 플레이리스트가 없습니다. 코드를 다시 확인해주세요.");
+      // 이 기기의 기본 플레이리스트가 비어 있으면 서버 쪽을 그대로 따른다
+      const local = { ...docRef.current, playlists: docRef.current.playlists.filter((p) => p.tracks.length || p.id !== "default") };
+      applyDoc(mergeDocs(body.doc, local));
+      setSyncCode(code);
+      save(LS_SYNC, code);
+      setCodeInput("");
+      flash("다른 기기의 플레이리스트와 연결했습니다.");
+    } catch (e) {
+      setSyncState("error");
+      setSyncMsg(e instanceof Error ? e.message : "연결할 수 없습니다.");
+    }
+  }
+  function disconnectSync() {
+    setSyncCode("");
+    save(LS_SYNC, "");
+    setSyncState("idle");
+    setSyncedAt(null);
+  }
 
   const flash = (msg: string) => {
     setToast(msg);
@@ -211,7 +314,8 @@ export default function MusicScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   function deletePlaylist() {
     const rest = playlists.filter((p) => p.id !== activeId);
-    const next = rest.length ? rest : [{ id: uid(), name: "즐겨 듣는 곡", note: "", tracks: [], updatedAt: Date.now() }];
+    setDeleted((d) => ({ ...d, [activeId]: Date.now() }));
+    const next = rest.length ? rest : [{ ...defaultPlaylist(), id: uid(), updatedAt: Date.now() }];
     setPlaylists(next);
     setActiveId(next[0].id);
     setConfirmDelete(false);
@@ -387,7 +491,8 @@ export default function MusicScreen() {
               <ul>
                 <li><b>곡명이 기억 안 날 때</b> — 가사 일부나 분위기 단어로 검색 후 <b>장르·연도</b>로 좁혀보세요.</li>
                 <li><b>아티스트명 클릭</b> → 인기곡, <b>앨범명 클릭</b> → 수록곡 전체를 볼 수 있습니다.</li>
-                <li>▶ 버튼으로 30초 미리듣고, <b>＋</b>로 내 플레이리스트에 담아두세요.</li>
+                <li><b>▶</b>를 누르면 Apple Music 앱에서 바로 재생되고, 앨범 커버의 <b>30초</b>는 미리듣기입니다. <b>+</b>로 내 플레이리스트에 담아두세요.</li>
+                <li>PC와 휴대폰에서 같은 플레이리스트를 쓰려면 <b>다른 기기와 동기화</b>에서 코드를 연결하세요.</li>
                 <li>Apple 공식 플레이리스트는 결과 상단의 <b>Apple Music에서 플레이리스트 찾기</b> 링크를 이용하세요.</li>
               </ul>
             </div>
@@ -407,12 +512,12 @@ export default function MusicScreen() {
 
           <ul className={s.list}>
             {visible.map((it) => (
-              <li key={`${it.type}-${it.id}`} className={s.item}>
+              <li key={`${it.type}-${it.id}`} className={it.unavailable ? `${s.item} ${s.dim}` : s.item}>
                 <div className={s.art}>
                   {it.artwork ? <img src={it.artwork} alt="" loading="lazy" /> : <span>{it.title.slice(0, 1)}</span>}
                   {it.previewUrl && (
-                    <button className={s.play} onClick={() => togglePlay(it)} aria-label={`${it.title} 미리듣기`}>
-                      {playing?.id === it.id && !paused ? "❚❚" : "▶"}
+                    <button className={s.play} onClick={() => togglePlay(it)} aria-label={`${it.title} 30초 미리듣기`}>
+                      {playing?.id === it.id && !paused ? "❚❚" : "30초"}
                     </button>
                   )}
                 </div>
@@ -426,6 +531,7 @@ export default function MusicScreen() {
                       it.title
                     )}
                     {it.explicit && <span className={s.badge}>19</span>}
+                    {it.unavailable && <span className={s.na}>한국 미제공</span>}
                   </div>
                   <div className={s.sub}>
                     {it.type !== "artist" && (
@@ -445,8 +551,10 @@ export default function MusicScreen() {
                   {(it.type === "song" || it.type === "video") && (
                     <button className={s.add} onClick={() => addToPlaylist(it)} aria-label="플레이리스트에 추가">+</button>
                   )}
-                  {it.url && (
-                    <a className={s.open} href={it.url} target="_blank" rel="noreferrer">Apple Music</a>
+                  {it.url && !it.unavailable && (
+                    <a className={s.amPlay} href={appleMusicAppUrl(it.url)} target="_blank" rel="noreferrer" aria-label={`${it.title} Apple Music에서 재생`}>
+                      ▶
+                    </a>
                   )}
                 </div>
               </li>
@@ -493,11 +601,13 @@ export default function MusicScreen() {
               <ol className={s.plList}>
                 {plTracks.map(({ t, i }) => (
                   <li key={t.id}>
-                    <button className={s.miniPlay} onClick={() => togglePlay(t)} disabled={!t.previewUrl} aria-label="미리듣기">
-                      {playing?.id === t.id && !paused ? "❚❚" : "▶"}
-                    </button>
+                    <a className={s.miniPlay} href={appleMusicAppUrl(t.url)} target="_blank" rel="noreferrer" aria-label={`${t.title} Apple Music에서 재생`}>
+                      ▶
+                    </a>
                     <div className={s.plMeta}>
-                      <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a>
+                      <button className={s.textBtn} onClick={() => togglePlay(t)} disabled={!t.previewUrl} title="30초 미리듣기">
+                        {playing?.id === t.id && !paused ? "❚❚ " : ""}{t.title}
+                      </button>
                       <span className={s.muted}>{t.artist}</span>
                     </div>
                     <div className={s.plBtns}>
@@ -526,9 +636,61 @@ export default function MusicScreen() {
                 )}
               </div>
               <p className={s.hint}>
-                플레이리스트는 이 브라우저에만 저장됩니다. Apple Music 보관함으로 옮기려면 곡 제목을 눌러 Apple Music에서
-                “플레이리스트에 추가”하세요.
+                ▶는 Apple Music 앱에서 재생, 곡 제목은 30초 미리듣기입니다. Apple Music 보관함에 담으려면 앱에서
+                “플레이리스트에 추가”를 누르세요.
               </p>
+
+              <div className={s.sync}>
+                <h3>다른 기기와 동기화</h3>
+                {syncCode ? (
+                  <>
+                    <div className={s.codeRow}>
+                      <code>{syncCode}</code>
+                      <button
+                        onClick={() =>
+                          navigator.clipboard?.writeText(syncCode).then(
+                            () => flash("동기화 코드를 복사했습니다."),
+                            () => flash("복사할 수 없는 환경입니다. 코드를 직접 적어주세요."),
+                          )
+                        }
+                      >
+                        복사
+                      </button>
+                      <button onClick={() => pushSync(syncCode)} disabled={syncState === "syncing"}>지금 동기화</button>
+                      <button className={s.danger} onClick={disconnectSync}>연결 해제</button>
+                    </div>
+                    <p className={s.muted}>
+                      {syncState === "syncing" && "동기화 중…"}
+                      {syncState === "ok" && syncedAt && `동기화됨 · ${new Date(syncedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`}
+                      {syncState === "error" && <span className={s.errText}>{syncMsg}</span>}
+                      {syncState === "idle" && "다른 기기에서 이 코드를 입력하면 같은 플레이리스트를 봅니다."}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className={s.muted}>PC에서 코드를 만들고 휴대폰에 같은 코드를 입력하면 플레이리스트가 자동으로 맞춰집니다.</p>
+                    <button className={s.primaryBtn} onClick={createSync}>동기화 코드 만들기</button>
+                    <form
+                      className={s.codeRow}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        connectSync();
+                      }}
+                    >
+                      <input
+                        id="sync-code"
+                        value={codeInput}
+                        onChange={(e) => setCodeInput(e.target.value)}
+                        placeholder="받은 코드 입력 (ABCD-EFGH-JKMN)"
+                        autoCapitalize="characters"
+                        autoComplete="off"
+                      />
+                      <button type="submit" disabled={!codeInput.trim() || syncState === "syncing"}>연결</button>
+                    </form>
+                    {syncState === "error" && <p className={s.errText}>{syncMsg}</p>}
+                  </>
+                )}
+              </div>
             </>
           )}
         </aside>
