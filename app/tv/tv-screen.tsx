@@ -16,7 +16,7 @@ const TYPE_LABEL: Record<Provider["type"], string> = {
 
 // ── 내 구독 OTT (이 기기 브라우저에만 저장) ──
 const SUBS_KEY = "tv.subs";
-const DEFAULT_SUBS = [8]; // 넷플릭스
+const DEFAULT_SUBS = [8, 350]; // 넷플릭스, 애플TV+
 
 function loadSubs(): number[] {
   try {
@@ -42,7 +42,7 @@ function isSubscribed(providerId: number, subs: number[]): boolean {
   return OTT_LIST.some((o) => subs.includes(o.id) && (o.id === providerId || o.also?.includes(providerId)));
 }
 
-type Home = { date: string; today: ShowSummary[]; ott: { id: number; name: string; shows: ShowSummary[] }[] };
+type Home = { date: string; today: ShowSummary[]; ott: { id: number; name: string; korean: boolean; shows: ShowSummary[] }[] };
 
 export default function TvScreen() {
   const router = useRouter();
@@ -227,13 +227,13 @@ export default function TvScreen() {
 
             {primary && (
               <a
-                className={`${s.watchBtn} ${primary.id === 8 || primary.id === 1796 ? s.watchNetflix : ""}`}
+                className={`${s.watchBtn} ${primary.id === 8 || primary.id === 1796 ? s.watchNetflix : primary.id === 350 ? s.watchApple : ""}`}
                 href={primary.url}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 ▶ {OTT_LIST.find((o) => o.id === primary.id || o.also?.includes(primary.id))?.name ?? primary.name}에서{" "}
-                {primary.id === 8 && detail.netflixUrl ? "바로 보기" : "보기"}
+                {detail.direct.includes(primary.id) ? "바로 보기" : "보기"}
               </a>
             )}
             {!primary && detail.providers.length > 0 && subs.length > 0 && (
@@ -323,7 +323,7 @@ export default function TvScreen() {
           )}
           {home.ott.map((o) => (
             <section key={o.id} className={s.section}>
-              <h2 className={s.sectionTitle}>{o.name}에서 볼 수 있는 한국 TV</h2>
+              <h2 className={s.sectionTitle}>{o.name}에서 볼 수 있는 {o.korean ? "한국 TV" : "인기 시리즈"}</h2>
               <Row items={o.shows} onOpen={open} />
             </section>
           ))}

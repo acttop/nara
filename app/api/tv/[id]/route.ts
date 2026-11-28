@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   img,
-  netflixIdFromWikidata,
+  streamingIdsFromWikidata,
   providerUrl,
   tmdb,
   type CastMember,
@@ -64,6 +64,7 @@ const GENRE_KO: Record<string, string> = {
 
 const TYPES: Provider["type"][] = ["flatrate", "free", "ads", "rent", "buy"];
 const NETFLIX_IDS = new Set([8, 1796]);
+const APPLE_IDS = new Set([350, 2]);
 const VIDEO_TYPE_RANK: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3 };
 
 function pickTrailer(videos: NonNullable<TmdbDetail["videos"]>["results"]): Video | null {
@@ -91,9 +92,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     });
     const kr = d["watch/providers"]?.results?.KR;
     const link = kr?.link ?? null;
-    const onNetflix = TYPES.some((t) => (kr?.[t] ?? []).some((p) => NETFLIX_IDS.has(p.provider_id)));
-    const netflixId = onNetflix ? await netflixIdFromWikidata(d.external_ids?.wikidata_id) : null;
-    const netflixUrl = netflixId ? `https://www.netflix.com/title/${netflixId}` : null;
+    const has = (set: Set<number>) => TYPES.some((t) => (kr?.[t] ?? []).some((p) => set.has(p.provider_id)));
+    const onNetflix = has(NETFLIX_IDS);
+    const onApple = has(APPLE_IDS);
+    const ids = onNetflix || onApple ? await streamingIdsFromWikidata(d.external_ids?.wikidata_id) : null;
+    const netflixUrl = onNetflix && ids?.netflix ? `https://www.netflix.com/title/${ids.netflix}` : null;
+    // TMDB에 등록된 애플 공식 주소 형식과 동일 (지역은 애플이 자동 판별)
+    const appleUrl = onApple && ids?.apple ? `https://tv.apple.com/show/${ids.apple}` : null;
+    const direct: number[] = [];
 
     const seen = new Set<number>();
     const providers: Provider[] = [];
@@ -107,8 +113,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
           name: p.provider_name,
           logo: img(p.logo_path, "w92"),
           type,
-          url: NETFLIX_IDS.has(p.provider_id) && netflixUrl ? netflixUrl : providerUrl(p.provider_id, d.name, link),
+          url:
+            NETFLIX_IDS.has(p.provider_id) && netflixUrl
+              ? netflixUrl
+              : APPLE_IDS.has(p.provider_id) && appleUrl
+                ? appleUrl
+                : providerUrl(p.provider_id, d.name, link),
         });
+        if ((NETFLIX_IDS.has(p.provider_id) && netflixUrl) || (APPLE_IDS.has(p.provider_id) && appleUrl)) direct.push(p.provider_id);
       }
     }
 
@@ -139,7 +151,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       poster: img(d.poster_path),
       overview: d.overview ?? "",
       networks: d.networks.map((n) => n.name),
-      homepage: d.homepage && !/netflix\.com|tving\.com|wavve\.com|disneyplus\.com|coupangplay\.com|watcha\.com/i.test(d.homepage) ? d.homepage : null,
+      homepage: d.homepage && !/(netflix|apple|tving|wavve|disneyplus|coupangplay|watcha)\.com/i.test(d.homepage) ? d.homepage : null,
       status: d.status,
       lastEpisode: le ? { season: le.season_number, episode: le.episode_number, airDate: le.air_date, name: le.name } : null,
       nextEpisode: d.next_episode_to_air
@@ -169,6 +181,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         overview: "",
       })),
       netflixUrl,
+      direct,
     };
     return NextResponse.json(body);
   } catch (e) {

@@ -66,6 +66,7 @@ export type ShowExtra = {
   seasons: Season[];
   recommendations: ShowSummary[];
   netflixUrl: string | null; // 넷플릭스 작품 페이지 직접 링크 (확인된 경우)
+  direct: number[]; // 작품 페이지로 바로 연결되는 provider id 목록
 };
 
 export { OTT_LIST } from "./ott";
@@ -86,6 +87,8 @@ const PROVIDER_SEARCH: Record<number, (q: string) => string> = {
   8: (q) => `https://www.netflix.com/search?q=${q}`, // Netflix
   1796: (q) => `https://www.netflix.com/search?q=${q}`, // Netflix (광고형)
   337: (q) => `https://www.disneyplus.com/search?q=${q}`, // Disney+
+  350: (q) => `https://tv.apple.com/kr/search?term=${q}`, // Apple TV+
+  1881: (q) => `https://www.coupangplay.com/search?keyword=${q}`, // Coupang Play
   3: (q) => `https://play.google.com/store/search?q=${q}&c=movies`, // Google Play
 };
 
@@ -138,15 +141,19 @@ export function kstToday(): string {
   return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-// 넷플릭스 작품 ID: TMDB의 위키데이터 ID → 위키데이터 속성 P1874(Netflix ID)
-const NETFLIX_TTL_MS = 24 * 3600 * 1000;
-const netflixCache = new Map<string, { expires: number; id: string | null }>();
+// OTT 작품 ID: TMDB의 위키데이터 ID → 위키데이터 속성
+//  - P1874: Netflix ID (예: 81979683)
+//  - P9751: Apple TV show ID (예: umc.cmc.17vf6g68dy89kk1l1nnb6min4)
+export type StreamingIds = { netflix: string | null; apple: string | null };
+const IDS_TTL_MS = 24 * 3600 * 1000;
+const idsCache = new Map<string, { expires: number; ids: StreamingIds }>();
+const NONE: StreamingIds = { netflix: null, apple: null };
 
-export async function netflixIdFromWikidata(qid: string | null | undefined): Promise<string | null> {
-  if (!qid || !/^Q\d+$/.test(qid)) return null;
-  const hit = netflixCache.get(qid);
-  if (hit && hit.expires > Date.now()) return hit.id;
-  let id: string | null = null;
+export async function streamingIdsFromWikidata(qid: string | null | undefined): Promise<StreamingIds> {
+  if (!qid || !/^Q\d+$/.test(qid)) return NONE;
+  const hit = idsCache.get(qid);
+  if (hit && hit.expires > Date.now()) return hit.ids;
+  let ids: StreamingIds = NONE;
   try {
     // api.php는 공용 IP에서 요청 제한이 잦아, 캐시되는 EntityData 엔드포인트를 사용
     const url = `https://www.wikidata.org/wiki/Special:EntityData/${qid}.json`;
@@ -155,18 +162,25 @@ export async function netflixIdFromWikidata(qid: string | null | undefined): Pro
       signal: AbortSignal.timeout(5_000),
       dispatcher,
     });
-    if (res.ok) {
-      type Claims = { P1874?: { mainsnak?: { datavalue?: { value?: string } } }[] };
-      const body = (await res.json()) as { entities?: Record<string, { claims?: Claims }> };
-      const entity = body.entities ? Object.values(body.entities)[0] : undefined;
-      const v = entity?.claims?.P1874?.[0]?.mainsnak?.datavalue?.value;
-      id = v && /^\d+$/.test(v) ? v : null;
-    }
+    if (!res.ok) return NONE;
+    type Claim = { mainsnak?: { datavalue?: { value?: unknown } } }[];
+    const body = (await res.json()) as { entities?: Record<string, { claims?: Record<string, Claim> }> };
+    const claims = body.entities ? Object.values(body.entities)[0]?.claims : undefined;
+    const val = (prop: string) => {
+      const v = claims?.[prop]?.[0]?.mainsnak?.datavalue?.value;
+      return typeof v === "string" ? v : null;
+    };
+    const netflix = val("P1874");
+    const apple = val("P9751");
+    ids = {
+      netflix: netflix && /^\d+$/.test(netflix) ? netflix : null,
+      apple: apple && /^umc\.cmc\.[a-z0-9]+$/.test(apple) ? apple : null,
+    };
   } catch (e) {
-    console.error("[netflixIdFromWikidata]", qid, e);
-    return null; // 실패는 캐시하지 않음
+    console.error("[streamingIdsFromWikidata]", qid, e);
+    return NONE; // 실패는 캐시하지 않음
   }
-  if (netflixCache.size > 1000) netflixCache.clear();
-  netflixCache.set(qid, { expires: Date.now() + NETFLIX_TTL_MS, id });
-  return id;
+  if (idsCache.size > 1000) idsCache.clear();
+  idsCache.set(qid, { expires: Date.now() + IDS_TTL_MS, ids });
+  return ids;
 }

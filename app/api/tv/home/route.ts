@@ -21,6 +21,8 @@ const toSummary = (r: TmdbDiscover["results"][number]): ShowSummary => ({
   overview: "",
 });
 
+const MIN_KR = 6;
+
 // 첫 화면: 오늘 방송하는 한국 프로그램 + 구독 중인 OTT별 한국 TV 인기작
 export async function GET(request: NextRequest) {
   const subs = (request.nextUrl.searchParams.get("subs") ?? "")
@@ -38,15 +40,18 @@ export async function GET(request: NextRequest) {
         "air_date.lte": today,
         sort_by: "popularity.desc",
       }),
-      ...subs.map((id) => {
+      ...subs.map(async (id) => {
         const o = OTT_LIST.find((x) => x.id === id)!;
-        return tmdb<TmdbDiscover>("/discover/tv", {
+        const base = {
           language: "ko-KR",
-          with_origin_country: "KR",
           watch_region: "KR",
           with_watch_providers: [o.id, ...(o.also ?? [])].join("|"),
           sort_by: "popularity.desc",
-        });
+        };
+        const kr = await tmdb<TmdbDiscover>("/discover/tv", { ...base, with_origin_country: "KR" });
+        // 한국 작품이 적은 서비스(예: 애플TV+)는 전체 인기작으로 대체
+        if (kr.results.length >= MIN_KR) return { ...kr, korean: true };
+        return { ...(await tmdb<TmdbDiscover>("/discover/tv", base)), korean: false };
       }),
     ]);
     return NextResponse.json({
@@ -55,6 +60,7 @@ export async function GET(request: NextRequest) {
       ott: subs.map((id, i) => ({
         id,
         name: OTT_LIST.find((x) => x.id === id)!.name,
+        korean: ottRes[i].korean,
         shows: ottRes[i].results.map(toSummary),
       })),
     });

@@ -57,6 +57,7 @@
 .rating { display: inline-block; margin-left: 8px; font-size: 12px; font-weight: 700; vertical-align: middle; color: #fff; background: #e0a100; border-radius: 6px; padding: 1px 6px; }
 .watchBtn { display: block; text-align: center; margin: 14px 0 4px; padding: 14px; border-radius: 12px; background: var(--primary); color: #fff; font-weight: 700; font-size: 16px; text-decoration: none; }
 .watchNetflix { background: #e50914; }
+.watchApple { background: #111; }
 .watchBtn:active { opacity: .85; }
 .notice { background: var(--notice-bg); border: 1px solid var(--notice-border); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin: 12px 0 0; }
 .mine { font-size: 11px; color: #fff; background: #1f9d55; padding: 1px 6px; border-radius: 6px; }

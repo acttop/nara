@@ -7,4 +7,5 @@ export const OTT_LIST: { id: number; name: string; also?: number[] }[] = [
   { id: 337, name: "디즈니+" },
   { id: 97, name: "왓챠" },
   { id: 1881, name: "쿠팡플레이" },
+  { id: 350, name: "애플TV+" },
 ];
