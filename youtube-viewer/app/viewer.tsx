@@ -1,0 +1,842 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { embedUrl, parseTakeoutCsv, parseVideoId, type Channel, type Video } from "@/lib/youtube";
+
+// ───────────────────────── 저장소 (localStorage) ─────────────────────────
+
+type Favorite = Channel & { group: string; addedAt: number };
+type Store = { favorites: Favorite[]; groups: string[]; history: Video[]; hideShorts: boolean };
+
+const KEY = "mytube:v1";
+const DEFAULT_GROUP = "기본";
+const EMPTY: Store = { favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false };
+
+function load(): Store {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return EMPTY;
+    const s = JSON.parse(raw);
+    return { ...EMPTY, ...s, groups: s.groups?.length ? s.groups : [DEFAULT_GROUP] };
+  } catch {
+    return EMPTY;
+  }
+}
+
+function useStore() {
+  const [store, setStore] = useState<Store>(EMPTY);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    setStore(load());
+    setReady(true);
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      localStorage.setItem(KEY, JSON.stringify(store));
+    } catch {
+      /* 저장 실패 무시 */
+    }
+  }, [store, ready]);
+  return { store, setStore, ready };
+}
+
+// ───────────────────────── 공용 ─────────────────────────
+
+function timeAgo(iso: string): string {
+  const t = Date.parse(iso);
+  if (!t) return "";
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 60) return `${Math.max(m, 1)}분 전`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}시간 전`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}일 전`;
+  if (d < 365) return `${Math.floor(d / 30)}개월 전`;
+  return `${Math.floor(d / 365)}년 전`;
+}
+
+function fmtViews(n?: number) {
+  if (n == null) return "";
+  if (n >= 1e8) return `조회수 ${(n / 1e8).toFixed(1)}억회`;
+  if (n >= 1e4) return `조회수 ${(n / 1e4).toFixed(n >= 1e5 ? 0 : 1)}만회`;
+  return `조회수 ${n.toLocaleString()}회`;
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? `요청 실패 (${res.status})`);
+  return data as T;
+}
+
+type Tab = "feed" | "search" | "manage";
+
+// ───────────────────────── 메인 ─────────────────────────
+
+export default function App() {
+  const { store, setStore, ready } = useStore();
+  const [tab, setTab] = useState<Tab>("feed");
+  const [player, setPlayer] = useState<{ list: Video[]; index: number } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const favIds = useMemo(() => new Set(store.favorites.map((f) => f.id)), [store.favorites]);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2200);
+  }, []);
+
+  const addFavorite = useCallback(
+    (c: Channel, group = DEFAULT_GROUP) => {
+      setStore((s) =>
+        s.favorites.some((f) => f.id === c.id)
+          ? s
+          : {
+              ...s,
+              groups: s.groups.includes(group) ? s.groups : [...s.groups, group],
+              favorites: [...s.favorites, { ...c, group, addedAt: Date.now() }],
+            },
+      );
+      notify(`★ ${c.title} 즐겨찾기에 추가`);
+    },
+    [setStore, notify],
+  );
+
+  const removeFavorite = useCallback(
+    (id: string) => setStore((s) => ({ ...s, favorites: s.favorites.filter((f) => f.id !== id) })),
+    [setStore],
+  );
+
+  const toggleFavorite = useCallback(
+    (c: Channel) => (favIds.has(c.id) ? (removeFavorite(c.id), notify(`${c.title} 즐겨찾기 해제`)) : addFavorite(c)),
+    [favIds, addFavorite, removeFavorite, notify],
+  );
+
+  const play = useCallback(
+    (list: Video[], index: number) => {
+      setPlayer({ list, index });
+      const v = list[index];
+      setStore((s) => ({ ...s, history: [v, ...s.history.filter((h) => h.id !== v.id)].slice(0, 50) }));
+    },
+    [setStore],
+  );
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="logo">▶</span> MyTube
+        </div>
+        <nav className="tabs">
+          {(
+            [
+              ["feed", "피드"],
+              ["search", "검색"],
+              ["manage", `채널 관리 (${store.favorites.length})`],
+            ] as [Tab, string][]
+          ).map(([k, label]) => (
+            <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+              {label}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      <main className="main">
+        {!ready ? (
+          <p className="muted">불러오는 중…</p>
+        ) : tab === "feed" ? (
+          <FeedView store={store} setStore={setStore} onPlay={play} goManage={() => setTab("manage")} />
+        ) : tab === "search" ? (
+          <SearchView favIds={favIds} onToggleFav={toggleFavorite} onPlay={play} />
+        ) : (
+          <ManageView store={store} setStore={setStore} addFavorite={addFavorite} notify={notify} onPlay={play} />
+        )}
+      </main>
+
+      {player && (
+        <Player
+          list={player.list}
+          index={player.index}
+          favIds={favIds}
+          onToggleFav={toggleFavorite}
+          onNavigate={(i) => play(player.list, i)}
+          onClose={() => setPlayer(null)}
+        />
+      )}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+// ───────────────────────── 영상 카드 ─────────────────────────
+
+function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: number) => void; empty?: string }) {
+  if (videos.length === 0) return <p className="muted center">{empty ?? "영상이 없습니다."}</p>;
+  return (
+    <div className="grid">
+      {videos.map((v, i) => (
+        <button key={v.id + i} className="card" onClick={() => onPlay(i)}>
+          <div className="thumb">
+            <img src={v.thumbnail} alt="" loading="lazy" />
+            {v.isShort && <span className="badge">Shorts</span>}
+          </div>
+          <div className="title">{v.title}</div>
+          <div className="meta">
+            {v.channelTitle} · {[fmtViews(v.views), timeAgo(v.publishedAt)].filter(Boolean).join(" · ")}
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ───────────────────────── 피드 ─────────────────────────
+
+function FeedView({
+  store,
+  setStore,
+  onPlay,
+  goManage,
+}: {
+  store: Store;
+  setStore: React.Dispatch<React.SetStateAction<Store>>;
+  onPlay: (list: Video[], i: number) => void;
+  goManage: () => void;
+}) {
+  const [group, setGroup] = useState<string>("__all");
+  const [channelId, setChannelId] = useState<string | null>(null);
+  const [videos, setVideos] = useState<Video[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+
+  const channels = useMemo(
+    () => store.favorites.filter((f) => group === "__all" || f.group === group),
+    [store.favorites, group],
+  );
+  const targetIds = useMemo(
+    () => (channelId ? [channelId] : channels.map((c) => c.id)),
+    [channelId, channels],
+  );
+  const idsKey = targetIds.join(",");
+
+  const reload = useCallback(async () => {
+    if (!idsKey) {
+      setVideos([]);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const ids = idsKey.split(",");
+      const chunks: string[][] = [];
+      for (let i = 0; i < ids.length; i += 60) chunks.push(ids.slice(i, i + 60));
+      const results = await Promise.all(
+        chunks.map((c) => getJson<{ videos: Video[]; errors: string[] }>(`/api/feed?ids=${c.join(",")}`)),
+      );
+      const all = results.flatMap((r) => r.videos).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+      setVideos(all);
+      setFailed(results.flatMap((r) => r.errors));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [idsKey]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const shown = useMemo(
+    () => (store.hideShorts ? videos.filter((v) => !v.isShort) : videos),
+    [videos, store.hideShorts],
+  );
+
+  if (store.favorites.length === 0) {
+    return (
+      <div className="empty">
+        <h2>즐겨찾는 채널이 아직 없습니다</h2>
+        <p className="muted">채널을 추가하면 새 영상이 이곳에 최신순으로 모입니다.</p>
+        <button className="primary" onClick={goManage}>
+          채널 추가하기
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="toolbar">
+        <div className="chips">
+          {["__all", ...store.groups].map((g) => (
+            <button
+              key={g}
+              className={group === g && !channelId ? "chip on" : "chip"}
+              onClick={() => {
+                setGroup(g);
+                setChannelId(null);
+              }}
+            >
+              {g === "__all" ? "전체" : g}
+            </button>
+          ))}
+        </div>
+        <div className="row">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={store.hideShorts}
+              onChange={(e) => setStore((s) => ({ ...s, hideShorts: e.target.checked }))}
+            />
+            Shorts 숨기기
+          </label>
+          <button className={showHistory ? "chip on" : "chip"} onClick={() => setShowHistory((v) => !v)}>
+            최근 시청 ({store.history.length})
+          </button>
+          <button onClick={reload} disabled={loading}>
+            {loading ? "불러오는 중…" : "새로고침"}
+          </button>
+        </div>
+      </div>
+
+      <div className="avatars">
+        {channels.map((c) => (
+          <button
+            key={c.id}
+            className={channelId === c.id ? "avatar on" : "avatar"}
+            title={c.title}
+            onClick={() => setChannelId(channelId === c.id ? null : c.id)}
+          >
+            {c.thumbnail ? <img src={c.thumbnail} alt="" /> : <span>{c.title.slice(0, 1)}</span>}
+            <small>{c.title}</small>
+          </button>
+        ))}
+      </div>
+
+      {showHistory ? (
+        <>
+          <h3 className="section">최근 시청한 영상</h3>
+          <VideoGrid videos={store.history} onPlay={(i) => onPlay(store.history, i)} empty="시청 기록이 없습니다." />
+        </>
+      ) : (
+        <>
+          {error && <div className="error">{error}</div>}
+          {failed.length > 0 && (
+            <div className="notice">{failed.length}개 채널의 피드를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>
+          )}
+          {loading && videos.length === 0 ? (
+            <p className="muted center">피드를 불러오는 중…</p>
+          ) : (
+            <VideoGrid videos={shown} onPlay={(i) => onPlay(shown, i)} />
+          )}
+          <p className="muted small center">채널별 최근 15개 영상(RSS 기준)이 표시됩니다.</p>
+        </>
+      )}
+    </>
+  );
+}
+
+// ───────────────────────── 검색 ─────────────────────────
+
+function SearchView({
+  favIds,
+  onToggleFav,
+  onPlay,
+}: {
+  favIds: Set<string>;
+  onToggleFav: (c: Channel) => void;
+  onPlay: (list: Video[], i: number) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [type, setType] = useState<"video" | "channel">("video");
+  const [order, setOrder] = useState("relevance");
+  const [videos, setVideos] = useState<Video[]>([]);
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [searched, setSearched] = useState(false);
+
+  async function run(pageToken?: string) {
+    const query = q.trim();
+    if (!query) return;
+    // 영상 URL을 붙여넣으면 바로 재생
+    const vid = parseVideoId(query);
+    if (vid && !pageToken) {
+      onPlay([{ id: vid, title: "붙여넣은 영상", channelId: "", channelTitle: "", publishedAt: "", thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` }], 0);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const p = new URLSearchParams({ q: query, type, order });
+      if (pageToken) p.set("pageToken", pageToken);
+      const r = await getJson<{ videos?: Video[]; channels?: Channel[]; nextPageToken: string | null }>(`/api/search?${p}`);
+      if (type === "video") setVideos((prev) => (pageToken ? [...prev, ...(r.videos ?? [])] : r.videos ?? []));
+      else setChannels((prev) => (pageToken ? [...prev, ...(r.channels ?? [])] : r.channels ?? []));
+      setNext(r.nextPageToken);
+      setSearched(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <form
+        className="searchbar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setVideos([]);
+          setChannels([]);
+          run();
+        }}
+      >
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="검색어 또는 YouTube 영상 URL 붙여넣기"
+          autoFocus
+        />
+        <select value={type} onChange={(e) => setType(e.target.value as "video" | "channel")}>
+          <option value="video">영상</option>
+          <option value="channel">채널</option>
+        </select>
+        {type === "video" && (
+          <select value={order} onChange={(e) => setOrder(e.target.value)}>
+            <option value="relevance">관련성순</option>
+            <option value="date">최신순</option>
+            <option value="viewCount">조회수순</option>
+          </select>
+        )}
+        <button className="primary" disabled={loading}>
+          검색
+        </button>
+      </form>
+
+      {error && <div className="error">{error}</div>}
+
+      {type === "video" ? (
+        <>
+          {videos.length > 0 && (
+            <div className="grid">
+              {videos.map((v, i) => (
+                <div key={v.id + i} className="card">
+                  <button className="plain" onClick={() => onPlay(videos, i)}>
+                    <div className="thumb">
+                      <img src={v.thumbnail} alt="" loading="lazy" />
+                    </div>
+                    <div className="title">{v.title}</div>
+                  </button>
+                  <div className="meta row-between">
+                    <span>
+                      {v.channelTitle} · {timeAgo(v.publishedAt)}
+                    </span>
+                    <button
+                      className={favIds.has(v.channelId) ? "star on" : "star"}
+                      title="채널 즐겨찾기"
+                      onClick={() => onToggleFav({ id: v.channelId, title: v.channelTitle })}
+                    >
+                      ★
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {searched && !loading && videos.length === 0 && <p className="muted center">검색 결과가 없습니다.</p>}
+        </>
+      ) : (
+        <div className="channel-list">
+          {channels.map((c) => (
+            <div key={c.id} className="channel-row">
+              {c.thumbnail ? <img src={c.thumbnail} alt="" /> : <span className="ph" />}
+              <span className="grow">{c.title}</span>
+              <button className={favIds.has(c.id) ? "primary" : ""} onClick={() => onToggleFav(c)}>
+                {favIds.has(c.id) ? "★ 즐겨찾기됨" : "☆ 즐겨찾기"}
+              </button>
+            </div>
+          ))}
+          {searched && !loading && channels.length === 0 && <p className="muted center">검색 결과가 없습니다.</p>}
+        </div>
+      )}
+
+      {next && (
+        <div className="center">
+          <button onClick={() => run(next)} disabled={loading}>
+            {loading ? "불러오는 중…" : "더 보기"}
+          </button>
+        </div>
+      )}
+      {!searched && !error && (
+        <p className="muted center small">
+          검색 1회당 YouTube API 할당량 100 units 사용 (무료 한도 일 10,000 units ≈ 100회)
+        </p>
+      )}
+    </>
+  );
+}
+
+// ───────────────────────── 채널 관리 ─────────────────────────
+
+function ManageView({
+  store,
+  setStore,
+  addFavorite,
+  notify,
+  onPlay,
+}: {
+  store: Store;
+  setStore: React.Dispatch<React.SetStateAction<Store>>;
+  addFavorite: (c: Channel, group?: string) => void;
+  notify: (m: string) => void;
+  onPlay: (list: Video[], i: number) => void;
+}) {
+  const [input, setInput] = useState("");
+  const [group, setGroup] = useState(DEFAULT_GROUP);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [newGroup, setNewGroup] = useState("");
+  const [filter, setFilter] = useState("");
+  const csvRef = useRef<HTMLInputElement>(null);
+  const jsonRef = useRef<HTMLInputElement>(null);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!input.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { channel } = await getJson<{ channel: Channel }>(`/api/channel?q=${encodeURIComponent(input.trim())}`);
+      if (store.favorites.some((f) => f.id === channel.id)) setError(`이미 추가된 채널입니다: ${channel.title}`);
+      else {
+        addFavorite(channel, group);
+        setInput("");
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function update(id: string, patch: Partial<Favorite>) {
+    setStore((s) => ({ ...s, favorites: s.favorites.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
+  }
+
+  function move(id: string, dir: -1 | 1) {
+    setStore((s) => {
+      const arr = [...s.favorites];
+      const i = arr.findIndex((f) => f.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= arr.length) return s;
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+      return { ...s, favorites: arr };
+    });
+  }
+
+  function addGroup() {
+    const g = newGroup.trim();
+    if (!g || store.groups.includes(g)) return;
+    setStore((s) => ({ ...s, groups: [...s.groups, g] }));
+    setNewGroup("");
+  }
+
+  function deleteGroup(g: string) {
+    if (g === DEFAULT_GROUP) return;
+    if (!confirm(`'${g}' 그룹을 삭제할까요? 소속 채널은 '${DEFAULT_GROUP}' 그룹으로 이동합니다.`)) return;
+    setStore((s) => ({
+      ...s,
+      groups: s.groups.filter((x) => x !== g),
+      favorites: s.favorites.map((f) => (f.group === g ? { ...f, group: DEFAULT_GROUP } : f)),
+    }));
+  }
+
+  async function importCsv(file: File) {
+    const list = parseTakeoutCsv(await file.text());
+    const existing = new Set(store.favorites.map((f) => f.id));
+    const fresh = list.filter((c) => !existing.has(c.id));
+    const g = "구독";
+    setStore((s) => ({
+      ...s,
+      groups: s.groups.includes(g) ? s.groups : [...s.groups, g],
+      favorites: [...s.favorites, ...fresh.map((c) => ({ ...c, group: g, addedAt: Date.now() }))],
+    }));
+    notify(`구독 채널 ${list.length}개 중 신규 ${fresh.length}개를 '구독' 그룹에 가져왔습니다.`);
+  }
+
+  function exportJson() {
+    const blob = new Blob([JSON.stringify({ favorites: store.favorites, groups: store.groups }, null, 2)], {
+      type: "application/json",
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `mytube-channels-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  async function importJson(file: File) {
+    try {
+      const data = JSON.parse(await file.text());
+      const favs: Favorite[] = (data.favorites ?? []).filter((f: Favorite) => f?.id && f?.title);
+      setStore((s) => {
+        const ids = new Set(s.favorites.map((f) => f.id));
+        const add = favs.filter((f) => !ids.has(f.id)).map((f) => ({ ...f, group: f.group || DEFAULT_GROUP }));
+        const groups = Array.from(new Set([...s.groups, ...(data.groups ?? []), ...add.map((f) => f.group)]));
+        return { ...s, groups, favorites: [...s.favorites, ...add] };
+      });
+      notify(`백업에서 채널 ${favs.length}개를 확인했습니다(중복 제외 후 추가).`);
+    } catch {
+      notify("JSON 파일을 읽지 못했습니다.");
+    }
+  }
+
+  const list = store.favorites.filter((f) => !filter || f.title.toLowerCase().includes(filter.toLowerCase()));
+
+  return (
+    <div className="manage">
+      <section className="panel">
+        <h3>채널 추가</h3>
+        <form className="row" onSubmit={add}>
+          <input
+            className="grow"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="채널 URL, @핸들, 또는 채널 ID (예: @SBSNEWS, https://www.youtube.com/@jtbc_news)"
+          />
+          <select value={group} onChange={(e) => setGroup(e.target.value)}>
+            {store.groups.map((g) => (
+              <option key={g}>{g}</option>
+            ))}
+          </select>
+          <button className="primary" disabled={busy}>
+            {busy ? "확인 중…" : "추가"}
+          </button>
+        </form>
+        {error && <div className="error">{error}</div>}
+        <p className="muted small">검색 탭에서 ★ 버튼으로도 바로 추가할 수 있습니다.</p>
+      </section>
+
+      <section className="panel">
+        <h3>구독 채널 가져오기 · 백업</h3>
+        <div className="row wrap">
+          <button onClick={() => csvRef.current?.click()}>구독 목록 CSV 가져오기 (Google Takeout)</button>
+          <button onClick={exportJson} disabled={!store.favorites.length}>
+            JSON 내보내기
+          </button>
+          <button onClick={() => jsonRef.current?.click()}>JSON 가져오기</button>
+          <input ref={csvRef} type="file" accept=".csv" hidden onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0])} />
+          <input ref={jsonRef} type="file" accept=".json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+        </div>
+        <details className="muted small">
+          <summary>구독 목록 CSV 받는 방법</summary>
+          <ol>
+            <li>takeout.google.com 접속 → "모두 선택 해제"</li>
+            <li>"YouTube 및 YouTube Music"만 체크 → "모든 YouTube 데이터 포함" 클릭 → "구독정보"만 선택</li>
+            <li>내보내기 생성 후 받은 zip의 <code>구독정보/subscriptions.csv</code> 파일을 위 버튼으로 선택</li>
+          </ol>
+        </details>
+      </section>
+
+      <section className="panel">
+        <h3>그룹</h3>
+        <div className="row wrap">
+          {store.groups.map((g) => (
+            <span key={g} className="chip static">
+              {g} ({store.favorites.filter((f) => f.group === g).length})
+              {g !== DEFAULT_GROUP && (
+                <button className="x" onClick={() => deleteGroup(g)} title="그룹 삭제">
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+          <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="새 그룹 이름" onKeyDown={(e) => e.key === "Enter" && addGroup()} />
+          <button onClick={addGroup}>그룹 추가</button>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="row-between">
+          <h3>즐겨찾는 채널 ({store.favorites.length})</h3>
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="채널 이름 필터" />
+        </div>
+        {list.length === 0 ? (
+          <p className="muted">등록된 채널이 없습니다.</p>
+        ) : (
+          <div className="channel-list">
+            {list.map((f) => (
+              <ChannelRow
+                key={f.id}
+                fav={f}
+                groups={store.groups}
+                onGroup={(g) => update(f.id, { group: g })}
+                onMove={(d) => move(f.id, d)}
+                onRemove={() => {
+                  if (confirm(`'${f.title}' 채널을 즐겨찾기에서 삭제할까요?`))
+                    setStore((s) => ({ ...s, favorites: s.favorites.filter((x) => x.id !== f.id) }));
+                }}
+                onPlay={onPlay}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ChannelRow({
+  fav,
+  groups,
+  onGroup,
+  onMove,
+  onRemove,
+  onPlay,
+}: {
+  fav: Favorite;
+  groups: string[];
+  onGroup: (g: string) => void;
+  onMove: (d: -1 | 1) => void;
+  onRemove: () => void;
+  onPlay: (list: Video[], i: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [videos, setVideos] = useState<Video[] | null>(null);
+
+  async function toggle() {
+    setOpen((o) => !o);
+    if (!videos) {
+      try {
+        setVideos((await getJson<{ videos: Video[] }>(`/api/feed?ids=${fav.id}`)).videos);
+      } catch {
+        setVideos([]);
+      }
+    }
+  }
+
+  return (
+    <div className="channel-block">
+      <div className="channel-row">
+        {fav.thumbnail ? <img src={fav.thumbnail} alt="" /> : <span className="ph">{fav.title.slice(0, 1)}</span>}
+        <span className="grow">
+          <b>{fav.title}</b>
+          {fav.handle && <span className="muted small"> {fav.handle}</span>}
+        </span>
+        <select value={fav.group} onChange={(e) => onGroup(e.target.value)}>
+          {groups.map((g) => (
+            <option key={g}>{g}</option>
+          ))}
+        </select>
+        <button onClick={() => onMove(-1)} title="위로">
+          ↑
+        </button>
+        <button onClick={() => onMove(1)} title="아래로">
+          ↓
+        </button>
+        <button onClick={toggle}>{open ? "접기" : "영상 보기"}</button>
+        <a className="btn" href={`https://www.youtube.com/channel/${fav.id}`} target="_blank" rel="noreferrer">
+          원본
+        </a>
+        <button className="danger" onClick={onRemove}>
+          삭제
+        </button>
+      </div>
+      {open && (
+        <div className="channel-videos">
+          {videos == null ? (
+            <p className="muted">불러오는 중…</p>
+          ) : (
+            <VideoGrid videos={videos} onPlay={(i) => onPlay(videos, i)} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ───────────────────────── 플레이어 ─────────────────────────
+
+function Player({
+  list,
+  index,
+  favIds,
+  onToggleFav,
+  onNavigate,
+  onClose,
+}: {
+  list: Video[];
+  index: number;
+  favIds: Set<string>;
+  onToggleFav: (c: Channel) => void;
+  onNavigate: (i: number) => void;
+  onClose: () => void;
+}) {
+  const v = list[index];
+  const hasPrev = index > 0;
+  const hasNext = index < list.length - 1;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight" && e.shiftKey && hasNext) onNavigate(index + 1);
+      else if (e.key === "ArrowLeft" && e.shiftKey && hasPrev) onNavigate(index - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [index, hasNext, hasPrev, onClose, onNavigate]);
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="player" onClick={(e) => e.stopPropagation()}>
+        <div className="frame">
+          <iframe
+            key={v.id}
+            src={embedUrl(v.id)}
+            title={v.title}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        </div>
+        <div className="player-info">
+          <div className="grow">
+            <div className="ptitle">{v.title}</div>
+            <div className="meta">
+              {v.channelTitle} {v.publishedAt && `· ${timeAgo(v.publishedAt)}`}
+            </div>
+          </div>
+          {v.channelId && (
+            <button
+              className={favIds.has(v.channelId) ? "primary" : ""}
+              onClick={() => onToggleFav({ id: v.channelId, title: v.channelTitle })}
+            >
+              {favIds.has(v.channelId) ? "★ 즐겨찾기됨" : "☆ 채널 즐겨찾기"}
+            </button>
+          )}
+          <button disabled={!hasPrev} onClick={() => onNavigate(index - 1)}>
+            ◀ 이전
+          </button>
+          <button disabled={!hasNext} onClick={() => onNavigate(index + 1)}>
+            다음 ▶
+          </button>
+          <a className="btn" href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer">
+            YouTube에서 열기
+          </a>
+          <button onClick={onClose}>닫기 (Esc)</button>
+        </div>
+      </div>
+    </div>
+  );
+}

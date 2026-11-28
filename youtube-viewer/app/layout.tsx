@@ -1,0 +1,15 @@
+import type { Metadata } from "next";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "MyTube — 즐겨찾기 채널 뷰어",
+  description: "즐겨찾는 YouTube 채널을 모아보고 광고 최소화 플레이어로 시청",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="ko">
+      <body>{children}</body>
+    </html>
+  );
+}
