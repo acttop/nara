@@ -115,7 +115,6 @@ export default function App() {
 
   const play = useCallback(
     (list: Video[], index: number) => {
-      if (lockPlayEnabled()) keepAlive.start();
       setPlayer({ list, index });
       const v = list[index];
       setStore((s) => ({ ...s, history: [v, ...s.history.filter((h) => h.id !== v.id)].slice(0, 50) }));
@@ -794,57 +793,6 @@ function loadYT() {
   return ytApi;
 }
 
-// 잠금화면 재생 모드(실험): 무음 오디오를 함께 재생해 iOS가 페이지를 멈추지 않게 하고,
-// 잠금화면 컨트롤(재생/일시정지/다음)을 MyTube 플레이어에 연결한다.
-const LOCK_KEY = "mytube:lockPlay";
-function lockPlayEnabled(): boolean {
-  try {
-    return localStorage.getItem(LOCK_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-const keepAlive = (() => {
-  let audio: HTMLAudioElement | null = null;
-  function silentWav(): string {
-    const rate = 8000;
-    const n = rate; // 1초 무음
-    const buf = new ArrayBuffer(44 + n * 2);
-    const d = new DataView(buf);
-    const w = (o: number, str: string) => [...str].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
-    w(0, "RIFF"); d.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt ");
-    d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
-    d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true);
-    w(36, "data"); d.setUint32(40, n * 2, true);
-    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
-  }
-  return {
-    /** 반드시 사용자 탭(클릭) 처리 중에 호출해야 iOS가 허용함 */
-    start() {
-      try {
-        if (!audio) {
-          audio = new Audio(silentWav());
-          audio.loop = true;
-          audio.setAttribute("playsinline", "");
-        }
-        void audio.play().catch(() => {});
-      } catch {
-        /* ignore */
-      }
-    },
-    stop() {
-      try {
-        audio?.pause();
-      } catch {
-        /* ignore */
-      }
-    },
-    isPlaying() {
-      return !!audio && !audio.paused;
-    },
-  };
-})();
-
 const YT_PLAYING = 1;
 const YT_PAUSED = 2;
 const YT_ENDED = 0;
@@ -890,9 +838,8 @@ function Player({
       return true;
     }
   });
-  const [lockPlay, setLockPlay] = useState(lockPlayEnabled);
-  const latest = useRef({ index, list, autoNext, onNavigate, lockPlay });
-  latest.current = { index, list, autoNext, onNavigate, lockPlay };
+  const latest = useRef({ index, list, autoNext, onNavigate });
+  latest.current = { index, list, autoNext, onNavigate };
 
   // 플레이어는 한 번만 만들고, 영상이 바뀌면 loadVideoById 로 교체 (백그라운드 연속 재생에 유리)
   useEffect(() => {
@@ -910,13 +857,6 @@ function Player({
           onStateChange: (e: { data: number }) => {
             if (e.data === YT_PLAYING) wasPlaying.current = true;
             else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
-            else if (e.data === YT_PAUSED && document.hidden && wasPlaying.current && latest.current.lockPlay) {
-              try {
-                playerRef.current?.playVideo?.();
-              } catch {
-                /* ignore */
-              }
-            }
             else if (e.data === YT_ENDED) {
               wasPlaying.current = false;
               const c = latest.current;
@@ -949,63 +889,6 @@ function Player({
       /* ignore */
     }
   }, [v.id]);
-
-  // 잠금화면 컨트롤(제목·썸네일·재생/일시정지/이전/다음)
-  useEffect(() => {
-    if (!lockPlay || typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    const ms = navigator.mediaSession;
-    try {
-      ms.metadata = new MediaMetadata({
-        title: v.title,
-        artist: v.channelTitle,
-        album: "MyTube",
-        artwork: [{ src: v.thumbnail, sizes: "480x360", type: "image/jpeg" }],
-      });
-    } catch {
-      /* ignore */
-    }
-    const set = (a: MediaSessionAction, f: MediaSessionActionHandler | null) => {
-      try {
-        ms.setActionHandler(a, f);
-      } catch {
-        /* 미지원 액션 */
-      }
-    };
-    set("play", () => {
-      keepAlive.start();
-      wasPlaying.current = true;
-      playerRef.current?.playVideo?.();
-      ms.playbackState = "playing";
-    });
-    set("pause", () => {
-      wasPlaying.current = false;
-      playerRef.current?.pauseVideo?.();
-      ms.playbackState = "paused";
-    });
-    set("nexttrack", () => {
-      const c = latest.current;
-      if (c.index < c.list.length - 1) c.onNavigate(c.index + 1);
-    });
-    set("previoustrack", () => {
-      const c = latest.current;
-      if (c.index > 0) c.onNavigate(c.index - 1);
-    });
-    return () => (["play", "pause", "nexttrack", "previoustrack"] as MediaSessionAction[]).forEach((a) => set(a, null));
-  }, [lockPlay, v.id, v.title, v.channelTitle, v.thumbnail]);
-
-  useEffect(() => () => keepAlive.stop(), []);
-
-  function toggleLockPlay() {
-    const next = !lockPlay;
-    try {
-      localStorage.setItem(LOCK_KEY, next ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-    if (next) keepAlive.start();
-    else keepAlive.stop();
-    setLockPlay(next);
-  }
 
   // 화면이 꺼지거나 다른 앱으로 전환되면 YouTube가 일시정지하므로 재생을 다시 시도
   useEffect(() => {
@@ -1184,34 +1067,20 @@ function Player({
 
             {panel === "bg" && (
               <div className="pv-help">
-                <b>화면을 끄거나 다른 앱을 써도 계속 듣기</b>
-                <button className={lockPlay ? "lock-btn on" : "lock-btn"} onClick={toggleLockPlay}>
-                  🔒 잠금화면 재생 모드 (실험) {lockPlay ? "ON" : "OFF"}
-                </button>
-                <span className="muted small">
-                  켜면 잠금 중에도 앱이 멈추지 않도록 유지하고, 잠금 화면에 제목과 ▶/⏸/⏭ 버튼이 나옵니다.
-                </span>
+                <b>백그라운드 재생 안내</b>
                 <ul>
                   {platform === "ios" ? (
-                    <>
-                      <li>
-                        <b>순서:</b> 위 모드 ON → 영상 재생 → 화면 잠금. 멈추면 <b>잠금 화면의 ▶</b>를 한 번 누르세요.
-                      </li>
-                      <li>
-                        <b>Safari 탭에서 여세요.</b> 홈 화면 아이콘으로 연 앱은 iOS가 잠금 시 더 강하게 멈춥니다.
-                      </li>
-                      <li>
-                        작은 창(PiP) 재생은 YouTube가 Premium 회원에게만 허용해 이 앱에서는 동작하지 않습니다.
-                      </li>
-                    </>
+                    <li>
+                      아이폰에서는 화면 잠금·다른 앱 전환·작은 창(PiP) 재생을 YouTube가 <b>Premium 회원에게만</b> 허용해, 이 앱에서는
+                      화면을 켜 둔 상태에서만 재생됩니다.
+                    </li>
                   ) : (
-                    <>
-                      <li>위 모드 ON → 영상 재생 → 화면 끄기. 멈추면 알림창/잠금화면의 ▶를 누르세요.</li>
-                      <li>홈 화면 아이콘보다 브라우저 탭에서 연 경우가 더 잘 유지됩니다.</li>
-                    </>
+                    <li>화면이 꺼지거나 다른 앱으로 전환되면 앱이 자동으로 다시 재생을 시도합니다. 멈추면 알림창의 ▶를 누르세요.</li>
                   )}
+                  <li>
+                    TV로 보시려면 <b>📺 TV로 보기</b>의 화면 미러링을 이용하세요.
+                  </li>
                 </ul>
-                <span className="muted small">YouTube·휴대폰 정책상 기기와 OS 버전에 따라 동작이 다를 수 있습니다.</span>
               </div>
             )}
           </div>
