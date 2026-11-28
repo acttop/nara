@@ -75,10 +75,20 @@ export async function GET(request: NextRequest) {
     } catch {
       console.error(`[music] non-JSON upstream body: ${text.slice(0, 200)}`);
     }
+    const diag = p.get("diag");
+    if (diag) console.log(`[music] client diag: ${diag.slice(0, 300)} | ua=${request.headers.get("user-agent")?.slice(0, 120)}`);
     console.log(`[music] ${path} ${q.get("term") ?? q.get("id")} -> ${res.status}, resultCount=${body?.resultCount}`);
     const items = (Array.isArray(body?.results) ? body.results : [])
       .map(normalize)
       .filter((x: MusicItem | null): x is MusicItem => !!x && !!x.id);
+    if (!items.length && country !== "us") {
+      // 진단: 국가 스토어 문제인지 확인하기 위해 us 스토어 결과 수만 로그로 남김
+      const probe = new URLSearchParams(q);
+      probe.set("country", "us");
+      const pr = await fetch(`${BASE}${path}?${probe}`, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" }).catch(() => null);
+      const pb = pr ? await pr.json().catch(() => null) : null;
+      console.log(`[music] probe country=us -> ${pr?.status}, resultCount=${pb?.resultCount}`);
+    }
     if (items.length) cache.set(key, { expires: Date.now() + TTL_MS, items }); // 빈 결과는 캐시하지 않음
     if (cache.size > 300) {
       const now = Date.now();
