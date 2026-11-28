@@ -154,11 +154,20 @@ export default function TvScreen() {
         <ul className={s.grid}>
           {results.map((r) => (
             <li key={r.id}>
-              <button className={`${s.card} ${String(r.id) === id ? s.active : ""}`} onClick={() => open(r.id)}>
-                {r.poster ? <img src={r.poster} alt="" className={s.poster} /> : <div className={s.noPoster}>No Image</div>}
+              <a
+                className={`${s.card} ${String(r.id) === id ? s.active : ""}`}
+                href={`/tv?q=${encodeURIComponent(q)}&id=${r.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  open(r.id);
+                }}
+              >
+                <div className={s.posterBox}>
+                  {r.poster ? <img src={r.poster} alt="" className={s.poster} loading="lazy" /> : <div className={s.noPoster}>No Image</div>}
+                </div>
                 <span className={s.cardTitle}>{r.name}</span>
                 <span className={s.cardYear}>{r.firstAirDate?.slice(0, 4) ?? ""}</span>
-              </button>
+              </a>
             </li>
           ))}
         </ul>
