@@ -19,7 +19,8 @@ export async function GET(request: NextRequest) {
   const country = (p.get("country") ?? "kr") as Country;
   if (!COUNTRIES.includes(country)) return bad("지원하지 않는 국가입니다.");
 
-  const q = new URLSearchParams({ country, lang: country === "kr" ? "ko_kr" : "en_us" });
+  // lang은 en_us / ja_jp만 공식 지원 (ko_kr 등 미지원 값은 빈 결과의 원인이 될 수 있어 생략)
+  const q = new URLSearchParams({ country });
   let path: string;
 
   if (mode === "search") {
@@ -67,11 +68,18 @@ export async function GET(request: NextRequest) {
         { status: 503 },
       );
     }
-    const body = await res.json();
+    const text = await res.text();
+    let body: { resultCount?: number; results?: unknown[] } | null = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      console.error(`[music] non-JSON upstream body: ${text.slice(0, 200)}`);
+    }
+    console.log(`[music] ${path} ${q.get("term") ?? q.get("id")} -> ${res.status}, resultCount=${body?.resultCount}`);
     const items = (Array.isArray(body?.results) ? body.results : [])
       .map(normalize)
       .filter((x: MusicItem | null): x is MusicItem => !!x && !!x.id);
-    cache.set(key, { expires: Date.now() + TTL_MS, items });
+    if (items.length) cache.set(key, { expires: Date.now() + TTL_MS, items }); // 빈 결과는 캐시하지 않음
     if (cache.size > 300) {
       const now = Date.now();
       for (const [k, v] of cache) if (v.expires <= now) cache.delete(k);
