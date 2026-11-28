@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { img, norm, tmdb, type Credit, type PersonResult, type ShowSummary } from "@/lib/tv";
+import { TV_ALIASES } from "@/lib/tvAliases";
 
 type TmdbShow = {
   id: number;
@@ -88,7 +89,8 @@ function matches(r: TmdbShow, nq: string): boolean {
 async function searchShows(q: string): Promise<TmdbShow[]> {
   const first = await tmdb<TmdbSearch<TmdbShow>>("/search/tv", { query: q, language: "ko-KR", page: "1" });
   const nq = norm(q);
-  if (nq.length <= MIN_PREFIX || first.results.some((r) => matches(r, nq))) return first.results;
+  if (first.results.some((r) => matches(r, nq))) return first.results;
+  if (nq.length <= MIN_PREFIX) return [...(await searchAbbreviation(nq)), ...first.results];
 
   const compact = q.replace(/\s+/g, "");
   const prefixes: string[] = [];
@@ -128,8 +130,77 @@ async function searchShows(q: string): Promise<TmdbShow[]> {
       }
     }
   }
+  if (found.length === 0) {
+    // 3단계: 줄임말 ("나혼산" → "나 혼자 산다")
+    for (const r of await searchAbbreviation(nq)) {
+      if (!seen.has(r.id)) {
+        seen.add(r.id);
+        found.push(r);
+      }
+    }
+    return [...found, ...first.results];
+  }
   // 보완 검색으로 찾은 정확한 결과를 앞에, 원래 결과를 뒤에
   return [...found.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)), ...first.results];
+}
+
+// ── 줄임말 자동 매칭 ──
+// 줄임말 각 글자가 제목의 단어들에 순서대로 들어 있고, 첫 글자가 제목 첫 글자와 같으면 매칭
+// 예) 나혼산 → [나][혼]자 [산]다, 골때녀 → [골] [때]리는 그[녀]들
+const ABBR_RE = /^[가-힣0-9]{2,6}$/;
+const ABBR_PAGES = 5;
+
+function titleWords(title: string): string[] {
+  return title.split(/[\s:\-,.!?()·~]+/).filter(Boolean);
+}
+
+function abbreviationScore(abbr: string, title: string): number {
+  const words = titleWords(title);
+  if (words.length < 2 || words[0][0] !== abbr[0]) return 0;
+  let i = 0;
+  let initials = 0;
+  let used = 0;
+  for (const w of words) {
+    if (i >= abbr.length) break;
+    let from = 0;
+    let hit = false;
+    while (i < abbr.length) {
+      const at = w.indexOf(abbr[i], from);
+      if (at < 0) break;
+      if (at === 0) initials++;
+      from = at + 1;
+      i++;
+      hit = true;
+    }
+    if (hit) used++;
+  }
+  if (i < abbr.length || used < 2) return 0;
+  // 단어 첫 글자로 맞은 글자가 많을수록, 제목 단어 수가 줄임말 길이에 가까울수록 높은 점수
+  return initials * 10 - Math.abs(words.length - abbr.length);
+}
+
+async function searchAbbreviation(nq: string): Promise<TmdbShow[]> {
+  if (!ABBR_RE.test(nq)) return [];
+  const pages = await Promise.allSettled(
+    Array.from({ length: ABBR_PAGES }, (_, i) =>
+      tmdb<TmdbSearch<TmdbShow>>("/search/tv", { query: nq[0], language: "ko-KR", page: String(i + 1) }),
+    ),
+  );
+  const seen = new Set<number>();
+  const scored: { r: TmdbShow; score: number }[] = [];
+  for (const p of pages) {
+    if (p.status !== "fulfilled") continue;
+    for (const r of p.value.results) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      const score = abbreviationScore(nq, r.name);
+      if (score > 0) scored.push({ r, score });
+    }
+  }
+  return scored
+    .sort((a, b) => b.score - a.score || (b.r.popularity ?? 0) - (a.r.popularity ?? 0))
+    .slice(0, 6)
+    .map((x) => x.r);
 }
 
 export async function GET(request: NextRequest) {
@@ -138,7 +209,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "bad_request", message: "프로그램명이나 출연자를 입력해 주세요." }, { status: 400 });
   }
   try {
-    const shows = await searchShows(q);
+    // 줄임말 사전에 있으면 정식 제목 검색 결과를 맨 앞에
+    const alias = TV_ALIASES[norm(q)];
+    const [aliasShows, queryShows] = await Promise.all([alias ? searchShows(alias) : Promise.resolve([]), searchShows(q)]);
+    const ids = new Set<number>();
+    const shows = [...(alias ? aliasShows.filter((r) => matches(r, norm(alias))).slice(0, 3) : []), ...queryShows].filter(
+      (r) => !ids.has(r.id) && ids.add(r.id),
+    );
     const results = shows.slice(0, 12).map(toSummary);
     let person: PersonResult | null = null;
     try {
