@@ -65,14 +65,15 @@ export default function TvScreen() {
 
   const q = sp.get("q") ?? "";
   const id = sp.get("id");
+  const pid = sp.get("pid");
 
   useEffect(() => setSubs(loadSubs()), []);
 
-  const runSearch = useCallback(async (query: string) => {
+  const runSearch = useCallback(async (query: string, personId: string | null) => {
     setLoading("search");
     setError(null);
     try {
-      const res = await fetch(`/api/tv/search?q=${encodeURIComponent(query)}`);
+      const res = await fetch(`/api/tv/search?q=${encodeURIComponent(query)}${personId ? `&pid=${personId}` : ""}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.message);
       setResults(body.results);
@@ -104,12 +105,12 @@ export default function TvScreen() {
   }, []);
 
   useEffect(() => {
-    if (q) runSearch(q);
+    if (q) runSearch(q, pid);
     else {
       setResults(null);
       setPerson(null);
     }
-  }, [q, runSearch]);
+  }, [q, pid, runSearch]);
 
   useEffect(() => {
     if (id) loadDetail(id);
@@ -137,12 +138,17 @@ export default function TvScreen() {
   }
 
   function open(showId: number) {
-    router.push(q ? `/tv?q=${encodeURIComponent(q)}&id=${showId}` : `/tv?id=${showId}`);
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    if (pid) p.set("pid", pid);
+    p.set("id", String(showId));
+    router.push(`/tv?${p.toString()}`);
   }
 
-  function searchPerson(name: string) {
+  // 출연진 선택: 프로필 + 출연작 화면으로 (pid로 동명이인 구분)
+  function searchPerson(name: string, personId: number) {
     setInput(name);
-    router.push(`/tv?q=${encodeURIComponent(name)}`);
+    router.push(`/tv?q=${encodeURIComponent(name)}&pid=${personId}`);
   }
 
   function toggleSub(ottId: number) {
@@ -291,12 +297,12 @@ export default function TvScreen() {
                     <li key={c.id}>
                       <a
                         className={s.castItem}
-                        href={`/tv?q=${encodeURIComponent(c.name)}`}
+                        href={`/tv?q=${encodeURIComponent(c.name)}&pid=${c.id}`}
                         onClick={(e) => {
                           e.preventDefault();
-                          searchPerson(c.name);
+                          searchPerson(c.name, c.id);
                         }}
-                        title={`${c.name} 출연작 보기`}
+                        title={`${c.name} 프로필·출연작 보기`}
                       >
                         <span className={s.castPhoto}>
                           {c.profile ? <img src={c.profile} alt="" loading="lazy" /> : <span>{c.name.slice(0, 1)}</span>}
@@ -349,10 +355,11 @@ export default function TvScreen() {
 
       {results && results.length === 0 && !person && !loading && <p className={s.muted}>“{q}” 검색 결과가 없습니다.</p>}
 
+      {person && <Profile key={person.id} person={person} />}
+
       {person && person.credits.length > 0 && (
         <section className={s.section}>
           <h2 className={s.sectionTitle}>
-            {person.profile && <img className={s.avatar} src={person.profile} alt="" />}
             {person.name} 출연작 <span className={s.count}>{person.credits.length}</span>
           </h2>
           <Grid items={person.credits} activeId={id} q={q} onOpen={open} />
@@ -366,6 +373,82 @@ export default function TvScreen() {
         </section>
       )}
     </main>
+  );
+}
+
+function age(birthday: string, until: string | null): number {
+  const b = new Date(birthday);
+  const t = until ? new Date(until) : new Date();
+  let a = t.getFullYear() - b.getFullYear();
+  if (t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate())) a--;
+  return a;
+}
+
+function fmtDate(d: string): string {
+  const [y, m, day] = d.split("-");
+  return `${y}년 ${Number(m)}월 ${Number(day)}일`;
+}
+
+// 출연자 프로필 카드
+function Profile({ person }: { person: PersonResult }) {
+  const [more, setMore] = useState(false);
+  const long = person.bio.length > 160;
+  return (
+    <section className={s.profile}>
+      <div className={s.profileHead}>
+        <div className={s.profilePhoto}>
+          {person.profile ? <img src={person.profile} alt="" /> : <span>{person.name.slice(0, 1)}</span>}
+        </div>
+        <div className={s.profileInfo}>
+          <h2 className={s.profileName}>{person.name}</h2>
+          {person.aka.length > 0 && <p className={s.profileAka}>{person.aka.join(" · ")}</p>}
+          <dl className={s.profileFacts}>
+            {person.department && (
+              <>
+                <dt>분야</dt>
+                <dd>{person.department}</dd>
+              </>
+            )}
+            {person.birthday && (
+              <>
+                <dt>출생</dt>
+                <dd>
+                  {fmtDate(person.birthday)}
+                  {!person.deathday && ` (만 ${age(person.birthday, null)}세)`}
+                </dd>
+              </>
+            )}
+            {person.deathday && (
+              <>
+                <dt>사망</dt>
+                <dd>{fmtDate(person.deathday)}</dd>
+              </>
+            )}
+            {person.birthplace && (
+              <>
+                <dt>출생지</dt>
+                <dd>{person.birthplace}</dd>
+              </>
+            )}
+          </dl>
+          {person.instagram && (
+            <a className={s.insta} href={`https://www.instagram.com/${person.instagram}/`} target="_blank" rel="noopener noreferrer">
+              인스타그램 @{person.instagram}
+            </a>
+          )}
+        </div>
+      </div>
+      {person.bio && (
+        <>
+          <p className={`${s.bio} ${more || !long ? s.bioOpen : ""}`}>{person.bio}</p>
+          {long && (
+            <button type="button" className={s.bioMore} onClick={() => setMore((v) => !v)}>
+              {more ? "접기" : "더 보기"}
+            </button>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

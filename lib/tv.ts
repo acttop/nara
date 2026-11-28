@@ -23,6 +23,13 @@ export type PersonResult = {
   profile: string | null;
   department: string | null;
   credits: Credit[];
+  // 프로필 (TMDB 인물 상세)
+  aka: string[]; // 다른 이름 (한글만, 예: IU → 아이유, 이지은)
+  birthday: string | null;
+  deathday: string | null;
+  birthplace: string | null;
+  bio: string;
+  instagram: string | null;
 };
 
 export type Provider = {

@@ -38,13 +38,88 @@ function toSummary(r: TmdbShow): ShowSummary {
   };
 }
 
+type TmdbPersonDetail = {
+  id: number;
+  name: string;
+  profile_path?: string | null;
+  known_for_department?: string;
+  also_known_as?: string[];
+  birthday?: string | null;
+  deathday?: string | null;
+  place_of_birth?: string | null;
+  biography?: string;
+  external_ids?: { instagram_id?: string | null };
+};
+
+const DEPT_KO: Record<string, string> = {
+  Acting: "배우·방송인",
+  Directing: "연출",
+  Writing: "작가",
+  Production: "제작",
+  Sound: "음악",
+  Crew: "스태프",
+};
+
+// 출생지 영문 표기를 자주 쓰는 지명만 한글로 (나머지는 원문 유지)
+const PLACE_KO: [RegExp, string][] = [
+  [/South Korea|Republic of Korea|Korea/g, "대한민국"],
+  [/Seoul/g, "서울"],
+  [/Busan/g, "부산"],
+  [/Incheon/g, "인천"],
+  [/Daegu/g, "대구"],
+  [/Gwangju/g, "광주"],
+  [/Daejeon/g, "대전"],
+  [/Ulsan/g, "울산"],
+  [/Gyeonggi(-do)?( Province)?/g, "경기도"],
+  [/Gangwon(-do)?( Province)?/g, "강원도"],
+  [/Jeju(-do)?( Island)?/g, "제주"],
+  [/North Chungcheong( Province)?|Chungcheongbuk-do/g, "충청북도"],
+  [/South Chungcheong( Province)?|Chungcheongnam-do/g, "충청남도"],
+  [/North Jeolla( Province)?|Jeollabuk-do/g, "전라북도"],
+  [/South Jeolla( Province)?|Jeollanam-do/g, "전라남도"],
+  [/North Gyeongsang( Province)?|Gyeongsangbuk-do/g, "경상북도"],
+  [/South Gyeongsang( Province)?|Gyeongsangnam-do/g, "경상남도"],
+  [/ \[.*?\]/g, ""],
+];
+
+const HANGUL = /[가-힣]/;
+
+async function personProfile(pid: number) {
+  const d = await tmdb<TmdbPersonDetail>(`/person/${pid}`, { language: "ko-KR", append_to_response: "external_ids" });
+  let bio = d.biography?.trim() ?? "";
+  if (!bio) {
+    // 한국어 소개가 없으면 영어 소개로 대체
+    const en = await tmdb<TmdbPersonDetail>(`/person/${pid}`, { language: "en-US" }).catch(() => null);
+    bio = en?.biography?.trim() ?? "";
+  }
+  let place = d.place_of_birth?.trim() || null;
+  if (place) for (const [re, ko] of PLACE_KO) place = place.replace(re, ko);
+  return {
+    name: d.name,
+    profile: img(d.profile_path, "h632"),
+    department: d.known_for_department ? DEPT_KO[d.known_for_department] ?? d.known_for_department : null,
+    aka: [...new Set((d.also_known_as ?? []).filter((a) => HANGUL.test(a) && norm(a) !== norm(d.name)))].slice(0, 3),
+    birthday: d.birthday || null,
+    deathday: d.deathday || null,
+    birthplace: place,
+    bio,
+    instagram: d.external_ids?.instagram_id || null,
+  };
+}
+
 // 출연자명과 일치하는 인물을 찾아 TV 출연작을 반환 (고정 출연 최신순 → 게스트 인기순)
-async function findPerson(q: string, hasShows: boolean): Promise<PersonResult | null> {
-  const data = await tmdb<TmdbSearch<TmdbPerson>>("/search/person", { query: q, language: "ko-KR", page: "1" });
-  const exact = data.results.find((p) => norm(p.name) === norm(q) || norm(p.original_name ?? "") === norm(q));
-  // 프로그램 검색 결과가 있으면 이름이 정확히 일치할 때만, 없으면 첫 번째 인물을 사용
-  const person = exact ?? (hasShows ? undefined : data.results[0]);
+async function findPerson(q: string, hasShows: boolean, pid: number | null): Promise<PersonResult | null> {
+  let person: { id: number } | undefined;
+  if (pid) {
+    person = { id: pid }; // 출연진에서 선택한 경우 동명이인 없이 정확히 그 인물
+  } else {
+    const data = await tmdb<TmdbSearch<TmdbPerson>>("/search/person", { query: q, language: "ko-KR", page: "1" });
+    const exact = data.results.find((p) => norm(p.name) === norm(q) || norm(p.original_name ?? "") === norm(q));
+    // 프로그램 검색 결과가 있으면 이름이 정확히 일치할 때만, 없으면 첫 번째 인물을 사용
+    person = exact ?? (hasShows ? undefined : data.results[0]);
+  }
   if (!person) return null;
+  const profilePromise = personProfile(person.id);
 
   const credits = await tmdb<TmdbCredits>(`/person/${person.id}/tv_credits`, { language: "ko-KR" });
   const byId = new Map<number, Credit>();
@@ -66,11 +141,10 @@ async function findPerson(q: string, hasShows: boolean): Promise<PersonResult | 
     return (pop.get(b.id) ?? 0) - (pop.get(a.id) ?? 0);
   });
 
+  const prof = await profilePromise;
   return {
     id: person.id,
-    name: person.name,
-    profile: img(person.profile_path, "w185"),
-    department: person.known_for_department ?? null,
+    ...prof,
     credits: list.slice(0, MAX_CREDITS),
   };
 }
@@ -205,6 +279,8 @@ async function searchAbbreviation(nq: string): Promise<TmdbShow[]> {
 
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams.get("q")?.trim() ?? "";
+  const pidRaw = request.nextUrl.searchParams.get("pid");
+  const pid = pidRaw && /^\d{1,9}$/.test(pidRaw) ? Number(pidRaw) : null;
   if (q.length < 1 || q.length > 100) {
     return NextResponse.json({ error: "bad_request", message: "프로그램명이나 출연자를 입력해 주세요." }, { status: 400 });
   }
@@ -219,7 +295,7 @@ export async function GET(request: NextRequest) {
     const results = shows.slice(0, 12).map(toSummary);
     let person: PersonResult | null = null;
     try {
-      person = await findPerson(q, results.length > 0);
+      person = await findPerson(q, results.length > 0, pid);
     } catch (e) {
       console.error("[tv/search person]", e); // 인물 검색 실패는 프로그램 결과만 반환
     }
