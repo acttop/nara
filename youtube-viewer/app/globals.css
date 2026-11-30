@@ -233,3 +233,7 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .group-form { margin-top: 12px; }
 .group-form input { flex: 1; min-width: 0; padding: 10px 12px; }
 .group-form button { flex: none; padding: 10px 16px; }
+.group-hint { margin: -4px 0 10px; }
+.chip.pick { cursor: pointer; }
+.chip.static.on { background: var(--text); color: #0f0f0f; border-color: var(--text); }
+.chip.static.on .x { color: #555; }

@@ -973,6 +973,11 @@ function ManageView({
   const [error, setError] = useState<string | null>(null);
   const [newGroup, setNewGroup] = useState("");
   const [filter, setFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState<string | null>(null);
+  // 선택한 그룹이 삭제되면 전체로
+  useEffect(() => {
+    if (groupFilter && !store.groups.includes(groupFilter)) setGroupFilter(null);
+  }, [groupFilter, store.groups]);
   const csvRef = useRef<HTMLInputElement>(null);
   const jsonRef = useRef<HTMLInputElement>(null);
 
@@ -1069,7 +1074,9 @@ function ManageView({
     }
   }
 
-  const list = store.favorites.filter((f) => !filter || f.title.toLowerCase().includes(filter.toLowerCase()));
+  const list = store.favorites.filter(
+    (f) => (!groupFilter || f.group === groupFilter) && (!filter || f.title.toLowerCase().includes(filter.toLowerCase())),
+  );
 
   return (
     <div className="manage">
@@ -1137,12 +1144,31 @@ function ManageView({
 
       <section className="panel">
         <h3>그룹</h3>
+        <p className="muted small group-hint">그룹을 누르면 아래 채널 목록이 그 그룹만 보입니다.</p>
         <div className="row wrap">
+          <button className={groupFilter == null ? "chip on" : "chip"} onClick={() => setGroupFilter(null)}>
+            전체 ({store.favorites.length})
+          </button>
           {store.groups.map((g) => (
-            <span key={g} className="chip static">
+            <span
+              key={g}
+              role="button"
+              tabIndex={0}
+              className={groupFilter === g ? "chip static pick on" : "chip static pick"}
+              onClick={() => setGroupFilter(groupFilter === g ? null : g)}
+              onKeyDown={(e) => e.key === "Enter" && setGroupFilter(groupFilter === g ? null : g)}
+            >
               {g} ({store.favorites.filter((f) => f.group === g).length})
               {g !== DEFAULT_GROUP && (
-                <button className="x" onClick={() => deleteGroup(g)} title="그룹 삭제">
+                <button
+                  className="x"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteGroup(g);
+                  }}
+                  title="그룹 삭제"
+                  aria-label={`${g} 그룹 삭제`}
+                >
                   ×
                 </button>
               )}
@@ -1165,11 +1191,20 @@ function ManageView({
 
       <section className="panel">
         <div className="row-between wrap list-head">
-          <h3>즐겨찾는 채널 ({store.favorites.length})</h3>
+          <h3>
+            즐겨찾는 채널{" "}
+            {groupFilter ? (
+              <>
+                · {groupFilter} ({list.length}/{store.favorites.length})
+              </>
+            ) : (
+              `(${store.favorites.length})`
+            )}
+          </h3>
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="채널 이름 필터" />
         </div>
         {list.length === 0 ? (
-          <p className="muted">등록된 채널이 없습니다.</p>
+          <p className="muted">{groupFilter || filter ? "조건에 맞는 채널이 없습니다." : "등록된 채널이 없습니다."}</p>
         ) : (
           <div className="channel-list">
             {list.map((f) => (
