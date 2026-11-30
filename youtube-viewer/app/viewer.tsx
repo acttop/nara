@@ -935,6 +935,7 @@ function Player({
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLElement>(null);
   const playerRef = useRef<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
   const loadedId = useRef(v.id);
   const wasPlaying = useRef(false);
@@ -1022,6 +1023,7 @@ function Player({
   useEffect(() => {
     setExpanded(false);
     scrollRef.current?.scrollTo({ top: 0 });
+    nextRef.current?.scrollTo({ top: 0 });
     const start = resumeAt(v.id);
     setResumeFrom(start || null);
     if (v.id === loadedId.current) return;
@@ -1299,7 +1301,7 @@ function Player({
           </div>
         </div>
 
-        <aside className="pv-next">
+        <aside className="pv-next" ref={nextRef}>
           <h3>다음 영상 {upNext.length > 0 && <span className="muted small">({list.length - index - 1})</span>}</h3>
           {upNext.length === 0 ? (
             <p className="muted small">마지막 영상입니다.</p>
