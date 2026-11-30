@@ -886,6 +886,7 @@ function Player({
         playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3 },
         events: {
           onStateChange: (e: { data: number }) => {
+            setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
             if (e.data === YT_PLAYING) wasPlaying.current = true;
             else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
             else if (e.data === YT_ENDED) {
@@ -920,6 +921,32 @@ function Player({
       /* ignore */
     }
   }, [v.id]);
+
+  // 재생 중에는 화면이 자동으로 꺼지지 않게 유지 (Screen Wake Lock API)
+  const [isPlaying, setIsPlaying] = useState(false);
+  useEffect(() => {
+    if (!isPlaying || typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let cancelled = false;
+    const acquire = async () => {
+      if (document.visibilityState !== "visible" || (lock && !lock.released)) return;
+      try {
+        const l = await navigator.wakeLock.request("screen");
+        if (cancelled) void l.release();
+        else lock = l;
+      } catch {
+        /* 저전력 모드 등으로 거부될 수 있음 */
+      }
+    };
+    void acquire();
+    // 다른 앱에 다녀오면 잠금이 풀리므로 다시 요청
+    document.addEventListener("visibilitychange", acquire);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", acquire);
+      void lock?.release().catch(() => {});
+    };
+  }, [isPlaying]);
 
   // 화면이 꺼지거나 다른 앱으로 전환되면 YouTube가 일시정지하므로 재생을 다시 시도
   useEffect(() => {
