@@ -1,4 +1,5 @@
 :root {
+  --sat: env(safe-area-inset-top, 0px);
   --bg: #0f0f0f; --surface: #1c1c1c; --surface2: #272727; --border: #333;
   --text: #f1f1f1; --muted: #aaa; --primary: #3ea6ff; --red: #ff3b3b;
   --danger: #ff6b6b; --notice: #3a3218;
@@ -129,7 +130,10 @@ html, body { overflow-x: hidden; }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 900px) {
   .pv-body { grid-template-columns: 1fr; gap: 12px; padding: 0 0 40px; }
-  .pv-frame { position: sticky; top: 48px; z-index: 2; border-radius: 0; }
+  /* 휴대폰: 상단바와 영상을 화면에 고정하고, 그 아래만 스크롤 (iOS에서 sticky가 영상을 가리던 문제 수정) */
+  .pv-bar { position: fixed; top: 0; left: 0; right: 0; height: calc(48px + var(--sat)); padding-top: var(--sat); }
+  .pv-frame { position: fixed; top: calc(48px + var(--sat)); left: 0; right: 0; z-index: 2; border-radius: 0; }
+  .pv-body { padding-top: calc(48px + var(--sat) + 56.25vw + 4px); }
   .pv-info, .pv-next { padding: 0 16px; }
   .pv-title { font-size: 16px; }
   .nthumb { width: 144px; }
@@ -177,3 +181,7 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   .add-form select { flex: 1; }
   .ch-actions { width: 100%; padding-left: 50px; }
 }
+
+/* 홈 화면 앱(상태바 투명)에서 상태바 영역과 겹치지 않게 */
+.topbar { padding-top: max(10px, var(--sat)); }
+@media (min-width: 901px) { .pv-bar { height: calc(48px + var(--sat)); padding-top: var(--sat); } }
