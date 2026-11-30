@@ -70,6 +70,62 @@ async function getJson<T>(url: string): Promise<T> {
   return data as T;
 }
 
+// ───────────────────────── 이어보기 (영상별 시청 위치) ─────────────────────────
+
+type Prog = { t: number; d: number; at: number };
+const PROG_KEY = "mytube:progress";
+let progCache: Record<string, Prog> | null = null;
+
+function allProgress(): Record<string, Prog> {
+  if (progCache) return progCache;
+  try {
+    progCache = JSON.parse(localStorage.getItem(PROG_KEY) || "{}");
+  } catch {
+    progCache = {};
+  }
+  return progCache!;
+}
+
+function getProgress(id: string): Prog | undefined {
+  if (typeof window === "undefined") return undefined;
+  return allProgress()[id];
+}
+
+function saveProgress(id: string, t: number, d: number) {
+  if (!id || !(d > 0) || !(t >= 0)) return;
+  const all = { ...allProgress(), [id]: { t: Math.min(t, d), d, at: Date.now() } };
+  const ids = Object.keys(all);
+  if (ids.length > 300) ids.sort((a, b) => all[a].at - all[b].at).slice(0, ids.length - 300).forEach((k) => delete all[k]);
+  progCache = all;
+  try {
+    localStorage.setItem(PROG_KEY, JSON.stringify(all));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 이어볼 위치(초). 처음 10초 이내이거나 끝 15초 이내(다 본 영상)는 처음부터 */
+function resumeAt(id: string): number {
+  const p = getProgress(id);
+  return p && p.t > 10 && p.t < p.d - 15 ? Math.floor(p.t) : 0;
+}
+
+function fmtTime(sec: number): string {
+  const s = Math.floor(sec % 60), m = Math.floor((sec / 60) % 60), h = Math.floor(sec / 3600);
+  const mm = h ? String(m).padStart(2, "0") : String(m);
+  return `${h ? h + ":" : ""}${mm}:${String(s).padStart(2, "0")}`;
+}
+
+function ProgressBar({ id }: { id: string }) {
+  const p = getProgress(id);
+  if (!p || !p.d || p.t < 5) return null;
+  return (
+    <span className="prog">
+      <span style={{ width: `${Math.min(100, (p.t / p.d) * 100)}%` }} />
+    </span>
+  );
+}
+
 type Tab = "feed" | "search" | "manage";
 
 // ───────────────────────── 메인 ─────────────────────────
@@ -211,6 +267,7 @@ function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: num
           <div className="thumb">
             <img src={v.thumbnail} alt="" loading="lazy" />
             {v.isShort && <span className="badge">Shorts</span>}
+            <ProgressBar id={v.id} />
           </div>
           <div className="title">{v.title}</div>
           <div className="meta">
@@ -219,6 +276,32 @@ function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: num
         </button>
       ))}
     </div>
+  );
+}
+
+function ContinueRow({ history, onPlay }: { history: Video[]; onPlay: (list: Video[], i: number) => void }) {
+  const items = history.filter((v) => resumeAt(v.id) > 0).slice(0, 12);
+  if (items.length === 0) return null;
+  return (
+    <section className="continue">
+      <h3 className="section">이어보기</h3>
+      <div className="continue-row">
+        {items.map((v, i) => {
+          const p = getProgress(v.id)!;
+          return (
+            <button key={v.id} className="card cont-card" onClick={() => onPlay(items, i)}>
+              <div className="thumb">
+                <img src={v.thumbnail} alt="" loading="lazy" />
+                <span className="badge dark">{fmtTime(p.t)} / {fmtTime(p.d)}</span>
+                <ProgressBar id={v.id} />
+              </div>
+              <div className="title">{v.title}</div>
+              <div className="meta">{Math.max(1, Math.round((p.d - p.t) / 60))}분 남음</div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -354,6 +437,7 @@ function FeedView({
         </>
       ) : (
         <>
+          <ContinueRow history={store.history} onPlay={onPlay} />
           {error && <div className="error">{error}</div>}
           {failed.length > 0 && (
             <div className="notice">{failed.length}개 채널의 피드를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>
@@ -461,6 +545,7 @@ function SearchView({
                   <button className="plain" onClick={() => onPlay(videos, i)}>
                     <div className="thumb">
                       <img src={v.thumbnail} alt="" loading="lazy" />
+                      <ProgressBar id={v.id} />
                     </div>
                     <div className="title">{v.title}</div>
                   </button>
@@ -871,6 +956,25 @@ function Player({
   });
   const latest = useRef({ index, list, autoNext, onNavigate });
   latest.current = { index, list, autoNext, onNavigate };
+  const [resumeFrom, setResumeFrom] = useState<number | null>(() => resumeAt(v.id) || null);
+
+  /** 닫기 전에 위치를 먼저 저장해야 피드의 '이어보기'에 바로 반영됨 */
+  function close() {
+    savePos();
+    onClose();
+  }
+
+  /** 현재 영상의 재생 위치 저장 */
+  function savePos() {
+    try {
+      const p = playerRef.current;
+      const t = p?.getCurrentTime?.();
+      const d = p?.getDuration?.();
+      if (typeof t === "number" && typeof d === "number") saveProgress(loadedId.current, t, d);
+    } catch {
+      /* ignore */
+    }
+  }
 
   // 플레이어는 한 번만 만들고, 영상이 바뀌면 loadVideoById 로 교체 (백그라운드 연속 재생에 유리)
   useEffect(() => {
@@ -883,10 +987,14 @@ function Player({
       playerRef.current = new YT.Player(el, {
         host: "https://www.youtube-nocookie.com",
         videoId: loadedId.current,
-        playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3 },
+        playerVars: {
+          autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3,
+          ...(resumeAt(loadedId.current) ? { start: resumeAt(loadedId.current) } : {}),
+        },
         events: {
           onStateChange: (e: { data: number }) => {
             setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
+            if (e.data === YT_PAUSED || e.data === YT_ENDED) savePos();
             if (e.data === YT_PLAYING) wasPlaying.current = true;
             else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
             else if (e.data === YT_ENDED) {
@@ -901,6 +1009,7 @@ function Player({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      savePos();
       try {
         playerRef.current?.destroy?.();
       } catch {
@@ -913,14 +1022,48 @@ function Player({
   useEffect(() => {
     setExpanded(false);
     scrollRef.current?.scrollTo({ top: 0 });
+    const start = resumeAt(v.id);
+    setResumeFrom(start || null);
     if (v.id === loadedId.current) return;
+    savePos(); // 이전 영상 위치 저장
     loadedId.current = v.id;
     try {
-      playerRef.current?.loadVideoById?.(v.id);
+      playerRef.current?.loadVideoById?.({ videoId: v.id, startSeconds: start });
     } catch {
       /* ignore */
     }
   }, [v.id]);
+
+  // 재생 중 5초마다 + 화면을 벗어날 때 위치 저장
+  useEffect(() => {
+    const iv = setInterval(() => {
+      if (playerRef.current?.getPlayerState?.() === YT_PLAYING) savePos();
+    }, 5000);
+    const onHide = () => document.hidden && savePos();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", savePos);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", savePos);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (resumeFrom == null) return;
+    const t = setTimeout(() => setResumeFrom(null), 7000);
+    return () => clearTimeout(t);
+  }, [resumeFrom]);
+
+  function restart() {
+    try {
+      playerRef.current?.seekTo?.(0, true);
+    } catch {
+      /* ignore */
+    }
+    saveProgress(loadedId.current, 0, getProgress(loadedId.current)?.d ?? 1);
+    setResumeFrom(null);
+  }
 
   // 재생 중에는 화면이 자동으로 꺼지지 않게 유지 (Screen Wake Lock API)
   const [isPlaying, setIsPlaying] = useState(false);
@@ -969,7 +1112,7 @@ function Player({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") close();
       else if (e.key === "ArrowRight" && e.shiftKey && hasNext) onNavigate(index + 1);
       else if (e.key === "ArrowLeft" && e.shiftKey && hasPrev) onNavigate(index - 1);
     };
@@ -1010,13 +1153,13 @@ function Player({
   return (
     <div className="pv" ref={scrollRef} role="dialog" aria-label={v.title}>
       <div className="pv-bar">
-        <button className="icon" onClick={onClose} aria-label="닫기">
+        <button className="icon" onClick={close} aria-label="닫기">
           ⌄
         </button>
         <span className="muted small">
           {index + 1} / {list.length}
         </span>
-        <button className="icon" onClick={onClose} aria-label="닫기">
+        <button className="icon" onClick={close} aria-label="닫기">
           ✕
         </button>
       </div>
@@ -1037,6 +1180,14 @@ function Player({
             )}
           </div>
 
+          {resumeFrom != null && (
+            <div className="resume-bar">
+              <span>⏯ {fmtTime(resumeFrom)}부터 이어서 재생</span>
+              <button className="pill" onClick={restart}>
+                처음부터
+              </button>
+            </div>
+          )}
           <div className="pv-info">
             <h2 className={expanded ? "pv-title open" : "pv-title"} onClick={() => setExpanded((x) => !x)}>
               {v.title}
@@ -1157,6 +1308,7 @@ function Player({
               <button key={n.id + i} className="next-row" onClick={() => onNavigate(index + 1 + i)}>
                 <span className="nthumb">
                   <img src={n.thumbnail} alt="" loading="lazy" />
+                  <ProgressBar id={n.id} />
                 </span>
                 <span className="ntext">
                   <span className="ntitle">{n.title}</span>

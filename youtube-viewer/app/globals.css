@@ -185,3 +185,15 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 /* 홈 화면 앱(상태바 투명)에서 상태바 영역과 겹치지 않게 */
 .topbar { padding-top: max(10px, var(--sat)); }
 @media (min-width: 901px) { .pv-bar { height: calc(48px + var(--sat)); padding-top: var(--sat); } }
+
+/* ── 이어보기 ── */
+.prog { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.3); }
+.prog > span { display: block; height: 100%; background: var(--red); }
+.badge.dark { background: rgba(0,0,0,.8); right: 6px; bottom: 10px; }
+.continue { margin-bottom: 12px; }
+.continue-row { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.continue-row::-webkit-scrollbar { display: none; }
+.cont-card { flex: none; width: 240px !important; }
+.resume-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px;
+  padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; }
+@media (max-width: 900px) { .resume-bar { margin: 8px 16px 0; } .cont-card { width: 200px !important; } }
