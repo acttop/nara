@@ -1391,6 +1391,75 @@ function Player({
     savePos();
     onClose();
   }
+  const closeRef = useRef(close);
+  closeRef.current = close;
+
+  // 아래로 끌어내려 닫기: 상단바 또는 (맨 위까지 스크롤된 상태의) 영상 아래 영역에서 아래로 드래그
+  // ※ 영상 위의 터치는 YouTube 플레이어(iframe)가 받기 때문에 여기서 감지할 수 없음
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const d = { startY: 0, startX: 0, dy: 0, t0: 0, active: false, decided: false };
+    const scrolledUp = (target: HTMLElement) => {
+      if (root.scrollTop > 0) return true;
+      const sc = target.closest(".pv-main, .pv-next") as HTMLElement | null;
+      return !!sc && sc.scrollTop > 0 && getComputedStyle(sc).overflowY !== "visible";
+    };
+    const reset = (animate: boolean) => {
+      root.style.transition = animate ? "transform .22s ease-out, opacity .22s" : "";
+      root.style.transform = "";
+      root.style.opacity = "";
+    };
+    const onStart = (e: TouchEvent) => {
+      const t = e.target as HTMLElement;
+      // 버튼 줄(가로 스크롤)도 허용: 가로 움직임이면 아래에서 드래그를 포기하고 원래 스크롤로 넘김
+      d.active = e.touches.length === 1 && !t.closest("select, input") && !scrolledUp(t);
+      d.decided = false;
+      d.dy = 0;
+      d.startY = e.touches[0].clientY;
+      d.startX = e.touches[0].clientX;
+      d.t0 = Date.now();
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!d.active) return;
+      const y = e.touches[0].clientY - d.startY;
+      const x = e.touches[0].clientX - d.startX;
+      if (!d.decided) {
+        if (Math.abs(y) < 8 && Math.abs(x) < 8) return;
+        d.decided = true;
+        if (y <= 0 || Math.abs(x) > Math.abs(y)) {
+          d.active = false; // 위로 스크롤·가로 스와이프는 원래 동작대로
+          return;
+        }
+      }
+      e.preventDefault();
+      d.dy = Math.max(0, y);
+      root.style.transition = "none";
+      root.style.transform = `translateY(${d.dy}px)`;
+      root.style.opacity = String(1 - Math.min(d.dy / 900, 0.35));
+    };
+    const onEnd = () => {
+      if (!d.active || !d.decided) return;
+      d.active = false;
+      const speed = d.dy / Math.max(1, Date.now() - d.t0); // px/ms
+      if (d.dy > 120 || (d.dy > 60 && speed > 0.35)) {
+        root.style.transition = "transform .2s ease-in, opacity .2s";
+        root.style.transform = "translateY(100%)";
+        root.style.opacity = "0";
+        setTimeout(() => closeRef.current(), 190);
+      } else reset(true);
+    };
+    root.addEventListener("touchstart", onStart, { passive: true });
+    root.addEventListener("touchmove", onMove, { passive: false });
+    root.addEventListener("touchend", onEnd);
+    root.addEventListener("touchcancel", onEnd);
+    return () => {
+      root.removeEventListener("touchstart", onStart);
+      root.removeEventListener("touchmove", onMove);
+      root.removeEventListener("touchend", onEnd);
+      root.removeEventListener("touchcancel", onEnd);
+    };
+  }, []);
 
   /** 현재 영상의 재생 위치 저장 (notify=false: 서버 동기화 생략) */
   function savePos(notify = true) {

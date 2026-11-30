@@ -237,3 +237,9 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .chip.pick { cursor: pointer; }
 .chip.static.on { background: var(--text); color: #0f0f0f; border-color: var(--text); }
 .chip.static.on .x { color: #555; }
+
+/* ── 끌어내려 닫기: 상단바 손잡이 표시 ── */
+.pv-bar { position: relative; }
+@media (max-width: 900px) { .pv-bar { position: fixed; } }
+.pv-bar::before { content: ""; position: absolute; left: 50%; top: calc(var(--sat) + 5px); width: 36px; height: 4px;
+  margin-left: -18px; border-radius: 2px; background: #555; }
