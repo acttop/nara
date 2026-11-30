@@ -214,3 +214,10 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .sync-state.ok { color: #6ee7a8; } .sync-state.syncing, .sync-state.idle { color: var(--muted); }
 .sync-state.error { color: #ffb4b4; } .sync-state.off { color: #f3dc8f; }
 .more { margin: 24px 0 8px; } .more button { padding: 10px 22px; }
+
+/* ── 맨 위로 버튼 ── */
+.to-top { position: fixed; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border); padding: 0;
+  background: rgba(39,39,39,.92); color: var(--text); font-size: 22px; font-weight: 700; line-height: 1;
+  box-shadow: 0 4px 14px rgba(0,0,0,.45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.to-top.in-player { z-index: 60; }

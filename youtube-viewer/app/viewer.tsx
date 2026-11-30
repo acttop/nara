@@ -398,11 +398,38 @@ export default function App() {
         />
       )}
       {toast && <div className="toast">{toast}</div>}
+      {!player && <ToTop />}
     </div>
   );
 }
 
 // ───────────────────────── 영상 카드 ─────────────────────────
+
+// ───────────────────────── 맨 위로 버튼 ─────────────────────────
+
+/** 스크롤 영역(없으면 페이지 전체)을 일정 이상 내리면 나타나는 '맨 위로' 버튼 */
+function ToTop({ target, className = "" }: { target?: React.RefObject<HTMLElement | null>; className?: string }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const el = target?.current ?? null;
+    const src: HTMLElement | Window = el ?? window;
+    const pos = () => (el ? el.scrollTop : window.scrollY);
+    const onScroll = () => setShow(pos() > 600);
+    onScroll();
+    src.addEventListener("scroll", onScroll, { passive: true });
+    return () => src.removeEventListener("scroll", onScroll);
+  }, [target]);
+  if (!show) return null;
+  return (
+    <button
+      className={`to-top ${className}`}
+      aria-label="맨 위로"
+      onClick={() => (target?.current ?? window).scrollTo({ top: 0, behavior: "smooth" })}
+    >
+      ↑
+    </button>
+  );
+}
 
 function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: number) => void; empty?: string }) {
   if (videos.length === 0) return <p className="muted center">{empty ?? "영상이 없습니다."}</p>;
@@ -1550,6 +1577,9 @@ function Player({
           </div>
         </div>
 
+        {/* 휴대폰: 플레이어 전체가 스크롤 / 태블릿·PC: 오른쪽 목록만 스크롤 */}
+        <ToTop target={scrollRef} className="in-player" />
+        <ToTop target={nextRef} className="in-player" />
         <aside className="pv-next" ref={nextRef}>
           <h3>다음 영상 {upNext.length > 0 && <span className="muted small">({list.length - index - 1})</span>}</h3>
           {upNext.length === 0 ? (
