@@ -3,6 +3,7 @@ import type { Channel, Video } from "./youtube";
 
 export type Favorite = Channel & { group: string; addedAt: number };
 export type Prog = { t: number; d: number; at: number };
+export type LaterItem = Video & { addedAt: number };
 
 export type SyncState = {
   favorites: Favorite[];
@@ -15,11 +16,15 @@ export type SyncState = {
   history: Video[];
   histAt: number;
   progress: Record<string, Prog>;
+  /** 나중에 볼 영상 (삭제 기록은 tombs 공유: 채널 id는 UC… 24자, 영상 id는 11자라 겹치지 않음) */
+  later: LaterItem[];
+  laterAt: number;
 };
 
 export const DEFAULT_GROUP = "기본";
 export const HISTORY_MAX = 50;
 export const PROGRESS_MAX = 300;
+export const LATER_MAX = 200;
 const TOMB_TTL = 90 * 86400_000;
 
 export const EMPTY_SYNC: SyncState = {
@@ -31,6 +36,8 @@ export const EMPTY_SYNC: SyncState = {
   history: [],
   histAt: 0,
   progress: {},
+  later: [],
+  laterAt: 0,
 };
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -61,6 +68,10 @@ export function sanitize(input: unknown): SyncState {
   if (o.progress && typeof o.progress === "object")
     for (const [k, v] of Object.entries(o.progress as Record<string, Prog>).slice(0, PROGRESS_MAX * 2))
       if (v && isNum(v.t) && isNum(v.d) && isNum(v.at)) progress[k] = { t: v.t, d: v.d, at: v.at };
+  const later = (Array.isArray(o.later) ? o.later : [])
+    .filter((v): v is LaterItem => !!v && isStr(v.id) && isStr(v.title))
+    .slice(0, LATER_MAX)
+    .map((v) => ({ ...v, addedAt: isNum(v.addedAt) ? v.addedAt : 0 }));
   return {
     favorites,
     groups: groups.length ? groups : [DEFAULT_GROUP],
@@ -70,7 +81,18 @@ export function sanitize(input: unknown): SyncState {
     history,
     histAt: isNum(o.histAt) ? o.histAt : 0,
     progress,
+    later,
+    laterAt: isNum(o.laterAt) ? o.laterAt : 0,
   };
+}
+
+/** 최근에 바꾼 쪽 순서를 기준으로 합치고, 삭제 기록이 추가 시각보다 나중인 항목은 제거 */
+function mergeItems<T extends { id: string; addedAt: number }>(
+  a: T[], aAt: number, b: T[], bAt: number, tombs: Record<string, number>,
+): T[] {
+  const [base, other] = bAt > aAt ? [b, a] : [a, b];
+  const ids = new Set(base.map((x) => x.id));
+  return [...base, ...other.filter((x) => !ids.has(x.id))].filter((x) => !(tombs[x.id] && tombs[x.id] >= x.addedAt));
 }
 
 /**
@@ -85,11 +107,9 @@ export function mergeState(a: SyncState, b: SyncState, now = Date.now()): SyncSt
   for (const [k, v] of [...Object.entries(a.tombs), ...Object.entries(b.tombs)])
     if (now - v < TOMB_TTL && (!tombs[k] || v > tombs[k])) tombs[k] = v;
 
-  const [base, other] = b.favAt > a.favAt ? [b, a] : [a, b];
-  const ids = new Set(base.favorites.map((f) => f.id));
-  const favorites = [...base.favorites, ...other.favorites.filter((f) => !ids.has(f.id))].filter(
-    (f) => !(tombs[f.id] && tombs[f.id] >= f.addedAt),
-  );
+  const base = b.favAt > a.favAt ? b : a;
+  const favorites = mergeItems(a.favorites, a.favAt, b.favorites, b.favAt, tombs);
+  const later = mergeItems(a.later, a.laterAt, b.later, b.laterAt, tombs).slice(0, LATER_MAX);
   const groups = Array.from(new Set([...base.groups, ...favorites.map((f) => f.group)]));
 
   const [hNew, hOld] = b.histAt > a.histAt ? [b, a] : [a, b];
@@ -116,5 +136,7 @@ export function mergeState(a: SyncState, b: SyncState, now = Date.now()): SyncSt
     history,
     histAt: Math.max(a.histAt, b.histAt),
     progress,
+    later,
+    laterAt: Math.max(a.laterAt, b.laterAt),
   };
 }

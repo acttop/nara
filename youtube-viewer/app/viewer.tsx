@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { embedUrl, parseTakeoutCsv, parseVideoId, type Channel, type Video } from "@/lib/youtube";
-import { DEFAULT_GROUP, mergeState, type Favorite, type Prog, type SyncState } from "@/lib/sync";
+import { DEFAULT_GROUP, LATER_MAX, mergeState, type Favorite, type LaterItem, type Prog, type SyncState } from "@/lib/sync";
 
 // ───────────────────────── 저장소 (localStorage) ─────────────────────────
 
@@ -14,10 +14,14 @@ type Store = {
   favAt: number;
   histAt: number;
   tombs: Record<string, number>;
+  later: LaterItem[];
+  laterAt: number;
 };
 
 const KEY = "mytube:v1";
-const EMPTY: Store = { favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {} };
+const EMPTY: Store = {
+  favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0,
+};
 
 function load(): Store {
   try {
@@ -49,6 +53,12 @@ function useStore() {
         if (removed.length) out.tombs = { ...prev.tombs, ...Object.fromEntries(removed.map((f) => [f.id, now])) };
       }
       if (next.history !== prev.history) out.histAt = now;
+      if (next.later !== prev.later) {
+        out.laterAt = now;
+        const keep = new Set(next.later.map((v) => v.id));
+        const removed = prev.later.filter((v) => !keep.has(v.id));
+        if (removed.length) out.tombs = { ...(out.tombs ?? prev.tombs), ...Object.fromEntries(removed.map((v) => [v.id, now])) };
+      }
       return out;
     });
   }, []);
@@ -177,6 +187,8 @@ function toSync(s: Store): SyncState {
     history: s.history,
     histAt: s.histAt,
     progress: allProgress(),
+    later: s.later,
+    laterAt: s.laterAt,
   };
 }
 
@@ -225,6 +237,8 @@ function useSync(store: Store, setRaw: SetStore, ready: boolean) {
         tombs: merged.tombs,
         history: merged.history,
         histAt: merged.histAt,
+        later: merged.later,
+        laterAt: merged.laterAt,
       }));
       setStatus({ state: "ok", at: Date.now() });
     } catch (e) {
@@ -270,7 +284,7 @@ function useSync(store: Store, setRaw: SetStore, ready: boolean) {
     if (JSON.stringify(toSync(store)) === lastSent.current) return;
     schedule(3000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.favAt, store.histAt, ready]);
+  }, [store.favAt, store.histAt, store.laterAt, ready]);
 
   return { status, syncNow };
 }
@@ -342,6 +356,27 @@ export default function App() {
     [favIds, addFavorite, removeFavorite, notify],
   );
 
+  const laterIds = useMemo(() => new Set(store.later.map((v) => v.id)), [store.later]);
+  const laterApi = useMemo<LaterApi>(
+    () => ({
+      has: (id) => laterIds.has(id),
+      toggle: (v) => {
+        if (laterIds.has(v.id)) {
+          setStore((s) => ({ ...s, later: s.later.filter((x) => x.id !== v.id) }));
+          notify("나중에 볼 영상에서 제거됨");
+        } else {
+          setStore((s) => ({ ...s, later: [...s.later, { ...v, addedAt: Date.now() }].slice(-LATER_MAX) }));
+          notify("＋ 나중에 볼 영상에 추가됨");
+        }
+      },
+    }),
+    [laterIds, setStore, notify],
+  );
+  const onFinished = useCallback(
+    (id: string) => setStore((s) => (s.later.some((v) => v.id === id) ? { ...s, later: s.later.filter((v) => v.id !== id) } : s)),
+    [setStore],
+  );
+
   const play = useCallback(
     (list: Video[], index: number) => {
       setPlayer({ list, index });
@@ -352,6 +387,7 @@ export default function App() {
   );
 
   return (
+    <LaterCtx.Provider value={laterApi}>
     <div className="app">
       <header className="topbar">
         <div className="brand">
@@ -395,15 +431,79 @@ export default function App() {
           onToggleFav={toggleFavorite}
           onNavigate={(i) => play(player.list, i)}
           onClose={() => setPlayer(null)}
+          onFinished={onFinished}
         />
       )}
       {toast && <div className="toast">{toast}</div>}
       {!player && <ToTop />}
     </div>
+    </LaterCtx.Provider>
   );
 }
 
 // ───────────────────────── 영상 카드 ─────────────────────────
+
+// ───────────────────────── 나중에 볼 영상 ─────────────────────────
+
+type LaterApi = { has: (id: string) => boolean; toggle: (v: Video) => void };
+const LaterCtx = createContext<LaterApi>({ has: () => false, toggle: () => {} });
+
+function LaterButton({ v, className = "later-btn" }: { v: Video; className?: string }) {
+  const later = useContext(LaterCtx);
+  const on = later.has(v.id);
+  return (
+    <button
+      className={on ? `${className} on` : className}
+      aria-label={on ? "나중에 볼 영상에서 빼기" : "나중에 볼 영상에 담기"}
+      onClick={(e) => {
+        e.stopPropagation();
+        later.toggle(v);
+      }}
+    >
+      {on ? "✓" : "＋"}
+    </button>
+  );
+}
+
+function LaterPill({ v }: { v: Video }) {
+  const later = useContext(LaterCtx);
+  const on = later.has(v.id);
+  return (
+    <button className={on ? "pill on" : "pill"} onClick={() => later.toggle(v)}>
+      {on ? "✓ 나중에 볼 영상" : "＋ 나중에"}
+    </button>
+  );
+}
+
+function LaterRow({ later, onPlay }: { later: LaterItem[]; onPlay: (list: Video[], i: number) => void }) {
+  if (later.length === 0) return null;
+  return (
+    <section className="continue later">
+      <div className="row-between">
+        <h3 className="section">나중에 볼 영상 ({later.length})</h3>
+        <button className="pill on" onClick={() => onPlay(later, 0)}>
+          ▶ 모두 재생
+        </button>
+      </div>
+      <div className="continue-row">
+        {later.map((v, i) => (
+          <div key={v.id} className="card cont-card">
+            <button className="plain" onClick={() => onPlay(later, i)}>
+              <div className="thumb">
+                <img src={v.thumbnail} alt="" loading="lazy" />
+                {v.duration != null && <span className="badge dark">{fmtTime(v.duration)}</span>}
+                <ProgressBar id={v.id} />
+              </div>
+              <div className="title">{v.title}</div>
+              <div className="meta">{v.channelTitle}</div>
+            </button>
+            <LaterButton v={v} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 // ───────────────────────── 맨 위로 버튼 ─────────────────────────
 
@@ -436,7 +536,8 @@ function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: num
   return (
     <div className="grid">
       {videos.map((v, i) => (
-        <button key={v.id + i} className="card" onClick={() => onPlay(i)}>
+        <div key={v.id + i} className="card">
+          <button className="plain" onClick={() => onPlay(i)}>
           <div className="thumb">
             <img src={v.thumbnail} alt="" loading="lazy" />
             {v.isShort ? (
@@ -450,7 +551,9 @@ function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: num
           <div className="meta">
             {v.channelTitle} · {[fmtViews(v.views), timeAgo(v.publishedAt)].filter(Boolean).join(" · ")}
           </div>
-        </button>
+          </button>
+          <LaterButton v={v} />
+        </div>
       ))}
     </div>
   );
@@ -680,6 +783,7 @@ function FeedView({
         </>
       ) : (
         <>
+          <LaterRow later={store.later} onPlay={onPlay} />
           <ContinueRow history={store.history} onPlay={onPlay} />
           {error && <div className="error">{error}</div>}
           {failed.length > 0 && (
@@ -796,6 +900,7 @@ function SearchView({
                     </div>
                     <div className="title">{v.title}</div>
                   </button>
+                  <LaterButton v={v} />
                   <div className="meta row-between">
                     <span>
                       {v.channelTitle} · {timeAgo(v.publishedAt)}
@@ -1195,6 +1300,7 @@ function Player({
   onToggleFav,
   onNavigate,
   onClose,
+  onFinished,
 }: {
   list: Video[];
   index: number;
@@ -1202,6 +1308,7 @@ function Player({
   onToggleFav: (c: Channel) => void;
   onNavigate: (i: number) => void;
   onClose: () => void;
+  onFinished: (id: string) => void;
 }) {
   const v = list[index];
   const hasPrev = index > 0;
@@ -1230,8 +1337,8 @@ function Player({
       return true;
     }
   });
-  const latest = useRef({ index, list, autoNext, onNavigate });
-  latest.current = { index, list, autoNext, onNavigate };
+  const latest = useRef({ index, list, autoNext, onNavigate, onFinished });
+  latest.current = { index, list, autoNext, onNavigate, onFinished };
   const [resumeFrom, setResumeFrom] = useState<number | null>(() => resumeAt(v.id) || null);
 
   /** 닫기 전에 위치를 먼저 저장해야 피드의 '이어보기'에 바로 반영됨 */
@@ -1246,7 +1353,10 @@ function Player({
       const p = playerRef.current;
       const t = p?.getCurrentTime?.();
       const d = p?.getDuration?.();
-      if (typeof t === "number" && typeof d === "number") saveProgress(loadedId.current, t, d, notify);
+      if (typeof t === "number" && typeof d === "number") {
+        saveProgress(loadedId.current, t, d, notify);
+        if (notify && d > 0 && t >= d - 15) latest.current.onFinished(loadedId.current);
+      }
     } catch {
       /* ignore */
     }
@@ -1275,6 +1385,7 @@ function Player({
             else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
             else if (e.data === YT_ENDED) {
               wasPlaying.current = false;
+              latest.current.onFinished(loadedId.current);
               const c = latest.current;
               if (c.autoNext && c.index < c.list.length - 1) c.onNavigate(c.index + 1);
             }
@@ -1484,6 +1595,7 @@ function Player({
                   {fav ? "★ 즐겨찾기됨" : "☆ 즐겨찾기"}
                 </button>
               )}
+              <LaterPill v={v} />
               <button className="pill" disabled={!hasPrev} onClick={() => onNavigate(index - 1)}>
                 ⏮ 이전
               </button>

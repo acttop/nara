@@ -221,3 +221,12 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   background: rgba(39,39,39,.92); color: var(--text); font-size: 22px; font-weight: 700; line-height: 1;
   box-shadow: 0 4px 14px rgba(0,0,0,.45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .to-top.in-player { z-index: 60; }
+
+/* ── 나중에 볼 영상 ── */
+.card { position: relative; }
+.later-btn { position: absolute; top: 6px; right: 6px; z-index: 2; width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  border: 0; background: rgba(0,0,0,.72); color: #fff; font-size: 18px; font-weight: 700; line-height: 1; }
+.later-btn.on { background: var(--primary); color: #0f0f0f; }
+.later .row-between { margin-bottom: 0; }
+.later .row-between .section { margin: 8px 0; }
+.toast { white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
