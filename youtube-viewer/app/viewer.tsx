@@ -2,15 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { embedUrl, parseTakeoutCsv, parseVideoId, type Channel, type Video } from "@/lib/youtube";
+import { DEFAULT_GROUP, mergeState, type Favorite, type Prog, type SyncState } from "@/lib/sync";
 
 // ───────────────────────── 저장소 (localStorage) ─────────────────────────
 
-type Favorite = Channel & { group: string; addedAt: number };
-type Store = { favorites: Favorite[]; groups: string[]; history: Video[]; hideShorts: boolean };
+type Store = {
+  favorites: Favorite[];
+  groups: string[];
+  history: Video[];
+  hideShorts: boolean;
+  favAt: number;
+  histAt: number;
+  tombs: Record<string, number>;
+};
 
 const KEY = "mytube:v1";
-const DEFAULT_GROUP = "기본";
-const EMPTY: Store = { favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false };
+const EMPTY: Store = { favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {} };
 
 function load(): Store {
   try {
@@ -23,9 +30,28 @@ function load(): Store {
   }
 }
 
+type SetStore = React.Dispatch<React.SetStateAction<Store>>;
+
 function useStore() {
-  const [store, setStore] = useState<Store>(EMPTY);
+  const [store, setRaw] = useState<Store>(EMPTY);
   const [ready, setReady] = useState(false);
+  // 이 기기에서 바꾼 내용은 변경 시각을 남겨 두고(동기화 병합 기준), 삭제한 채널은 삭제 기록을 남김
+  const setStore: SetStore = useCallback((action) => {
+    setRaw((prev) => {
+      const next = typeof action === "function" ? action(prev) : action;
+      if (next === prev) return prev;
+      const now = Date.now();
+      const out = { ...next };
+      if (next.favorites !== prev.favorites || next.groups !== prev.groups || next.hideShorts !== prev.hideShorts) {
+        out.favAt = now;
+        const keep = new Set(next.favorites.map((f) => f.id));
+        const removed = prev.favorites.filter((f) => !keep.has(f.id));
+        if (removed.length) out.tombs = { ...prev.tombs, ...Object.fromEntries(removed.map((f) => [f.id, now])) };
+      }
+      if (next.history !== prev.history) out.histAt = now;
+      return out;
+    });
+  }, []);
   useEffect(() => {
     setStore(load());
     setReady(true);
@@ -38,7 +64,7 @@ function useStore() {
       /* 저장 실패 무시 */
     }
   }, [store, ready]);
-  return { store, setStore, ready };
+  return { store, setStore, setRaw, ready };
 }
 
 // ───────────────────────── 공용 ─────────────────────────
@@ -72,7 +98,6 @@ async function getJson<T>(url: string): Promise<T> {
 
 // ───────────────────────── 이어보기 (영상별 시청 위치) ─────────────────────────
 
-type Prog = { t: number; d: number; at: number };
 const PROG_KEY = "mytube:progress";
 let progCache: Record<string, Prog> | null = null;
 
@@ -91,17 +116,25 @@ function getProgress(id: string): Prog | undefined {
   return allProgress()[id];
 }
 
-function saveProgress(id: string, t: number, d: number) {
-  if (!id || !(d > 0) || !(t >= 0)) return;
-  const all = { ...allProgress(), [id]: { t: Math.min(t, d), d, at: Date.now() } };
-  const ids = Object.keys(all);
-  if (ids.length > 300) ids.sort((a, b) => all[a].at - all[b].at).slice(0, ids.length - 300).forEach((k) => delete all[k]);
+let progressListener: (() => void) | null = null;
+
+function replaceProgress(all: Record<string, Prog>) {
   progCache = all;
   try {
     localStorage.setItem(PROG_KEY, JSON.stringify(all));
   } catch {
     /* ignore */
   }
+}
+
+/** notify=false: 재생 중 주기 저장(서버 동기화는 일시정지·닫기·전환 때만 → 저장 횟수 절약) */
+function saveProgress(id: string, t: number, d: number, notify = true) {
+  if (!id || !(d > 0) || !(t >= 0)) return;
+  const all = { ...allProgress(), [id]: { t: Math.min(t, d), d, at: Date.now() } };
+  const ids = Object.keys(all);
+  if (ids.length > 300) ids.sort((a, b) => all[a].at - all[b].at).slice(0, ids.length - 300).forEach((k) => delete all[k]);
+  replaceProgress(all);
+  if (notify) progressListener?.();
 }
 
 /** 이어볼 위치(초). 처음 10초 이내이거나 끝 15초 이내(다 본 영상)는 처음부터 */
@@ -130,8 +163,121 @@ type Tab = "feed" | "search" | "manage";
 
 // ───────────────────────── 메인 ─────────────────────────
 
+// ───────────────────────── 기기 간 동기화 ─────────────────────────
+
+type SyncStatus = { state: "off" | "idle" | "syncing" | "ok" | "error"; at?: number; message?: string };
+
+function toSync(s: Store): SyncState {
+  return {
+    favorites: s.favorites,
+    groups: s.groups,
+    hideShorts: s.hideShorts,
+    favAt: s.favAt,
+    tombs: s.tombs,
+    history: s.history,
+    histAt: s.histAt,
+    progress: allProgress(),
+  };
+}
+
+function useSync(store: Store, setRaw: SetStore, ready: boolean) {
+  const [status, setStatus] = useState<SyncStatus>({ state: "idle" });
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  const busy = useRef(false);
+  const again = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSent = useRef("");
+
+  const syncNow = useCallback(async (opts: { keepalive?: boolean } = {}) => {
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
+    busy.current = true;
+    let failed = false;
+    setStatus((s) => (s.state === "off" ? s : { ...s, state: "syncing" }));
+    try {
+      const local = toSync(storeRef.current);
+      const res = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(local),
+        keepalive: opts.keepalive,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.disabled) {
+        setStatus({ state: "off", message: data.error });
+        return;
+      }
+      if (!res.ok || !data.state) throw new Error(data.error ?? `동기화 실패 (${res.status})`);
+      const remote = data.state as SyncState;
+      // 요청하는 동안 바뀐 내용도 잃지 않도록 현재 값과 한 번 더 병합해서 반영
+      const merged = mergeState(toSync(storeRef.current), remote);
+      replaceProgress(merged.progress);
+      lastSent.current = JSON.stringify(merged);
+      setRaw((prev) => ({
+        ...prev,
+        favorites: merged.favorites,
+        groups: merged.groups,
+        hideShorts: merged.hideShorts,
+        favAt: merged.favAt,
+        tombs: merged.tombs,
+        history: merged.history,
+        histAt: merged.histAt,
+      }));
+      setStatus({ state: "ok", at: Date.now() });
+    } catch (e) {
+      failed = true;
+      setStatus({ state: "error", at: Date.now(), message: (e as Error).message });
+    } finally {
+      busy.current = false;
+      if (again.current) {
+        again.current = false;
+        schedule(1000);
+      } else if (failed) schedule(30_000);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setRaw]);
+
+  const schedule = useCallback(
+    (ms: number) => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => void syncNow(), ms);
+    },
+    [syncNow],
+  );
+
+  // 앱을 열 때, 다시 화면으로 돌아올 때 받아오기 / 화면을 벗어날 때 올리기
+  useEffect(() => {
+    if (!ready) return;
+    void syncNow();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void syncNow();
+      else if (JSON.stringify(toSync(storeRef.current)) !== lastSent.current) void syncNow({ keepalive: true });
+    };
+    document.addEventListener("visibilitychange", onVis);
+    progressListener = () => schedule(2000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      progressListener = null;
+    };
+  }, [ready, syncNow, schedule]);
+
+  // 이 기기에서 즐겨찾기·기록을 바꾸면 3초 뒤 올리기
+  useEffect(() => {
+    if (!ready || status.state === "off") return;
+    if (JSON.stringify(toSync(store)) === lastSent.current) return;
+    schedule(3000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.favAt, store.histAt, ready]);
+
+  return { status, syncNow };
+}
+
 export default function App() {
-  const { store, setStore, ready } = useStore();
+  const { store, setStore, setRaw, ready } = useStore();
+  const sync = useSync(store, setRaw, ready);
   const [tab, setTab] = useState<Tab>("feed");
   const [player, setPlayer] = useState<{ list: Video[]; index: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -237,7 +383,7 @@ export default function App() {
         ) : tab === "search" ? (
           <SearchView favIds={favIds} onToggleFav={toggleFavorite} onPlay={play} />
         ) : (
-          <ManageView store={store} setStore={setStore} addFavorite={addFavorite} notify={notify} onPlay={play} />
+          <ManageView store={store} setStore={setStore} addFavorite={addFavorite} notify={notify} onPlay={play} sync={sync} />
         )}
       </main>
 
@@ -606,12 +752,14 @@ function ManageView({
   addFavorite,
   notify,
   onPlay,
+  sync,
 }: {
   store: Store;
   setStore: React.Dispatch<React.SetStateAction<Store>>;
   addFavorite: (c: Channel, group?: string) => void;
   notify: (m: string) => void;
   onPlay: (list: Video[], i: number) => void;
+  sync: { status: SyncStatus; syncNow: () => Promise<void> };
 }) {
   const [input, setInput] = useState("");
   const [group, setGroup] = useState(DEFAULT_GROUP);
@@ -703,7 +851,9 @@ function ManageView({
       const favs: Favorite[] = (data.favorites ?? []).filter((f: Favorite) => f?.id && f?.title);
       setStore((s) => {
         const ids = new Set(s.favorites.map((f) => f.id));
-        const add = favs.filter((f) => !ids.has(f.id)).map((f) => ({ ...f, group: f.group || DEFAULT_GROUP }));
+        const add = favs
+          .filter((f) => !ids.has(f.id))
+          .map((f) => ({ ...f, group: f.group || DEFAULT_GROUP, addedAt: Date.now() }));
         const groups = Array.from(new Set([...s.groups, ...(data.groups ?? []), ...add.map((f) => f.group)]));
         return { ...s, groups, favorites: [...s.favorites, ...add] };
       });
@@ -717,6 +867,25 @@ function ManageView({
 
   return (
     <div className="manage">
+      <section className="panel sync-panel">
+        <div className="row-between">
+          <h3>기기 간 동기화</h3>
+          <button onClick={() => void sync.syncNow()} disabled={sync.status.state === "syncing" || sync.status.state === "off"}>
+            {sync.status.state === "syncing" ? "동기화 중…" : "지금 동기화"}
+          </button>
+        </div>
+        <p className={`sync-state ${sync.status.state}`}>
+          {sync.status.state === "ok" && `● 동기화됨 · ${new Date(sync.status.at!).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`}
+          {sync.status.state === "syncing" && "● 동기화 중…"}
+          {sync.status.state === "idle" && "● 대기 중"}
+          {sync.status.state === "error" && `● 동기화 실패: ${sync.status.message ?? ""} (잠시 후 자동 재시도)`}
+          {sync.status.state === "off" && "● 동기화 꺼짐 (서버 저장소 미연결)"}
+        </p>
+        <p className="muted small">
+          즐겨찾기 채널·그룹, 시청 기록, 이어보기 위치가 같은 비밀번호로 로그인한 모든 기기(아이폰·아이패드·PC)에 자동으로 맞춰집니다.
+        </p>
+      </section>
+
       <section className="panel">
         <h3>채널 추가</h3>
         <form className="row wrap add-form" onSubmit={add}>
@@ -965,13 +1134,13 @@ function Player({
     onClose();
   }
 
-  /** 현재 영상의 재생 위치 저장 */
-  function savePos() {
+  /** 현재 영상의 재생 위치 저장 (notify=false: 서버 동기화 생략) */
+  function savePos(notify = true) {
     try {
       const p = playerRef.current;
       const t = p?.getCurrentTime?.();
       const d = p?.getDuration?.();
-      if (typeof t === "number" && typeof d === "number") saveProgress(loadedId.current, t, d);
+      if (typeof t === "number" && typeof d === "number") saveProgress(loadedId.current, t, d, notify);
     } catch {
       /* ignore */
     }
@@ -1039,15 +1208,16 @@ function Player({
   // 재생 중 5초마다 + 화면을 벗어날 때 위치 저장
   useEffect(() => {
     const iv = setInterval(() => {
-      if (playerRef.current?.getPlayerState?.() === YT_PLAYING) savePos();
+      if (playerRef.current?.getPlayerState?.() === YT_PLAYING) savePos(false);
     }, 5000);
     const onHide = () => document.hidden && savePos();
     document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", savePos);
+    const onPageHide = () => savePos();
+    window.addEventListener("pagehide", onPageHide);
     return () => {
       clearInterval(iv);
       document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", savePos);
+      window.removeEventListener("pagehide", onPageHide);
     };
   }, []);
 

@@ -1,0 +1,120 @@
+// 기기 간 동기화: 서버·클라이언트 공용 병합 로직 (순수 함수)
+import type { Channel, Video } from "./youtube";
+
+export type Favorite = Channel & { group: string; addedAt: number };
+export type Prog = { t: number; d: number; at: number };
+
+export type SyncState = {
+  favorites: Favorite[];
+  groups: string[];
+  hideShorts: boolean;
+  /** 즐겨찾기·그룹·설정을 마지막으로 바꾼 시각 */
+  favAt: number;
+  /** 삭제한 채널 id → 삭제 시각 (다른 기기에서 되살아나지 않게) */
+  tombs: Record<string, number>;
+  history: Video[];
+  histAt: number;
+  progress: Record<string, Prog>;
+};
+
+export const DEFAULT_GROUP = "기본";
+export const HISTORY_MAX = 50;
+export const PROGRESS_MAX = 300;
+const TOMB_TTL = 90 * 86400_000;
+
+export const EMPTY_SYNC: SyncState = {
+  favorites: [],
+  groups: [DEFAULT_GROUP],
+  hideShorts: false,
+  favAt: 0,
+  tombs: {},
+  history: [],
+  histAt: 0,
+  progress: {},
+};
+
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** 외부 입력을 안전한 형태로 정리 (크기 제한 포함) */
+export function sanitize(input: unknown): SyncState {
+  const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const favorites = (Array.isArray(o.favorites) ? o.favorites : [])
+    .filter((f): f is Favorite => !!f && isStr(f.id) && isStr(f.title))
+    .slice(0, 2000)
+    .map((f) => ({
+      id: f.id,
+      title: f.title,
+      ...(isStr(f.thumbnail) ? { thumbnail: f.thumbnail } : {}),
+      ...(isStr(f.handle) ? { handle: f.handle } : {}),
+      group: isStr(f.group) && f.group ? f.group : DEFAULT_GROUP,
+      addedAt: isNum(f.addedAt) ? f.addedAt : 0,
+    }));
+  const groups = (Array.isArray(o.groups) ? o.groups : []).filter(isStr).slice(0, 200);
+  const tombs: Record<string, number> = {};
+  if (o.tombs && typeof o.tombs === "object")
+    for (const [k, v] of Object.entries(o.tombs as Record<string, unknown>)) if (isNum(v)) tombs[k] = v;
+  const history = (Array.isArray(o.history) ? o.history : [])
+    .filter((v): v is Video => !!v && isStr(v.id) && isStr(v.title))
+    .slice(0, HISTORY_MAX);
+  const progress: Record<string, Prog> = {};
+  if (o.progress && typeof o.progress === "object")
+    for (const [k, v] of Object.entries(o.progress as Record<string, Prog>).slice(0, PROGRESS_MAX * 2))
+      if (v && isNum(v.t) && isNum(v.d) && isNum(v.at)) progress[k] = { t: v.t, d: v.d, at: v.at };
+  return {
+    favorites,
+    groups: groups.length ? groups : [DEFAULT_GROUP],
+    hideShorts: o.hideShorts === true,
+    favAt: isNum(o.favAt) ? o.favAt : 0,
+    tombs,
+    history,
+    histAt: isNum(o.histAt) ? o.histAt : 0,
+    progress,
+  };
+}
+
+/**
+ * 두 상태 병합. 같은 입력이면 a를 그대로 돌려준다(불필요한 저장 방지).
+ * - 즐겨찾기: 더 최근에 바꾼 쪽의 목록·순서·그룹을 기준으로, 상대에만 있는 채널을 뒤에 추가.
+ *   삭제 기록(tombs)이 추가 시각보다 나중이면 제거.
+ * - 시청 기록: 더 최근 쪽을 앞에 두고 합침(최대 50개).
+ * - 이어보기 위치: 영상별로 더 최근에 저장된 값.
+ */
+export function mergeState(a: SyncState, b: SyncState, now = Date.now()): SyncState {
+  const tombs: Record<string, number> = {};
+  for (const [k, v] of [...Object.entries(a.tombs), ...Object.entries(b.tombs)])
+    if (now - v < TOMB_TTL && (!tombs[k] || v > tombs[k])) tombs[k] = v;
+
+  const [base, other] = b.favAt > a.favAt ? [b, a] : [a, b];
+  const ids = new Set(base.favorites.map((f) => f.id));
+  const favorites = [...base.favorites, ...other.favorites.filter((f) => !ids.has(f.id))].filter(
+    (f) => !(tombs[f.id] && tombs[f.id] >= f.addedAt),
+  );
+  const groups = Array.from(new Set([...base.groups, ...favorites.map((f) => f.group)]));
+
+  const [hNew, hOld] = b.histAt > a.histAt ? [b, a] : [a, b];
+  const seen = new Set<string>();
+  const history = [...hNew.history, ...hOld.history]
+    .filter((v) => (seen.has(v.id) ? false : (seen.add(v.id), true)))
+    .slice(0, HISTORY_MAX);
+
+  const progress: Record<string, Prog> = { ...a.progress };
+  for (const [k, v] of Object.entries(b.progress)) if (!progress[k] || v.at > progress[k].at) progress[k] = v;
+  const keys = Object.keys(progress);
+  if (keys.length > PROGRESS_MAX)
+    keys
+      .sort((x, y) => progress[x].at - progress[y].at)
+      .slice(0, keys.length - PROGRESS_MAX)
+      .forEach((k) => delete progress[k]);
+
+  return {
+    favorites,
+    groups: groups.length ? groups : [DEFAULT_GROUP],
+    hideShorts: base.hideShorts,
+    favAt: Math.max(a.favAt, b.favAt),
+    tombs,
+    history,
+    histAt: Math.max(a.histAt, b.histAt),
+    progress,
+  };
+}

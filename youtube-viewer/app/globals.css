@@ -207,3 +207,9 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
     touch-action: pan-y; padding-bottom: 32px; scrollbar-width: thin; }
   .pv-next { padding-right: 4px; }
 }
+
+/* ── 동기화 ── */
+.sync-panel h3 { margin: 0; }
+.sync-state { margin: 10px 0 4px; font-weight: 600; }
+.sync-state.ok { color: #6ee7a8; } .sync-state.syncing, .sync-state.idle { color: var(--muted); }
+.sync-state.error { color: #ffb4b4; } .sync-state.off { color: #f3dc8f; }
