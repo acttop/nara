@@ -213,3 +213,4 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .sync-state { margin: 10px 0 4px; font-weight: 600; }
 .sync-state.ok { color: #6ee7a8; } .sync-state.syncing, .sync-state.idle { color: var(--muted); }
 .sync-state.error { color: #ffb4b4; } .sync-state.off { color: #f3dc8f; }
+.more { margin: 24px 0 8px; } .more button { padding: 10px 22px; }

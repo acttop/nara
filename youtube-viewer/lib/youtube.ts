@@ -9,6 +9,8 @@ export type Video = {
   thumbnail: string;
   views?: number;
   isShort?: boolean;
+  /** 길이(초) — Data API로 불러온 영상만 */
+  duration?: number;
 };
 
 export type Channel = {
@@ -175,4 +177,13 @@ function splitCsvLine(line: string): string[] {
   }
   cols.push(cur);
   return cols;
+}
+
+/** ISO 8601 기간(PT1H2M3S) → 초 */
+export function parseIsoDuration(iso?: string): number | undefined {
+  const m = iso?.match(/^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+  if (!m) return undefined;
+  const [, d, h, mi, s] = m.map((x) => Number(x ?? 0));
+  const total = d * 86400 + h * 3600 + mi * 60 + s;
+  return total || undefined;
 }

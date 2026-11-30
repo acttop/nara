@@ -47,6 +47,7 @@ npm run dev                  # http://localhost:3100
 [브라우저 (localStorage: 즐겨찾기·그룹·시청기록)]
    ├─ /api/feed?ids=UC..     → youtube.com/feeds/videos.xml (RSS, API 키·할당량 불필요)
    ├─ /api/channel?q=@handle → 채널 페이지/RSS 파싱으로 channelId 해석
+   ├─ /api/channel-videos?id=UC.. → Data API playlistItems + videos (50개씩, 10분 캐시)
    └─ /api/search?q=         → YouTube Data API v3 search (100 units/회)
 재생: https://www.youtube-nocookie.com/embed/{videoId}
 ```
@@ -55,6 +56,6 @@ npm run dev                  # http://localhost:3100
 
 - 임베드 플레이어는 일반 시청 페이지보다 광고가 크게 적지만, 업로더/YouTube 정책에 따라 광고가 나올 수 있어 **100% 무광고는 보장되지 않습니다.**
 - 일부 영상은 업로더가 외부 임베드를 막아 재생 불가 → "YouTube에서 열기" 사용.
-- RSS는 채널당 최근 15개 영상만 제공합니다.
+- 피드는 RSS 기준 채널당 최근 15개. 채널을 선택하면 [이전 영상 더 보기]로 Data API(업로드 재생목록, 호출당 약 2 units)에서 50개씩 추가
 - 구독 목록 자동 동기화(Google OAuth)는 미포함 — Takeout CSV 가져오기로 대체.
 - 데이터는 브라우저 localStorage에만 저장되므로 JSON 내보내기로 백업하세요.

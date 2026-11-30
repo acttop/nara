@@ -412,7 +412,11 @@ function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: num
         <button key={v.id + i} className="card" onClick={() => onPlay(i)}>
           <div className="thumb">
             <img src={v.thumbnail} alt="" loading="lazy" />
-            {v.isShort && <span className="badge">Shorts</span>}
+            {v.isShort ? (
+              <span className="badge">Shorts</span>
+            ) : (
+              v.duration != null && <span className="badge dark">{fmtTime(v.duration)}</span>
+            )}
             <ProgressBar id={v.id} />
           </div>
           <div className="title">{v.title}</div>
@@ -448,6 +452,71 @@ function ContinueRow({ history, onPlay }: { history: Video[]; onPlay: (list: Vid
         })}
       </div>
     </section>
+  );
+}
+
+// ───────────────────────── 채널 영상 더 보기 (Data API, 50개씩) ─────────────────────────
+
+/** RSS 최근 15개 + API로 불러온 이전 영상을 합침 (중복 제거, 최신순). 1분 이하 영상은 Shorts로 간주 */
+function mergeVideos(base: Video[], extra: Video[]): Video[] {
+  const map = new Map<string, Video>();
+  for (const v of base) map.set(v.id, v);
+  for (const v of extra) {
+    const b = map.get(v.id);
+    map.set(v.id, b ? { ...v, ...b, duration: v.duration ?? b.duration, views: b.views ?? v.views } : v);
+  }
+  return [...map.values()]
+    .map((v) => (v.isShort == null && v.duration != null && v.duration <= 60 ? { ...v, isShort: true } : v))
+    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
+function useChannelMore(channelId: string | null) {
+  const [extra, setExtra] = useState<Video[]>([]);
+  const [token, setToken] = useState<string | null | undefined>(undefined); // undefined: 아직, null: 끝
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const current = useRef(channelId);
+  useEffect(() => {
+    current.current = channelId;
+    setExtra([]);
+    setToken(undefined);
+    setError(null);
+    setLoading(false);
+  }, [channelId]);
+
+  const loadMore = useCallback(async () => {
+    if (!channelId || loading || token === null) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const p = new URLSearchParams({ id: channelId });
+      if (token) p.set("pageToken", token);
+      const r = await getJson<{ videos: Video[]; nextPageToken: string | null }>(`/api/channel-videos?${p}`);
+      if (current.current !== channelId) return; // 그 사이 다른 채널로 바뀜
+      setExtra((e) => [...e, ...r.videos]);
+      setToken(r.nextPageToken);
+    } catch (e) {
+      if (current.current === channelId) setError((e as Error).message);
+    } finally {
+      if (current.current === channelId) setLoading(false);
+    }
+  }, [channelId, loading, token]);
+
+  return { extra, loadMore, loading, error, done: token === null, started: token !== undefined };
+}
+
+function MoreButton({ more }: { more: ReturnType<typeof useChannelMore> }) {
+  return (
+    <div className="center more">
+      {more.error && <div className="error">{more.error}</div>}
+      {more.done ? (
+        <p className="muted small">이 채널의 영상을 모두 불러왔습니다.</p>
+      ) : (
+        <button onClick={() => void more.loadMore()} disabled={more.loading}>
+          {more.loading ? "불러오는 중…" : more.started ? "더 보기 (50개)" : "이전 영상 더 보기"}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -510,10 +579,11 @@ function FeedView({
     reload();
   }, [reload]);
 
-  const shown = useMemo(
-    () => (store.hideShorts ? videos.filter((v) => !v.isShort) : videos),
-    [videos, store.hideShorts],
-  );
+  const more = useChannelMore(channelId);
+  const shown = useMemo(() => {
+    const list = channelId && more.extra.length ? mergeVideos(videos, more.extra) : videos;
+    return store.hideShorts ? list.filter((v) => !v.isShort) : list;
+  }, [videos, more.extra, channelId, store.hideShorts]);
 
   if (store.favorites.length === 0) {
     return (
@@ -593,7 +663,11 @@ function FeedView({
           ) : (
             <VideoGrid videos={shown} onPlay={(i) => onPlay(shown, i)} />
           )}
-          <p className="muted small center">채널별 최근 15개 영상(RSS 기준)이 표시됩니다.</p>
+          {channelId ? (
+            !loading && <MoreButton more={more} />
+          ) : (
+            <p className="muted small center">채널별 최근 15개 영상이 표시됩니다. 위에서 채널을 누르면 이전 영상도 더 볼 수 있습니다.</p>
+          )}
         </>
       )}
     </>
@@ -994,6 +1068,8 @@ function ChannelRow({
 }) {
   const [open, setOpen] = useState(false);
   const [videos, setVideos] = useState<Video[] | null>(null);
+  const more = useChannelMore(open ? fav.id : null);
+  const list = useMemo(() => (videos && more.extra.length ? mergeVideos(videos, more.extra) : videos), [videos, more.extra]);
 
   async function toggle() {
     setOpen((o) => !o);
@@ -1039,10 +1115,13 @@ function ChannelRow({
       </div>
       {open && (
         <div className="channel-videos">
-          {videos == null ? (
+          {list == null ? (
             <p className="muted">불러오는 중…</p>
           ) : (
-            <VideoGrid videos={videos} onPlay={(i) => onPlay(videos, i)} />
+            <>
+              <VideoGrid videos={list} onPlay={(i) => onPlay(list, i)} />
+              <MoreButton more={more} />
+            </>
           )}
         </div>
       )}
