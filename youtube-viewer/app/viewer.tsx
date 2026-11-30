@@ -1148,9 +1148,19 @@ function ManageView({
               )}
             </span>
           ))}
-          <input className="grow" value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="새 그룹 이름" onKeyDown={(e) => e.key === "Enter" && addGroup()} />
-          <button onClick={addGroup}>그룹 추가</button>
         </div>
+        <form
+          className="row group-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            addGroup();
+          }}
+        >
+          <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="새 그룹 이름" maxLength={20} />
+          <button className="primary" disabled={!newGroup.trim()}>
+            그룹 추가
+          </button>
+        </form>
       </section>
 
       <section className="panel">

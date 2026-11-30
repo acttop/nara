@@ -230,3 +230,6 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .later .row-between { margin-bottom: 0; }
 .later .row-between .section { margin: 8px 0; }
 .toast { white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
+.group-form { margin-top: 12px; }
+.group-form input { flex: 1; min-width: 0; padding: 10px 12px; }
+.group-form button { flex: none; padding: 10px 16px; }
