@@ -490,7 +490,7 @@ function LaterRow({ later, onPlay }: { later: LaterItem[]; onPlay: (list: Video[
           <div key={v.id} className="card cont-card">
             <button className="plain" onClick={() => onPlay(later, i)}>
               <div className="thumb">
-                <img src={v.thumbnail} alt="" loading="lazy" />
+                <Thumb src={v.thumbnail} small />
                 {v.duration != null && <span className="badge dark">{fmtTime(v.duration)}</span>}
                 <ProgressBar id={v.id} />
               </div>
@@ -502,6 +502,29 @@ function LaterRow({ later, onPlay }: { later: LaterItem[]; onPlay: (list: Video[
         ))}
       </div>
     </section>
+  );
+}
+
+// ───────────────────────── 썸네일 (휴대폰 데이터 절약) ─────────────────────────
+
+/** YouTube 썸네일 주소를 다른 크기로: mqdefault 320×180, hqdefault 480×360 */
+function ytThumb(url: string, size: "mqdefault" | "hqdefault"): string {
+  const m = url.match(/^https:\/\/i\d?\.ytimg\.com\/vi\/([\w-]{11})\/\w+\.jpg/);
+  return m ? `https://i.ytimg.com/vi/${m[1]}/${size}.jpg` : url;
+}
+
+/**
+ * 휴대폰(화면 폭 640 이하)과 작은 목록 썸네일은 320×180(용량 약 절반),
+ * 아이패드·PC의 큰 카드는 기존 480×360 유지
+ */
+function Thumb({ src, small }: { src: string; small?: boolean }) {
+  const mq = ytThumb(src, "mqdefault");
+  if (small || mq === src) return <img src={small ? mq : src} alt="" loading="lazy" decoding="async" />;
+  return (
+    <picture>
+      <source media="(max-width: 640px)" srcSet={mq} />
+      <img src={ytThumb(src, "hqdefault")} alt="" loading="lazy" decoding="async" />
+    </picture>
   );
 }
 
@@ -539,7 +562,7 @@ function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: num
         <div key={v.id + i} className="card">
           <button className="plain" onClick={() => onPlay(i)}>
           <div className="thumb">
-            <img src={v.thumbnail} alt="" loading="lazy" />
+            <Thumb src={v.thumbnail} />
             {v.isShort ? (
               <span className="badge">Shorts</span>
             ) : (
@@ -571,7 +594,7 @@ function ContinueRow({ history, onPlay }: { history: Video[]; onPlay: (list: Vid
           return (
             <button key={v.id} className="card cont-card" onClick={() => onPlay(items, i)}>
               <div className="thumb">
-                <img src={v.thumbnail} alt="" loading="lazy" />
+                <Thumb src={v.thumbnail} small />
                 <span className="badge dark">{fmtTime(p.t)} / {fmtTime(p.d)}</span>
                 <ProgressBar id={v.id} />
               </div>
@@ -895,7 +918,7 @@ function SearchView({
                 <div key={v.id + i} className="card">
                   <button className="plain" onClick={() => onPlay(videos, i)}>
                     <div className="thumb">
-                      <img src={v.thumbnail} alt="" loading="lazy" />
+                      <Thumb src={v.thumbnail} />
                       <ProgressBar id={v.id} />
                     </div>
                     <div className="title">{v.title}</div>
@@ -1822,7 +1845,7 @@ function Player({
             upNext.map((n, i) => (
               <button key={n.id + i} className="next-row" onClick={() => onNavigate(index + 1 + i)}>
                 <span className="nthumb">
-                  <img src={n.thumbnail} alt="" loading="lazy" />
+                  <Thumb src={n.thumbnail} small />
                   <ProgressBar id={n.id} />
                 </span>
                 <span className="ntext">
