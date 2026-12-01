@@ -243,3 +243,15 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 @media (max-width: 900px) { .pv-bar { position: fixed; } }
 .pv-bar::before { content: ""; position: absolute; left: 50%; top: calc(var(--sat) + 5px); width: 36px; height: 4px;
   margin-left: -18px; border-radius: 2px; background: #555; }
+
+/* ── 채널 관리 간소화 ── */
+.manage-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.manage-top > button:first-child { padding: 9px 16px; font-weight: 600; }
+.sync-mini { background: transparent !important; border: 0; padding: 6px 4px; font-size: 13px; color: var(--muted); }
+.sync-mini.ok { color: #6ee7a8; } .sync-mini.error { color: #ffb4b4; } .sync-mini.off { color: #f3dc8f; }
+.panel.fold > summary { cursor: pointer; font-weight: 700; font-size: 15px; list-style: none; }
+.panel.fold > summary::-webkit-details-marker { display: none; }
+.panel.fold > summary::before { content: "▸ "; color: var(--muted); }
+.panel.fold[open] > summary::before { content: "▾ "; }
+.panel.fold[open] > summary { margin-bottom: 12px; }
+.panel.fold { padding-top: 12px; padding-bottom: 12px; }

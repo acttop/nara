@@ -969,6 +969,7 @@ function ManageView({
 }) {
   const [input, setInput] = useState("");
   const [group, setGroup] = useState(DEFAULT_GROUP);
+  const [addOpen, setAddOpen] = useState(store.favorites.length === 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newGroup, setNewGroup] = useState("");
@@ -1080,67 +1081,53 @@ function ManageView({
 
   return (
     <div className="manage">
-      <section className="panel sync-panel">
-        <div className="row-between">
-          <h3>기기 간 동기화</h3>
-          <button onClick={() => void sync.syncNow()} disabled={sync.status.state === "syncing" || sync.status.state === "off"}>
-            {sync.status.state === "syncing" ? "동기화 중…" : "지금 동기화"}
-          </button>
-        </div>
-        <p className={`sync-state ${sync.status.state}`}>
-          {sync.status.state === "ok" && `● 동기화됨 · ${new Date(sync.status.at!).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`}
+      <div className="manage-top">
+        <button
+          className={addOpen ? "primary" : ""}
+          onClick={() => {
+            if (!addOpen) setGroup(groupFilter ?? DEFAULT_GROUP);
+            setAddOpen((o) => !o);
+          }}
+        >
+          {addOpen ? "✕ 닫기" : "＋ 채널 추가"}
+        </button>
+        <button
+          className={`sync-mini ${sync.status.state}`}
+          onClick={() => void sync.syncNow()}
+          disabled={sync.status.state === "syncing" || sync.status.state === "off"}
+          title="기기 간 동기화 (즐겨찾기·그룹·시청 기록·이어보기·나중에 볼 영상)"
+        >
+          {sync.status.state === "ok" && `● 동기화됨 ${new Date(sync.status.at!).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })} ↻`}
           {sync.status.state === "syncing" && "● 동기화 중…"}
-          {sync.status.state === "idle" && "● 대기 중"}
-          {sync.status.state === "error" && `● 동기화 실패: ${sync.status.message ?? ""} (잠시 후 자동 재시도)`}
-          {sync.status.state === "off" && "● 동기화 꺼짐 (서버 저장소 미연결)"}
-        </p>
-        <p className="muted small">
-          즐겨찾기 채널·그룹, 시청 기록, 이어보기 위치가 같은 비밀번호로 로그인한 모든 기기(아이폰·아이패드·PC)에 자동으로 맞춰집니다.
-        </p>
-      </section>
+          {sync.status.state === "idle" && "● 동기화 대기 ↻"}
+          {sync.status.state === "error" && "● 동기화 실패 · 다시 시도 ↻"}
+          {sync.status.state === "off" && "● 동기화 꺼짐"}
+        </button>
+      </div>
 
-      <section className="panel">
-        <h3>채널 추가</h3>
-        <form className="row wrap add-form" onSubmit={add}>
-          <input
-            className="grow"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="채널 URL, @핸들, 또는 채널 ID (예: @SBSNEWS, https://www.youtube.com/@jtbc_news)"
-          />
-          <select value={group} onChange={(e) => setGroup(e.target.value)}>
-            {store.groups.map((g) => (
-              <option key={g}>{g}</option>
-            ))}
-          </select>
-          <button className="primary" disabled={busy}>
-            {busy ? "확인 중…" : "추가"}
-          </button>
-        </form>
-        {error && <div className="error">{error}</div>}
-        <p className="muted small">검색 탭에서 ★ 버튼으로도 바로 추가할 수 있습니다.</p>
-      </section>
-
-      <section className="panel">
-        <h3>구독 채널 가져오기 · 백업</h3>
-        <div className="row wrap">
-          <button onClick={() => csvRef.current?.click()}>구독 목록 CSV 가져오기 (Google Takeout)</button>
-          <button onClick={exportJson} disabled={!store.favorites.length}>
-            JSON 내보내기
-          </button>
-          <button onClick={() => jsonRef.current?.click()}>JSON 가져오기</button>
-          <input ref={csvRef} type="file" accept=".csv" hidden onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0])} />
-          <input ref={jsonRef} type="file" accept=".json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
-        </div>
-        <details className="muted small">
-          <summary>구독 목록 CSV 받는 방법</summary>
-          <ol>
-            <li>takeout.google.com 접속 → "모두 선택 해제"</li>
-            <li>"YouTube 및 YouTube Music"만 체크 → "모든 YouTube 데이터 포함" 클릭 → "구독정보"만 선택</li>
-            <li>내보내기 생성 후 받은 zip의 <code>구독정보/subscriptions.csv</code> 파일을 위 버튼으로 선택</li>
-          </ol>
-        </details>
-      </section>
+      {addOpen && (
+        <section className="panel">
+          <form className="row wrap add-form" onSubmit={add}>
+            <input
+              className="grow"
+              autoFocus
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="채널 URL 또는 @핸들 (예: @SBSNEWS)"
+            />
+            <select value={group} onChange={(e) => setGroup(e.target.value)}>
+              {store.groups.map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+            </select>
+            <button className="primary" disabled={busy || !input.trim()}>
+              {busy ? "확인 중…" : "추가"}
+            </button>
+          </form>
+          {error && <div className="error">{error}</div>}
+          <p className="muted small">검색 탭에서 ★ 버튼으로도 바로 추가할 수 있습니다.</p>
+        </section>
+      )}
 
       <section className="panel">
         <h3>그룹</h3>
@@ -1224,6 +1211,27 @@ function ManageView({
           </div>
         )}
       </section>
+
+      <details className="panel fold">
+        <summary>구독 가져오기 · 백업</summary>
+        <div className="row wrap">
+          <button onClick={() => csvRef.current?.click()}>구독 목록 CSV 가져오기 (Google Takeout)</button>
+          <button onClick={exportJson} disabled={!store.favorites.length}>
+            JSON 내보내기
+          </button>
+          <button onClick={() => jsonRef.current?.click()}>JSON 가져오기</button>
+          <input ref={csvRef} type="file" accept=".csv" hidden onChange={(e) => e.target.files?.[0] && importCsv(e.target.files[0])} />
+          <input ref={jsonRef} type="file" accept=".json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+        </div>
+        <details className="muted small">
+          <summary>구독 목록 CSV 받는 방법</summary>
+          <ol>
+            <li>takeout.google.com 접속 → "모두 선택 해제"</li>
+            <li>"YouTube 및 YouTube Music"만 체크 → "모든 YouTube 데이터 포함" 클릭 → "구독정보"만 선택</li>
+            <li>내보내기 생성 후 받은 zip의 <code>구독정보/subscriptions.csv</code> 파일을 위 버튼으로 선택</li>
+          </ol>
+        </details>
+      </details>
     </div>
   );
 }
