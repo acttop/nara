@@ -12,7 +12,8 @@ export async function middleware(req: NextRequest) {
   }
   const url = req.nextUrl.clone();
   url.pathname = "/login";
-  url.search = "";
+  const next = req.nextUrl.pathname + req.nextUrl.search;
+  url.search = next !== "/" ? `?next=${encodeURIComponent(next)}` : "";
   return NextResponse.redirect(url);
 }
 

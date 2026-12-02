@@ -147,8 +147,12 @@ function saveProgress(id: string, t: number, d: number, notify = true) {
   if (notify) progressListener?.();
 }
 
+/** 링크(?v=&t=)로 열 때 지정된 시작 위치 — 한 번 쓰고 지움 */
+let linkStart: { id: string; t: number } | null = null;
+
 /** 이어볼 위치(초). 처음 10초 이내이거나 끝 15초 이내(다 본 영상)는 처음부터 */
 function resumeAt(id: string): number {
+  if (linkStart?.id === id && linkStart.t > 0) return linkStart.t;
   const p = getProgress(id);
   return p && p.t > 10 && p.t < p.d - 15 ? Math.floor(p.t) : 0;
 }
@@ -385,6 +389,23 @@ export default function App() {
     },
     [setStore],
   );
+
+  // 링크로 열기: /?v=영상ID&t=초 (예: Safari → Brave로 넘길 때)
+  const linkHandled = useRef(false);
+  useEffect(() => {
+    if (!ready || linkHandled.current) return;
+    linkHandled.current = true;
+    const q = new URLSearchParams(location.search);
+    const id = parseVideoId(q.get("v") ?? "");
+    if (!id) return;
+    const t = Math.max(0, Math.floor(Number(q.get("t")) || 0));
+    linkStart = { id, t };
+    history.replaceState(null, "", location.pathname);
+    const known = [...store.history, ...store.later].find((v) => v.id === id);
+    play([known ?? { id, title: q.get("title") || "이어 보기", channelId: "", channelTitle: "", publishedAt: "", thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` }], 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
 
   return (
     <LaterCtx.Provider value={laterApi}>
@@ -1542,6 +1563,7 @@ function Player({
       cancelled = true;
       clearTimeout(timer);
       savePos();
+      linkStart = null; // 링크 시작 위치는 이번 재생에만
       try {
         playerRef.current?.destroy?.();
       } catch {
@@ -1682,6 +1704,21 @@ function Player({
     e.currentTarget.href = `https://www.youtube.com/watch?v=${v.id}${t > 5 ? `&t=${t}s` : ""}`;
   }
 
+  // 같은 영상을 지금 위치부터 Brave 브라우저에서 열기 (Brave는 잠금 화면 백그라운드 재생 지원)
+  function openInBrave(e: React.MouseEvent<HTMLAnchorElement>) {
+    let t = 0;
+    try {
+      t = Math.floor(playerRef.current?.getCurrentTime?.() ?? 0);
+      playerRef.current?.pauseVideo?.();
+    } catch {
+      /* ignore */
+    }
+    wasPlaying.current = false;
+    savePos();
+    const url = `${location.origin}/?v=${v.id}&t=${t}&title=${encodeURIComponent(v.title.slice(0, 80))}`;
+    e.currentTarget.href = `brave://open-url?url=${encodeURIComponent(url)}`;
+  }
+
   const upNext = list.slice(index + 1, index + 31);
 
   return (
@@ -1812,11 +1849,31 @@ function Player({
             {panel === "bg" && (
               <div className="pv-help">
                 <b>백그라운드 재생 방법</b>
+                {platform === "ios" && (
+                  <div className="tv-opt good">
+                    <div className="tv-head">
+                      <span className="tag good">추천 · 잠금 화면에서도 재생</span> Brave 브라우저
+                    </div>
+                    <a className="sub-btn brave-btn" href="brave://open-url" onClick={openInBrave}>
+                      🦁 Brave에서 지금 위치부터 이어 듣기
+                    </a>
+                    <ol className="small">
+                      <li>App Store에서 Brave 설치(처음 한 번)</li>
+                      <li>
+                        Brave 설정 → 미디어 → <b>백그라운드 오디오 사용</b> 켜기
+                      </li>
+                      <li>위 버튼 → (처음엔 비밀번호 입력) → 같은 영상이 이어서 재생 → 화면을 잠가도 계속 재생</li>
+                    </ol>
+                    <span className="muted small">
+                      즐겨찾기·이어보기는 동기화되어 Brave에서도 그대로 보입니다. YouTube 정책 변경으로 언제든 막힐 수 있습니다.
+                    </span>
+                  </div>
+                )}
                 <ul>
                   {platform === "ios" ? (
                     <>
                       <li>
-                        <b>작은 창(PiP)으로 계속 보기:</b> 영상 재생 → 오른쪽 아래 <b>전체화면</b> 버튼 → 전체화면 <b>왼쪽 위 PiP 버튼</b>(⧉,
+                        <b>Safari에서는 작은 창(PiP)으로 계속 보기:</b> 영상 재생 → 오른쪽 아래 <b>전체화면</b> 버튼 → 전체화면 <b>왼쪽 위 PiP 버튼</b>(⧉,
                         닫기 ✕ 옆) → 홈으로 나가거나 다른 앱을 써도 작은 창으로 계속 재생됩니다.
                       </li>
                       <li>작은 창은 손가락으로 화면 가장자리로 밀면 숨겨지고 소리만 계속 나옵니다.</li>
