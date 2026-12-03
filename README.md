@@ -65,6 +65,6 @@ Apple Music 보관함에 직접 쓰기·공식 플레이리스트 API 검색은 
 - iTunes Search API는 `country=kr`로 search 시 0건을 반환한다. 한국은 `us` 카탈로그로 검색한 뒤 결과 ID를 `country=kr` lookup으로 다시 조회해 한글 제목·한국 링크로 덮어쓴다. kr lookup에 없는 항목은 "한국 미제공"으로 표시 (`app/api/music/route.ts`).
 - iOS Safari에서 브라우저가 itunes.apple.com을 직접 호출하면 차단(Load failed)되므로 서버 중계(`/api/music`)만 사용한다.
 - 배포: Vercel 프로젝트 `nara` → https://nara-eight-sand.vercel.app/music
-- 재생: ▶는 `music.apple.com/kr/...&app=music` 링크로 Apple Music 앱을 연다(iOS/macOS). 앨범 커버의 "30초"는 미리듣기.
+- 재생: ▶는 기본으로 `music.apple.com/kr/...&app=music` 링크로 Apple Music 앱을 연다. "내 플레이리스트 › 재생 앱"에서 YouTube Music·Spotify·멜론·VIBE(앱으로 열림)·지니·FLO·벅스(웹)로 바꿀 수 있으며, 이 앱들은 "제목 + 아티스트" 검색 화면을 연다(`lib/music.ts`의 `PLAYERS`). 앨범 커버의 "30초"는 미리듣기.
 - 기기 간 동기화: `/api/sync` + Vercel Blob(`nara-music-playlists`, 환경변수 `BLOB_READ_WRITE_TOKEN`). 로그인 없이 12자리 동기화 코드로 연결하며, 플레이리스트 단위로 최신 수정본을 채택해 병합한다(`lib/playlists.ts`).
 - 가사 검색: `/api/lyrics?q=` → Genius 검색 API로 후보 곡을 찾고(0건이면 구절을 앞·뒤·가운데 단어로 줄여 최대 5번 재검색, `lib/lyrics.ts`) Apple 카탈로그에서 같은 곡(아티스트 일치)을 찾아 연결. Vercel 환경변수 `GENIUS_ACCESS_TOKEN`(genius.com/api-clients의 Client Access Token) 필요, 없으면 "설정되지 않음" 안내.

@@ -126,3 +126,43 @@ export function appleMusicAppUrl(url?: string): string | undefined {
     return url;
   }
 }
+
+/* ── 재생 앱 선택 ─────────────────────────────────────────
+ * Apple Music은 곡 ID로 정확한 곡을 열고, 나머지 앱은 "제목 + 아티스트" 검색 화면을 연다.
+ * app: 링크를 누르면 설치된 앱으로 바로 열리는지(유니버설 링크, 2026-12 각 도메인의
+ *      apple-app-site-association으로 확인). false면 모바일 웹에서 열린다.
+ */
+interface PlayerDef {
+  label: string;
+  app: boolean;
+  search: (q: string, country: string) => string;
+}
+export const PLAYERS = {
+  apple: { label: "Apple Music", app: true, search: (q: string, c: string) => `https://music.apple.com/${c}/search?term=${q}` },
+  youtube: { label: "YouTube Music", app: true, search: (q: string) => `https://music.youtube.com/search?q=${q}` },
+  spotify: { label: "Spotify", app: true, search: (q: string) => `https://open.spotify.com/search/${q}` },
+  melon: { label: "멜론", app: true, search: (q: string) => `https://m.app.melon.com/search/searchMcom.htm?s=${q}` },
+  vibe: { label: "VIBE", app: true, search: (q: string) => `https://vibe.naver.com/search?query=${q}` },
+  genie: { label: "지니", app: false, search: (q: string) => `https://www.genie.co.kr/search/searchMain?query=${q}` },
+  flo: { label: "FLO", app: false, search: (q: string) => `https://www.music-flo.com/search/all?keyword=${q}` },
+  bugs: { label: "벅스", app: false, search: (q: string) => `https://music.bugs.co.kr/search/integrated?q=${q}` },
+};
+const PLAYER_DEFS: Record<Player, PlayerDef> = PLAYERS;
+export type Player = keyof typeof PLAYERS;
+export const PLAYER_KEYS = Object.keys(PLAYERS) as Player[];
+
+/** 검색어: 제목의 괄호(feat./영문 병기 등)를 빼고 아티스트를 붙인다. "밤편지 (feat. X)" + "아이유" → "밤편지 아이유" */
+export function searchTerm(it: Pick<MusicItem, "title" | "artist" | "type">): string {
+  const title = it.title.replace(/\s*[(\[].*?[)\]]\s*/g, " ").replace(/\s+-\s+(EP|Single)$/i, "").trim() || it.title;
+  return it.type === "artist" ? it.artist : `${title} ${it.artist}`.trim();
+}
+
+/** 선택한 앱에서 이 곡을 여는 링크. Apple Music에 없는 곡(unavailable)도 다른 앱에서는 검색으로 연다 */
+export function playerUrl(player: Player, it: MusicItem, country: string): string | undefined {
+  if (player === "apple") return it.unavailable ? undefined : appleMusicAppUrl(it.url);
+  return PLAYER_DEFS[player].search(encodeURIComponent(searchTerm(it)), country);
+}
+
+export function playerSearchUrl(player: Player, term: string, country: string): string {
+  return PLAYER_DEFS[player].search(encodeURIComponent(term), country);
+}

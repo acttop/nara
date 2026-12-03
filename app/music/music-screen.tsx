@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  appleMusicAppUrl,
-  appleMusicSearchUrl,
+  PLAYERS,
+  PLAYER_KEYS,
+  playerSearchUrl,
+  playerUrl,
+  type Player,
   formatDuration,
   type Country,
   type Entity,
@@ -41,6 +44,7 @@ const PRESETS = ["아이유", "NewJeans", "비 오는 날", "드라이브", "재
 const LS_PLAYLISTS = "music.playlists.v1";
 const LS_RECENT = "music.recent.v1";
 const LS_SYNC = "music.sync.v1";
+const LS_PLAYER = "music.player.v1"; // ▶ 버튼으로 열 음악 앱 (기기별 설정)
 const LS_DELETED = "music.deleted.v1";
 // 기본 플레이리스트는 고정 ID로 만들어 여러 기기에서 동기화해도 중복되지 않게 한다
 const defaultPlaylist = (): Playlist => ({ id: "default", name: "즐겨 듣는 곡", note: "", tracks: [], updatedAt: 0 });
@@ -111,6 +115,7 @@ export default function MusicScreen() {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
+  const [player, setPlayer] = useState<Player>("apple");
   const [toast, setToast] = useState("");
   // 미리듣기
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -129,6 +134,8 @@ export default function MusicScreen() {
     setPlaylists(initial);
     setActiveId(initial[0].id);
     setRecent(load<string[]>(LS_RECENT, []));
+    const savedPlayer = load<string>(LS_PLAYER, "apple");
+    if (savedPlayer in PLAYERS) setPlayer(savedPlayer as Player);
     setDeleted(load<Record<string, number>>(LS_DELETED, {}));
     setSyncCode(load<string>(LS_SYNC, ""));
     loadedRef.current = true;
@@ -431,12 +438,21 @@ export default function MusicScreen() {
       )}
     </button>
   );
-  const playInApp = (it: MusicItem) =>
-    it.url && !it.unavailable ? (
-      <a className={s.amBtn} href={appleMusicAppUrl(it.url)} target="_blank" rel="noreferrer" aria-label={`${it.title} Apple Music에서 재생`}>
+  const playerLabel = PLAYERS[player].label;
+  const appleOnlyMissing = (it: MusicItem) => player === "apple" && !!it.unavailable;
+  const playInApp = (it: MusicItem) => {
+    const href = playerUrl(player, it, country);
+    return href ? (
+      <a className={s.amBtn} href={href} target="_blank" rel="noreferrer" aria-label={`${it.title} ${playerLabel}에서 재생`}>
         <Icon d={I.play} size={16} fill />
       </a>
     ) : null;
+  };
+  function choosePlayer(p: Player) {
+    setPlayer(p);
+    save(LS_PLAYER, p);
+    flash(`재생 앱: ${PLAYERS[p].label}`);
+  }
   const chip = (key: string, on: boolean, onClick: () => void, children: ReactNode) => (
     <button key={key} className={on ? `${s.chip} ${s.chipOn}` : s.chip} onClick={onClick}>{children}</button>
   );
@@ -515,7 +531,7 @@ export default function MusicScreen() {
                 ))}
               </div>
               <ul className={s.tips}>
-                <li><span className={s.tipIcon}><Icon d={I.play} size={12} fill /></span>빨간 버튼은 Apple Music 앱에서 재생</li>
+                <li><span className={s.tipIcon}><Icon d={I.play} size={12} fill /></span>빨간 버튼은 {playerLabel}에서 재생 <span className={s.tipLink}>(내 플레이리스트 › 재생 앱에서 변경)</span></li>
                 <li><span className={s.tipIconGhost}><Icon d={I.play} size={10} fill /></span>앨범 커버를 누르면 30초 미리듣기</li>
                 <li><span className={s.tipIconGhost}><Icon d={I.plus} size={12} /></span>+ 를 누르면 내 플레이리스트에 담기</li>
               </ul>
@@ -600,7 +616,7 @@ export default function MusicScreen() {
               {visible.map((it) => {
                 const drill = it.type === "album" ? () => openAlbum(it) : it.type === "artist" ? () => openArtist(it) : null;
                 return (
-                  <li key={`${it.type}-${it.id}`} className={it.unavailable ? `${s.row} ${s.dim}` : s.row}>
+                  <li key={`${it.type}-${it.id}`} className={appleOnlyMissing(it) ? `${s.row} ${s.dim}` : s.row}>
                     {it.type === "artist" ? (
                       <span className={`${s.art} ${s.artRound}`}>{it.title.slice(0, 1)}</span>
                     ) : (
@@ -612,11 +628,11 @@ export default function MusicScreen() {
                         {it.explicit && <span className={s.badge}>19</span>}
                       </div>
                       <div className={s.sub}>
-                        {it.unavailable ? "한국 Apple Music 미제공" : metaLine(it) || it.genre}
+                        {appleOnlyMissing(it) ? "한국 Apple Music 미제공" : metaLine(it) || it.genre}
                       </div>
                     </div>
                     <div className={s.actions}>
-                      {it.unavailable ? null : drill ? (
+                      {appleOnlyMissing(it) ? null : drill ? (
                         <span className={s.chev}><Icon d={I.chevron} size={18} /></span>
                       ) : (
                         <>
@@ -638,9 +654,16 @@ export default function MusicScreen() {
           )}
           {page?.lyrics && !loading && !!page.missing?.length && (
             <div className={s.missing}>
-              <p className={s.muted}>Apple Music에서 찾지 못한 후보 (Genius 가사 보기)</p>
+              <p className={s.muted}>
+                {player === "apple" ? "Apple Music에서 찾지 못한 후보 (Genius 가사 보기)" : `그 밖의 후보 (${playerLabel}에서 검색)`}
+              </p>
               {page.missing.map((m) => (
-                <a key={m.geniusUrl} href={m.geniusUrl} target="_blank" rel="noreferrer">
+                <a
+                  key={m.geniusUrl}
+                  href={player === "apple" ? m.geniusUrl : playerSearchUrl(player, `${m.title.replace(/\s*[(\[].*?[)\]]\s*/g, " ").trim()} ${m.artist.replace(/\s*[(\[].*?[)\]]\s*/g, " ").trim()}`, country)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   {m.title} <span>· {m.artist}</span> ↗
                 </a>
               ))}
@@ -653,8 +676,8 @@ export default function MusicScreen() {
             </div>
           )}
           {page && !loading && term && !page.lyrics && (
-            <a className={s.more} href={appleMusicSearchUrl(term, country)} target="_blank" rel="noreferrer">
-              찾는 곡이 없나요? Apple Music에서 “{term}” 검색 ↗
+            <a className={s.more} href={playerSearchUrl(player, term, country)} target="_blank" rel="noreferrer">
+              찾는 곡이 없나요? {playerLabel}에서 “{term}” 검색 ↗
             </a>
           )}
           {page?.lyrics && !loading && <p className={s.more}>가사 검색 제공: Genius</p>}
@@ -742,6 +765,30 @@ export default function MusicScreen() {
               )}
             </>
           )}
+
+          <details className={s.sync}>
+            <summary>
+              <span>재생 앱</span>
+              <span className={s.muted}>{playerLabel}</span>
+            </summary>
+            <div className={s.syncBody}>
+              <p className={s.muted}>▶ 버튼을 누르면 선택한 앱에서 곡을 엽니다. 이 기기에만 적용됩니다.</p>
+              <div className={s.playerList} role="radiogroup" aria-label="재생 앱">
+                {PLAYER_KEYS.map((k) => (
+                  <button key={k} role="radio" aria-checked={player === k} className={player === k ? s.playerOn : undefined} onClick={() => choosePlayer(k)}>
+                    <span>{PLAYERS[k].label}</span>
+                    <small>{k === "apple" ? "곡으로 바로 열기" : PLAYERS[k].app ? "앱에서 검색 결과 열기" : "웹에서 검색 결과 열기"}</small>
+                    {player === k && <Icon d={I.check} size={18} />}
+                  </button>
+                ))}
+              </div>
+              {player !== "apple" && (
+                <p className={s.muted}>
+                  {playerLabel}에서는 곡 번호 연동이 없어 “제목 + 아티스트”로 검색한 화면이 열립니다. 첫 번째 결과를 눌러 재생하세요.
+                </p>
+              )}
+            </div>
+          </details>
 
           <details className={s.sync}>
             <summary>
