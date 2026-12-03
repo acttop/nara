@@ -1386,6 +1386,10 @@ function loadYT() {
   return ytApi;
 }
 
+/** 데이터 절약 모드의 실제 플레이어 크기(16:9). YouTube는 플레이어 크기에 맞춰 화질을 고른다 */
+const SAVER_W = 320;
+const SAVER_H = 180;
+
 const YT_PLAYING = 1;
 const YT_PAUSED = 2;
 const YT_ENDED = 0;
@@ -1427,6 +1431,35 @@ function Player({
     const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     setPlatform(ios ? "ios" : /Android/.test(ua) ? "android" : "desktop");
   }, []);
+  // 데이터 절약 모드: 플레이어를 작은 크기로 실행 → YouTube가 낮은 화질 선택 → 화면에는 확대 표시
+  const [saver, setSaver] = useState(() => {
+    try {
+      return localStorage.getItem("mytube:dataSaver") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const frameRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el || !saver) return;
+    const fit = () => el.style.setProperty("--saver-scale", String(el.clientWidth / SAVER_W));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [saver]);
+  function toggleSaver() {
+    setSaver((x) => {
+      try {
+        localStorage.setItem("mytube:dataSaver", x ? "0" : "1");
+      } catch {
+        /* ignore */
+      }
+      return !x;
+    });
+  }
+
   const [autoNext, setAutoNext] = useState(() => {
     try {
       return localStorage.getItem("mytube:autoNext") !== "0";
@@ -1737,7 +1770,7 @@ function Player({
 
       <div className="pv-body">
         <div className="pv-main">
-          <div className="pv-frame">
+          <div className={saver ? "pv-frame saver" : "pv-frame"} ref={frameRef}>
             {fallback ? (
               <iframe
                 key={v.id}
@@ -1749,6 +1782,7 @@ function Player({
             ) : (
               <div ref={wrapRef} className="pv-host" />
             )}
+            {saver && <span className="saver-badge">📶 절약</span>}
           </div>
 
           {resumeFrom != null && (
@@ -1783,6 +1817,9 @@ function Player({
               </button>
               <button className="pill" disabled={!hasNext} onClick={() => onNavigate(index + 1)}>
                 다음 ⏭
+              </button>
+              <button className={saver ? "pill on" : "pill"} onClick={toggleSaver} title="저화질로 재생해 셀룰러 데이터 절약">
+                📶 데이터 절약 {saver ? "ON" : "OFF"}
               </button>
               <button className={autoNext ? "pill on" : "pill"} onClick={toggleAuto}>
                 자동 다음 {autoNext ? "ON" : "OFF"}
