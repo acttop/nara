@@ -1427,36 +1427,6 @@ function Player({
     const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     setPlatform(ios ? "ios" : /Android/.test(ua) ? "android" : "desktop");
   }, []);
-  // 데이터 절약 모드(실험): YouTube에 저화질(small≈240p)을 요청.
-  // ※ 플레이어를 작게 띄워 확대하는 방식은 아이폰에서 효과가 없고(720p 유지) 설정 메뉴까지 커져서 제거함.
-  //   아래 요청(vq, suggestedQuality, setPlaybackQuality)도 YouTube가 무시할 수 있음 → 실기기 확인 필요
-  const [saver, setSaver] = useState(() => {
-    try {
-      return localStorage.getItem("mytube:dataSaver") === "1";
-    } catch {
-      return false;
-    }
-  });
-  const saverRef = useRef(saver);
-  saverRef.current = saver;
-  const requestQuality = (low: boolean) => {
-    try {
-      playerRef.current?.setPlaybackQuality?.(low ? "small" : "default");
-    } catch {
-      /* 지원 안 함 */
-    }
-  };
-  function toggleSaver() {
-    const next = !saver;
-    try {
-      localStorage.setItem("mytube:dataSaver", next ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-    setSaver(next);
-    requestQuality(next);
-  }
-
   const [autoNext, setAutoNext] = useState(() => {
     try {
       return localStorage.getItem("mytube:autoNext") !== "0";
@@ -1571,14 +1541,12 @@ function Player({
         videoId: loadedId.current,
         playerVars: {
           autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3,
-          ...(saverRef.current ? { vq: "small" } : {}),
           ...(resumeAt(loadedId.current) ? { start: resumeAt(loadedId.current) } : {}),
         },
         events: {
           onStateChange: (e: { data: number }) => {
             setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
             if (e.data === YT_PAUSED || e.data === YT_ENDED) savePos();
-            if (e.data === YT_PLAYING && saverRef.current) requestQuality(true);
             if (e.data === YT_PLAYING) wasPlaying.current = true;
             else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
             else if (e.data === YT_ENDED) {
@@ -1615,11 +1583,7 @@ function Player({
     savePos(); // 이전 영상 위치 저장
     loadedId.current = v.id;
     try {
-      playerRef.current?.loadVideoById?.({
-        videoId: v.id,
-        startSeconds: start,
-        ...(saverRef.current ? { suggestedQuality: "small" } : {}),
-      });
+      playerRef.current?.loadVideoById?.({ videoId: v.id, startSeconds: start });
     } catch {
       /* ignore */
     }
@@ -1785,7 +1749,6 @@ function Player({
             ) : (
               <div ref={wrapRef} className="pv-host" />
             )}
-            {saver && <span className="saver-badge">📶 절약</span>}
           </div>
 
           {resumeFrom != null && (
@@ -1820,9 +1783,6 @@ function Player({
               </button>
               <button className="pill" disabled={!hasNext} onClick={() => onNavigate(index + 1)}>
                 다음 ⏭
-              </button>
-              <button className={saver ? "pill on" : "pill"} onClick={toggleSaver} title="YouTube에 저화질 재생을 요청(효과는 영상 ⚙ → 화질에서 확인)">
-                📶 데이터 절약 {saver ? "ON" : "OFF"}
               </button>
               <button className={autoNext ? "pill on" : "pill"} onClick={toggleAuto}>
                 자동 다음 {autoNext ? "ON" : "OFF"}
