@@ -44,3 +44,9 @@ npm run dev                  # http://localhost:3000
 
 - 나라장터 로그인/인증서/입찰 참가/제출/결제/계약 처리 없음
 - CSV/Excel 내보내기는 v1.1 후보
+
+---
+
+## 별도 앱: `youtube-viewer/`
+
+즐겨찾기 채널 YouTube 뷰어(MyTube). 실행 방법은 [youtube-viewer/README.md](youtube-viewer/README.md) 참고.
