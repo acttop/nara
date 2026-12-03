@@ -1386,10 +1386,6 @@ function loadYT() {
   return ytApi;
 }
 
-/** 데이터 절약 모드의 실제 플레이어 크기(16:9). YouTube는 플레이어 크기에 맞춰 화질을 고른다 */
-const SAVER_W = 320;
-const SAVER_H = 180;
-
 const YT_PLAYING = 1;
 const YT_PAUSED = 2;
 const YT_ENDED = 0;
@@ -1431,7 +1427,9 @@ function Player({
     const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     setPlatform(ios ? "ios" : /Android/.test(ua) ? "android" : "desktop");
   }, []);
-  // 데이터 절약 모드: 플레이어를 작은 크기로 실행 → YouTube가 낮은 화질 선택 → 화면에는 확대 표시
+  // 데이터 절약 모드(실험): YouTube에 저화질(small≈240p)을 요청.
+  // ※ 플레이어를 작게 띄워 확대하는 방식은 아이폰에서 효과가 없고(720p 유지) 설정 메뉴까지 커져서 제거함.
+  //   아래 요청(vq, suggestedQuality, setPlaybackQuality)도 YouTube가 무시할 수 있음 → 실기기 확인 필요
   const [saver, setSaver] = useState(() => {
     try {
       return localStorage.getItem("mytube:dataSaver") === "1";
@@ -1439,25 +1437,24 @@ function Player({
       return false;
     }
   });
-  const frameRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = frameRef.current;
-    if (!el || !saver) return;
-    const fit = () => el.style.setProperty("--saver-scale", String(el.clientWidth / SAVER_W));
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [saver]);
+  const saverRef = useRef(saver);
+  saverRef.current = saver;
+  const requestQuality = (low: boolean) => {
+    try {
+      playerRef.current?.setPlaybackQuality?.(low ? "small" : "default");
+    } catch {
+      /* 지원 안 함 */
+    }
+  };
   function toggleSaver() {
-    setSaver((x) => {
-      try {
-        localStorage.setItem("mytube:dataSaver", x ? "0" : "1");
-      } catch {
-        /* ignore */
-      }
-      return !x;
-    });
+    const next = !saver;
+    try {
+      localStorage.setItem("mytube:dataSaver", next ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    setSaver(next);
+    requestQuality(next);
   }
 
   const [autoNext, setAutoNext] = useState(() => {
@@ -1574,12 +1571,14 @@ function Player({
         videoId: loadedId.current,
         playerVars: {
           autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3,
+          ...(saverRef.current ? { vq: "small" } : {}),
           ...(resumeAt(loadedId.current) ? { start: resumeAt(loadedId.current) } : {}),
         },
         events: {
           onStateChange: (e: { data: number }) => {
             setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
             if (e.data === YT_PAUSED || e.data === YT_ENDED) savePos();
+            if (e.data === YT_PLAYING && saverRef.current) requestQuality(true);
             if (e.data === YT_PLAYING) wasPlaying.current = true;
             else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
             else if (e.data === YT_ENDED) {
@@ -1616,7 +1615,11 @@ function Player({
     savePos(); // 이전 영상 위치 저장
     loadedId.current = v.id;
     try {
-      playerRef.current?.loadVideoById?.({ videoId: v.id, startSeconds: start });
+      playerRef.current?.loadVideoById?.({
+        videoId: v.id,
+        startSeconds: start,
+        ...(saverRef.current ? { suggestedQuality: "small" } : {}),
+      });
     } catch {
       /* ignore */
     }
@@ -1770,7 +1773,7 @@ function Player({
 
       <div className="pv-body">
         <div className="pv-main">
-          <div className={saver ? "pv-frame saver" : "pv-frame"} ref={frameRef}>
+          <div className="pv-frame">
             {fallback ? (
               <iframe
                 key={v.id}
@@ -1818,7 +1821,7 @@ function Player({
               <button className="pill" disabled={!hasNext} onClick={() => onNavigate(index + 1)}>
                 다음 ⏭
               </button>
-              <button className={saver ? "pill on" : "pill"} onClick={toggleSaver} title="저화질로 재생해 셀룰러 데이터 절약">
+              <button className={saver ? "pill on" : "pill"} onClick={toggleSaver} title="YouTube에 저화질 재생을 요청(효과는 영상 ⚙ → 화질에서 확인)">
                 📶 데이터 절약 {saver ? "ON" : "OFF"}
               </button>
               <button className={autoNext ? "pill on" : "pill"} onClick={toggleAuto}>

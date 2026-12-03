@@ -258,9 +258,6 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .thumb picture, .nthumb picture { display: contents; }
 .brave-btn { background: #fb542b; color: #fff; font-weight: 700; } .pv-help ol { margin: 8px 0 6px; padding-left: 18px; line-height: 1.7; }
 
-/* ── 데이터 절약 모드: 작은 플레이어(320×180)를 화면 폭에 맞게 확대 ── */
-.pv-frame.saver .pv-host { right: auto; bottom: auto; width: 320px; height: 180px;
-  transform-origin: 0 0; transform: scale(var(--saver-scale, 1)); }
-.pv-frame.saver > iframe { width: 320px; height: 180px; transform-origin: 0 0; transform: scale(var(--saver-scale, 1)); }
+/* ── 데이터 절약 모드 표시 ── */
 .saver-badge { position: absolute; left: 8px; top: 8px; z-index: 3; pointer-events: none; font-size: 11px; font-weight: 700;
   padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.65); color: #f6cf72; }
