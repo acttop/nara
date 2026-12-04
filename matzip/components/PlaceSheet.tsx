@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { todayWeekdayTextIndex } from "@/lib/hours";
+import { sharePlaces } from "@/lib/share";
 import { patchPlace, removePlace, upsertPlace } from "@/lib/store";
 import type { PlaceInfo, SavedPlace } from "@/lib/types";
 import { GoogleRating, MenuLinks, OpenBadge, PriceTag, Stars } from "./ui";
@@ -140,6 +141,16 @@ export function PlaceSheet({
             <a href={naverUrl} target="_blank" rel="noreferrer">네이버지도</a>
             <a href={googleUrl} target="_blank" rel="noreferrer">구글지도</a>
             {d.phone && <a href={`tel:${d.phone}`}>전화</a>}
+            <button
+              type="button"
+              className="share-btn"
+              onClick={async () => {
+                const r = await sharePlaces([d]).catch(() => null);
+                if (r === "copied") alert("가게 이름과 장소를 복사했습니다. 카톡·메시지에 붙여넣으세요.");
+              }}
+            >
+              공유
+            </button>
           </div>
 
           <section className="card">

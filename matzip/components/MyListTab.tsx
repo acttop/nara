@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { openStatus } from "@/lib/hours";
+import { sharePlaces } from "@/lib/share";
 import { usePlaces } from "@/lib/store";
 import type { SavedPlace } from "@/lib/types";
 import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
@@ -22,6 +23,29 @@ export function MyListTab({
   const [openOnly, setOpenOnly] = useState(false);
   const [cat, setCat] = useState("");
   const [text, setText] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [toast, setToast] = useState("");
+
+  const toggle = (id: string) =>
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const exitSelect = () => {
+    setSelecting(false);
+    setSelected([]);
+  };
+  const share = async () => {
+    // 화면 정렬 순서 그대로 공유
+    const picked = rows.map((r) => r.p).filter((p) => selected.includes(p.id));
+    if (picked.length === 0) return;
+    try {
+      const r = await sharePlaces(picked);
+      if (r === "copied") setToast(`${picked.length}곳 정보를 복사했습니다. 카톡·메시지에 붙여넣으세요.`);
+      if (r !== "cancelled") exitSelect();
+    } catch {
+      setToast("공유하지 못했습니다. 다시 시도해 주세요.");
+    }
+    setTimeout(() => setToast(""), 3000);
+  };
 
   const categories = useMemo(
     () => [...new Set(places.map((p) => p.categoryPath.split(" > ")[1] ?? p.category).filter(Boolean))],
@@ -93,6 +117,30 @@ export function MyListTab({
         ))}
       </div>
 
+      {places.length > 0 && (
+        <div className="list-head">
+          <span className="muted small">
+            {selecting ? `${selected.length}곳 선택됨` : `${rows.length}곳`}
+          </span>
+          <span className="row" style={{ gap: 4 }}>
+            {selecting && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() =>
+                  setSelected(selected.length === rows.length ? [] : rows.map((r) => r.p.id))
+                }
+              >
+                {selected.length === rows.length ? "선택 해제" : "전체 선택"}
+              </button>
+            )}
+            <button type="button" className="link-btn strong" onClick={() => (selecting ? exitSelect() : setSelecting(true))}>
+              {selecting ? "취소" : "선택해서 공유"}
+            </button>
+          </span>
+        </div>
+      )}
+
       {places.length === 0 && (
         <Empty>
           아직 저장한 맛집이 없습니다.
@@ -104,7 +152,16 @@ export function MyListTab({
 
       <ul className="list">
         {rows.map(({ p, dist }) => (
-          <li key={p.id} className="card place-card" onClick={() => openSheet(p, false)}>
+          <li
+            key={p.id}
+            className={selecting && selected.includes(p.id) ? "card place-card selected" : "card place-card"}
+            onClick={() => (selecting ? toggle(p.id) : openSheet(p, false))}
+          >
+            {selecting && (
+              <span className={selected.includes(p.id) ? "check on" : "check"} aria-hidden>
+                ✓
+              </span>
+            )}
             <div className="card-main">
               <div className="title-row">
                 <strong>{p.name}</strong>
@@ -131,6 +188,16 @@ export function MyListTab({
           </li>
         ))}
       </ul>
+
+      {selecting && <div style={{ height: 64 }} aria-hidden />}
+      {selecting && (
+        <div className="action-bar">
+          <button type="button" className="btn primary block" disabled={selected.length === 0} onClick={share}>
+            {selected.length > 0 ? `${selected.length}곳 공유하기` : "공유할 맛집을 선택하세요"}
+          </button>
+        </div>
+      )}
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }
