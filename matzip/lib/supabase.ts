@@ -84,11 +84,27 @@ function causeOf(e: unknown): string {
   return c?.code || c?.message || (e instanceof Error ? e.message : String(e));
 }
 
+/** 키 종류만 판별 (값은 노출하지 않음) */
+function keyKind(): string {
+  const k = (process.env.SUPABASE_SECRET_KEY ?? "").trim().replace(/^["']|["']$/g, "");
+  if (k.startsWith("sb_secret_")) return "secret";
+  if (k.startsWith("sb_publishable_")) return "publishable";
+  if (k.startsWith("eyJ")) {
+    try {
+      const role = JSON.parse(Buffer.from(k.split(".")[1], "base64url").toString()).role;
+      return role === "service_role" ? "service_role" : String(role ?? "jwt");
+    } catch {
+      return "jwt";
+    }
+  }
+  return "알 수 없는 형식";
+}
+
 /** Supabase 오류 → 조치 안내 */
 export function supabaseHint(status: number, text: string): string {
   const t = text.toLowerCase();
   if (status === 401 || t.includes("invalid api key") || t.includes("jwt")) {
-    return "Supabase 비밀 키가 올바르지 않습니다. Vercel의 SUPABASE_SECRET_KEY(secret 또는 service_role 키)를 확인해 주세요.";
+    return `Supabase 키가 올바르지 않습니다(키 종류: ${keyKind()}). Vercel의 SUPABASE_SECRET_KEY에 secret 키(sb_secret_…)를 넣어 주세요.`;
   }
   if (t.includes("<html") || t.includes("<!doctype")) {
     return "SUPABASE_URL이 프로젝트 API 주소가 아닙니다. Supabase → Project Settings → Data API의 Project URL(https://<프로젝트ID>.supabase.co)을 넣어 주세요.";
@@ -100,7 +116,13 @@ export function supabaseHint(status: number, text: string): string {
     return "places 테이블의 칸 구성이 다릅니다. 안내드린 SQL대로 id, data, updated_at, deleted 칸이 있는지 확인해 주세요.";
   }
   if (status === 403 || t.includes("permission denied") || t.includes("row-level security")) {
-    return "권한이 없습니다. SUPABASE_SECRET_KEY에 publishable(anon) 키가 아닌 secret(service_role) 키를 넣었는지 확인해 주세요.";
+    const kind = keyKind();
+    const detail = text.replace(/\s+/g, " ").slice(0, 100);
+    if (kind === "publishable" || kind === "anon")
+      return `권한이 없습니다. SUPABASE_SECRET_KEY에 공개 키(${kind})가 들어 있습니다. Supabase → Project Settings → API Keys의 secret 키(sb_secret_…)로 바꿔 주세요.`;
+    if (t.includes("permission denied for"))
+      return `키는 맞지만(${kind}) 테이블 접근 권한이 없습니다. Supabase SQL Editor에서 grant 문을 실행해 주세요. [${status}] ${detail}`;
+    return `권한이 없습니다. (키 종류: ${kind}) [${status}] ${detail}`;
   }
   if (t.includes("bucket not found") || (status === 404 && t.includes("bucket"))) {
     return "Supabase에 photos 저장소가 없습니다. SQL Editor에서 안내드린 SQL을 실행해 주세요.";
