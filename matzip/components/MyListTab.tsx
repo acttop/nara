@@ -1,9 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { openStatus } from "@/lib/hours";
 import { sharePlaces } from "@/lib/share";
-import { usePlaces } from "@/lib/store";
+import { patchPlace, usePlaces } from "@/lib/store";
+import { remaining, useQuota } from "@/lib/quota";
+import { fetchPlaceInfo } from "./PlaceSheet";
 import type { SavedPlace } from "@/lib/types";
 import { PhotoThumb } from "./Photos";
 import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
@@ -11,7 +13,10 @@ import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
 /** 대표 사진: 가장 최근 방문 기록의 첫 사진 (방문 기록은 최신순 정렬) */
 const coverPhoto = (p: SavedPlace) => p.visits.find((v) => v.photos?.length)?.photos?.[0];
 
-type Sort = "distance" | "rating" | "recent";
+type Sort = "distance" | "rating" | "google" | "recent";
+const MIN_RATINGS = [4.0, 4.3, 4.5];
+/** 평점 필터·정렬 시 한 번에 자동 확인하는 개수 */
+const CHECK_STEP = 15;
 type Filter = "all" | "want" | "visited";
 
 export function MyListTab({
@@ -30,6 +35,39 @@ export function MyListTab({
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [toast, setToast] = useState("");
+  const [minRating, setMinRating] = useState(0);
+  const [checking, setChecking] = useState(0);
+  const tried = useRef(new Set<string>()); // 이번 실행에서 이미 조회해 본 곳 (Google에 없어도 반복 호출 안 함)
+  const quota = useQuota();
+
+  const ratingMode = minRating > 0 || sort === "google";
+  /** 평점을 아직 모르는 곳 (영업정보를 한 번도 받아오지 않음) */
+  const unchecked = places.filter((p) => !p.info && !tried.current.has(p.id));
+
+  const checkRatings = async (limit = CHECK_STEP) => {
+    const targets = unchecked.slice(0, Math.min(limit, remaining(quota)));
+    if (targets.length === 0) return;
+    targets.forEach((p) => tried.current.add(p.id));
+    setChecking((n) => n + targets.length);
+    await Promise.all(
+      targets.map(async (p) => {
+        try {
+          const info = await fetchPlaceInfo(p);
+          if (info) patchPlace(p.id, { info });
+        } catch {
+          /* 개별 실패는 무시 (상세 화면에서 다시 조회 가능) */
+        } finally {
+          setChecking((n) => n - 1);
+        }
+      }),
+    );
+  };
+
+  // 평점 필터·평점순을 켜면 평점 모르는 곳을 자동 확인 (최대 15곳)
+  useEffect(() => {
+    if (ratingMode && checking === 0) void checkRatings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ratingMode]);
 
   const toggle = (id: string) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -62,6 +100,7 @@ export function MyListTab({
       .map((p) => ({ p, dist: here ? distanceM(here, p) : undefined }))
       .filter(({ p }) => filter === "all" || p.status === filter)
       .filter(({ p }) => !cat || p.categoryPath.includes(cat))
+      .filter(({ p }) => !minRating || (p.info?.rating ?? 0) >= minRating)
       .filter(({ p }) => {
         if (!openOnly) return true;
         const s = openStatus(p.info?.periods, undefined, p.info?.utcOffsetMinutes).state;
@@ -78,9 +117,14 @@ export function MyListTab({
       .sort((a, b) => {
         if (sort === "distance" && a.dist != null && b.dist != null) return a.dist - b.dist;
         if (sort === "rating") return b.p.myRating - a.p.myRating || (b.p.info?.rating ?? 0) - (a.p.info?.rating ?? 0);
+        if (sort === "google")
+          return (
+            (b.p.info?.rating ?? -1) - (a.p.info?.rating ?? -1) ||
+            (b.p.info?.ratingCount ?? 0) - (a.p.info?.ratingCount ?? 0)
+          );
         return b.p.createdAt.localeCompare(a.p.createdAt);
       });
-  }, [places, here, filter, cat, openOnly, text, sort]);
+  }, [places, here, filter, cat, openOnly, minRating, text, sort]);
 
   const visited = places.filter((p) => p.status === "visited").length;
 
@@ -117,7 +161,8 @@ export function MyListTab({
         />
         <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
           <option value="distance">가까운순</option>
-          <option value="rating">평점순</option>
+          <option value="rating">내 평점순</option>
+          <option value="google">구글 평점순</option>
           <option value="recent">최근순</option>
         </select>
       </div>
@@ -125,12 +170,39 @@ export function MyListTab({
         <button type="button" className={openOnly ? "chip on" : "chip"} onClick={() => setOpenOnly((v) => !v)}>
           🟢 지금 영업 중
         </button>
+        {MIN_RATINGS.map((r) => (
+          <button
+            key={r}
+            type="button"
+            className={minRating === r ? "chip on" : "chip"}
+            aria-pressed={minRating === r}
+            onClick={() => setMinRating(minRating === r ? 0 : r)}
+          >
+            G★{r.toFixed(1)}+
+          </button>
+        ))}
         {categories.map((c) => (
           <button key={c} type="button" className={cat === c ? "chip on" : "chip"} onClick={() => setCat(cat === c ? "" : c)}>
             {c}
           </button>
         ))}
       </div>
+
+      {ratingMode && (checking > 0 || unchecked.length > 0) && (
+        <div className="rating-check muted small">
+          {checking > 0 ? (
+            <span><span className="spin">↻</span> Google 평점 확인 중 {checking}곳</span>
+          ) : (
+            <span>Google 평점 미확인 {unchecked.length}곳</span>
+          )}
+          {checking === 0 && remaining(quota) > 0 && (
+            <button type="button" className="link-btn" onClick={() => void checkRatings()}>
+              {Math.min(CHECK_STEP, unchecked.length)}곳 확인
+            </button>
+          )}
+          {remaining(quota) <= 0 && <span className="error-text">오늘 Google 호출 한도 소진</span>}
+        </div>
+      )}
 
       {places.length > 0 && (
         <div className="list-head">
