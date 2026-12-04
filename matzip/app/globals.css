@@ -266,3 +266,5 @@ ol { padding-left: 20px; margin: 4px 0; }
 .viewer-btn { border: 0; background: rgba(255, 255, 255, 0.15); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 14px; }
 .viewer-btn.danger { color: #ff8a80; }
 .viewer-caption { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px); color: #ddd; font-size: 13px; }
+.spin { display: inline-block; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

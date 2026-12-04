@@ -1,7 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type LocationState } from "@/lib/client";
 import { newSavedPlace, usePlaces } from "@/lib/store";
+import { formatDistance } from "@/lib/geo";
 import type { PlaceCandidate, SavedPlace } from "@/lib/types";
 import { CandidateCard, type InfoSlot } from "./CandidateCard";
 import { fetchPlaceInfo } from "./PlaceSheet";
@@ -24,6 +25,33 @@ export function NearbyTab({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [infos, setInfos] = useState<Record<string, InfoSlot>>({});
+  const [toast, setToast] = useState("");
+  const refreshing = useRef(false);
+
+  const onRefresh = () => {
+    refreshing.current = true;
+    loc.refresh();
+  };
+
+  // 위치 새로고침이 끝나면 안내 + 검색 결과가 있으면 새 위치로 다시 검색
+  useEffect(() => {
+    if (!refreshing.current || loc.loading) return;
+    refreshing.current = false;
+    if (loc.error) {
+      setToast(loc.error);
+      setTimeout(() => setToast(""), 3500);
+      return;
+    }
+    const moved = loc.movedM;
+    setToast(
+      moved == null || moved < 30
+        ? "위치를 갱신했습니다 (이동 없음)"
+        : `위치를 갱신했습니다 · ${formatDistance(moved)} 이동`,
+    );
+    setTimeout(() => setToast(""), 2500);
+    if (items) void search();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.loading, loc.updatedAt]);
 
   const search = async () => {
     if (!loc.coords && !q.trim()) {
@@ -72,12 +100,20 @@ export function NearbyTab({
     <div className="tab">
       <div className="loc-line">
         {loc.coords ? (
-          <span>📍 현재 위치 기준{loc.accuracy ? ` (오차 약 ${Math.round(loc.accuracy)}m)` : ""}</span>
+          <span>
+            📍 <b>{loc.region ?? "현재 위치"}</b>
+            <span className="muted">
+              {" · "}
+              {loc.updatedAt &&
+                new Date(loc.updatedAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })}{" "}
+              기준{loc.accuracy ? ` (오차 ${Math.round(loc.accuracy)}m)` : ""}
+            </span>
+          </span>
         ) : (
           <span className={loc.error ? "error-text" : "muted"}>{loc.error ?? "위치 확인 중…"}</span>
         )}
-        <button type="button" className="link-btn" onClick={loc.refresh} disabled={loc.loading}>
-          {loc.loading ? "확인 중…" : "위치 새로고침"}
+        <button type="button" className="btn small ghost" onClick={onRefresh} disabled={loc.loading}>
+          {loc.loading ? <span className="spin">↻</span> : "↻"} {loc.loading ? "확인 중" : "위치 새로고침"}
         </button>
       </div>
 
@@ -142,6 +178,7 @@ export function NearbyTab({
           />
         ))}
       </ul>
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
 }

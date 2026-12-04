@@ -83,3 +83,28 @@ export async function kakaoSearch(opts: {
   const body = (await res.json()) as { documents: KakaoDoc[] };
   return body.documents.map(toCandidate);
 }
+
+/**
+ * 좌표 → 행정동 이름. 예) (37.5665, 126.978) → "중구 명동"
+ * 카카오 로컬 coord2regioncode (검색과 같은 키·무료 한도)
+ */
+export async function kakaoRegionName(lat: number, lng: number): Promise<string | null> {
+  const key = process.env.KAKAO_REST_API_KEY?.trim();
+  if (!key) throw new UpstreamError("kakao", 500, "KAKAO_REST_API_KEY 미설정");
+  const res = await fetch(`${BASE.replace("/search", "/geo")}/coord2regioncode.json?x=${lng}&y=${lat}`, {
+    headers: { Authorization: `KakaoAK ${key}` },
+    signal: AbortSignal.timeout(5000),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    const err = new UpstreamError("kakao", res.status, text);
+    err.hint = kakaoErrorHint(res.status, text);
+    throw err;
+  }
+  const body = (await res.json()) as {
+    documents: { region_type: string; region_2depth_name: string; region_3depth_name: string }[];
+  };
+  const d = body.documents.find((x) => x.region_type === "H") ?? body.documents[0];
+  return d ? `${d.region_2depth_name} ${d.region_3depth_name}`.trim() : null;
+}
