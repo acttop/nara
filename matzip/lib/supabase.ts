@@ -12,8 +12,20 @@ export function cloudConfigured(): boolean {
   return Boolean(process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SECRET_KEY?.trim());
 }
 
+export function normalizeSupabaseUrl(raw: string): string {
+  // 흔한 실수 보정
+  // 예) "abcd.supabase.co" → https://abcd.supabase.co
+  //     "https://supabase.com/dashboard/project/abcd/settings" → https://abcd.supabase.co
+  //     "https://abcd.supabase.co/rest/v1/" → https://abcd.supabase.co
+  let v = raw.trim().replace(/^["']|["']$/g, "").trim();
+  const dash = v.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/);
+  if (dash) return `https://${dash[1]}.supabase.co`;
+  if (!/^https?:\/\//.test(v)) v = `https://${v}`;
+  return v.replace(/\/+$/, "").replace(/\/(rest|storage)\/v1$/, "").replace(/\/+$/, "");
+}
+
 function base(): string {
-  return process.env.SUPABASE_URL!.trim().replace(/\/+$/, "");
+  return normalizeSupabaseUrl(process.env.SUPABASE_URL!);
 }
 
 function authHeaders(): Record<string, string> {
@@ -33,8 +45,7 @@ async function call(path: string, init: RequestInit = {}, allow404 = false): Pro
     });
   } catch (e) {
     const err = new UpstreamError("supabase", 0, String(e));
-    err.hint =
-      "Supabase 주소에 연결하지 못했습니다. Vercel의 SUPABASE_URL이 https://<프로젝트ID>.supabase.co 형식인지 확인해 주세요.";
+    err.hint = `Supabase 주소에 연결하지 못했습니다. ${describeUrl()} Vercel의 SUPABASE_URL을 https://<프로젝트ID>.supabase.co 형식으로 넣어 주세요. (원인: ${causeOf(e)})`;
     throw err;
   }
   if (!res.ok && !(allow404 && res.status === 404)) {
@@ -44,6 +55,33 @@ async function call(path: string, init: RequestInit = {}, allow404 = false): Pro
     throw err;
   }
   return res;
+}
+
+/** 등록된 주소의 모양만 알려 줌 (값은 가림). 예) "현재 값: https://abcd…….supabase.co/rest/v1 (경로가 붙어 있음)" */
+function describeUrl(): string {
+  const raw = process.env.SUPABASE_URL ?? "";
+  const v = raw.trim();
+  const problems: string[] = [];
+  if (raw !== v) problems.push("앞뒤 공백");
+  if (/^["']|["']$/.test(v)) problems.push("따옴표 포함");
+  if (!/^https:\/\//.test(v)) problems.push("https://로 시작하지 않음");
+  if (v.includes("supabase.com")) problems.push("대시보드 주소(supabase.com)임");
+  let masked = v.slice(0, 12) + "…";
+  try {
+    const u = new URL(v.replace(/^["']|["']$/g, ""));
+    const host = u.hostname;
+    masked = `${u.protocol}//${host.slice(0, 4)}…${host.slice(host.indexOf("."))}${u.pathname !== "/" ? u.pathname : ""}`;
+    if (!/^[a-z0-9]{20}\.supabase\.co$/.test(host)) problems.push("주소 형식이 <프로젝트ID 20자>.supabase.co가 아님");
+    if (u.pathname !== "/" && u.pathname !== "") problems.push(`뒤에 경로(${u.pathname})가 붙어 있음`);
+  } catch {
+    problems.push("주소로 읽을 수 없음");
+  }
+  return `현재 값: ${masked} (길이 ${raw.length}자${problems.length ? ", 문제: " + problems.join(", ") : ""}).`;
+}
+
+function causeOf(e: unknown): string {
+  const c = (e as { cause?: { code?: string; message?: string } })?.cause;
+  return c?.code || c?.message || (e instanceof Error ? e.message : String(e));
 }
 
 /** Supabase 오류 → 조치 안내 */
