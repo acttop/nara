@@ -13,6 +13,9 @@ import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
 /** 대표 사진: 가장 최근 방문 기록의 첫 사진 (방문 기록은 최신순 정렬) */
 const coverPhoto = (p: SavedPlace) => p.visits.find((v) => v.photos?.length)?.photos?.[0];
 
+/** 대분류 종류. 예) "음식점 > 한식 > 국밥" → 한식 */
+const kindOf = (p: SavedPlace) => p.categoryPath.split(" > ")[1] ?? "";
+
 type Sort = "distance" | "rating" | "google" | "recent";
 const MIN_RATINGS = [4.0, 4.3, 4.5];
 /** 평점 필터·정렬 시 한 번에 자동 확인하는 개수 */
@@ -89,10 +92,15 @@ export function MyListTab({
     setTimeout(() => setToast(""), 3000);
   };
 
-  const categories = useMemo(
-    () => [...new Set(places.map((p) => p.categoryPath.split(" > ")[1] ?? p.category).filter(Boolean))],
-    [places],
-  );
+  /** 종류(한식·일식…)별 개수, 많은 순. 예) [["한식", 5], ["일식", 2]] */
+  const categories = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of places) {
+      const c = kindOf(p) || p.category;
+      if (c) m.set(c, (m.get(c) ?? 0) + 1);
+    }
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [places]);
 
   const rows = useMemo(() => {
     const t = text.trim().toLowerCase();
@@ -181,12 +189,19 @@ export function MyListTab({
             G★{r.toFixed(1)}+
           </button>
         ))}
-        {categories.map((c) => (
-          <button key={c} type="button" className={cat === c ? "chip on" : "chip"} onClick={() => setCat(cat === c ? "" : c)}>
-            {c}
-          </button>
-        ))}
       </div>
+      {categories.length > 0 && (
+        <div className="chips scroll" role="group" aria-label="종류">
+          <button type="button" className={!cat ? "chip on" : "chip"} onClick={() => setCat("")}>
+            전체 종류
+          </button>
+          {categories.map(([c, n]) => (
+            <button key={c} type="button" className={cat === c ? "chip on" : "chip"} onClick={() => setCat(cat === c ? "" : c)}>
+              {c} <span className="chip-n">{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {ratingMode && (checking > 0 || unchecked.length > 0) && (
         <div className="rating-check muted small">
@@ -255,6 +270,7 @@ export function MyListTab({
                 {p.myRating > 0 && <Stars value={p.myRating} size={13} />}
               </div>
               <div className="muted small">
+                {kindOf(p) && kindOf(p) !== p.category && <span className="kind">{kindOf(p)}</span>}
                 {p.category}
                 {dist != null && ` · ${formatDistance(dist)}`}
                 {p.visits.length > 0 && ` · 방문 ${p.visits.length}회`}
