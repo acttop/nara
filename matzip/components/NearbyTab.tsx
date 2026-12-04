@@ -1,0 +1,147 @@
+"use client";
+import { useState } from "react";
+import { api, type LocationState } from "@/lib/client";
+import { newSavedPlace, usePlaces } from "@/lib/store";
+import type { PlaceCandidate, SavedPlace } from "@/lib/types";
+import { CandidateCard, type InfoSlot } from "./CandidateCard";
+import { fetchPlaceInfo } from "./PlaceSheet";
+import { Empty } from "./ui";
+
+const RADII = [500, 1000, 2000, 5000];
+
+export function NearbyTab({
+  loc,
+  openSheet,
+}: {
+  loc: LocationState;
+  openSheet: (p: SavedPlace, isNew: boolean) => void;
+}) {
+  const places = usePlaces();
+  const [q, setQ] = useState("");
+  const [radius, setRadius] = useState(1000);
+  const [type, setType] = useState<"FD6" | "CE7">("FD6");
+  const [items, setItems] = useState<PlaceCandidate[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [infos, setInfos] = useState<Record<string, InfoSlot>>({});
+
+  const search = async () => {
+    if (!loc.coords && !q.trim()) {
+      setError("현재 위치를 가져오는 중입니다. 위치 권한을 허용하거나 검색어를 입력해 주세요.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const sp = new URLSearchParams({ q: q.trim(), radius: String(radius), type });
+      if (loc.coords) {
+        sp.set("lat", String(loc.coords.lat));
+        sp.set("lng", String(loc.coords.lng));
+      }
+      const { items } = await api<{ items: PlaceCandidate[] }>(`/api/search?${sp}`);
+      setItems(items);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadInfo = async (c: PlaceCandidate) => {
+    setInfos((m) => ({ ...m, [c.kakaoId]: "loading" }));
+    try {
+      const info = await fetchPlaceInfo(c);
+      setInfos((m) => ({ ...m, [c.kakaoId]: info }));
+    } catch (e) {
+      setInfos((m) => ({ ...m, [c.kakaoId]: { error: (e as Error).message } }));
+    }
+  };
+
+  const loadTop = () => items?.slice(0, 10).filter((c) => infos[c.kakaoId] === undefined).forEach(loadInfo);
+
+  const open = (c: PlaceCandidate) => {
+    const saved = places.find((p) => p.kakaoId === c.kakaoId);
+    if (saved) return openSheet(saved, false);
+    const slot = infos[c.kakaoId];
+    const draft = newSavedPlace(c);
+    if (slot && slot !== "loading" && !("error" in slot)) draft.info = slot;
+    openSheet(draft, true);
+  };
+
+  return (
+    <div className="tab">
+      <div className="loc-line">
+        {loc.coords ? (
+          <span>📍 현재 위치 기준{loc.accuracy ? ` (오차 약 ${Math.round(loc.accuracy)}m)` : ""}</span>
+        ) : (
+          <span className={loc.error ? "error-text" : "muted"}>{loc.error ?? "위치 확인 중…"}</span>
+        )}
+        <button type="button" className="link-btn" onClick={loc.refresh} disabled={loc.loading}>
+          {loc.loading ? "확인 중…" : "위치 새로고침"}
+        </button>
+      </div>
+
+      <form
+        className="search-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void search();
+        }}
+      >
+        <input
+          type="search"
+          value={q}
+          enterKeyHint="search"
+          placeholder="국밥, 파스타… (비우면 주변 전체)"
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button type="submit" className="btn primary" disabled={loading}>{loading ? "검색 중" : "검색"}</button>
+      </form>
+      <div className="filters">
+        <div className="segmented small">
+          {(["FD6", "CE7"] as const).map((t) => (
+            <button key={t} type="button" className={type === t ? "on" : ""} onClick={() => setType(t)}>
+              {t === "FD6" ? "음식점" : "카페"}
+            </button>
+          ))}
+        </div>
+        <div className="segmented small">
+          {RADII.map((r) => (
+            <button key={r} type="button" className={radius === r ? "on" : ""} onClick={() => setRadius(r)}>
+              {r < 1000 ? `${r}m` : `${r / 1000}km`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && <p className="error-text">{error}</p>}
+
+      {items && (
+        <div className="list-head">
+          <span className="muted small">{items.length}곳 · 거리순 · 출처 카카오 로컬</span>
+          {items.length > 0 && (
+            <button type="button" className="link-btn" onClick={loadTop}>상위 10곳 영업시간 보기</button>
+          )}
+        </div>
+      )}
+      {items?.length === 0 && <Empty>조건에 맞는 식당이 없습니다. 반경을 넓혀 보세요.</Empty>}
+      {!items && !loading && (
+        <Empty>
+          검색어 없이 <b>검색</b>을 누르면 지금 위치 주변 식당을 거리순으로 보여드립니다.
+        </Empty>
+      )}
+      <ul className="list">
+        {items?.map((c) => (
+          <CandidateCard
+            key={c.kakaoId}
+            c={c}
+            saved={places.find((p) => p.kakaoId === c.kakaoId)}
+            info={infos[c.kakaoId]}
+            onInfo={() => loadInfo(c)}
+            onSave={() => open(c)}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}

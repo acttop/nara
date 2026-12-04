@@ -1,0 +1,82 @@
+/**
+ * 공유 텍스트/링크에서 URL과 식당명 힌트를 뽑아낸다.
+ *
+ * 예) 네이버 지도 공유 텍스트
+ *   "[네이버 지도]\n을지로 노가리골목 만선호프\n서울 중구 을지로13길 19\nhttps://naver.me/abc"
+ *   → { url: "https://naver.me/abc", hints: ["을지로 노가리골목 만선호프", "서울 중구 을지로13길 19"] }
+ */
+export function extractShareText(raw: string): { url: string | null; hints: string[] } {
+  const text = raw.trim();
+  const m = text.match(/https?:\/\/[^\s<>"']+/);
+  const url = m ? m[0].replace(/[),.]+$/, "") : null;
+  const hints = text
+    .replace(/https?:\/\/[^\s<>"']+/g, "\n")
+    .split(/\n+/)
+    .map((l) => l.replace(/^\[[^\]]*\]\s*/, "").trim())
+    .filter((l) => l.length >= 2 && l.length <= 60);
+  return { url, hints };
+}
+
+/** 링크를 열어볼 수 있는 신뢰 출처 (서버가 이 도메인만 요청한다) */
+export const TRUSTED_HOSTS: { pattern: RegExp; source: string }[] = [
+  { pattern: /(^|\.)naver\.me$/, source: "네이버 지도" },
+  { pattern: /(^|\.)map\.naver\.com$/, source: "네이버 지도" },
+  { pattern: /(^|\.)place\.naver\.com$/, source: "네이버 플레이스" },
+  { pattern: /(^|\.)kko\.to$/, source: "카카오맵" },
+  { pattern: /(^|\.)kko\.kakao\.com$/, source: "카카오맵" },
+  { pattern: /(^|\.)map\.kakao\.com$/, source: "카카오맵" },
+  { pattern: /(^|\.)place\.map\.kakao\.com$/, source: "카카오맵" },
+  { pattern: /(^|\.)maps\.app\.goo\.gl$/, source: "구글 지도" },
+  { pattern: /(^|\.)goo\.gl$/, source: "구글 지도" },
+  { pattern: /(^|\.)google\.(com|co\.kr)$/, source: "구글 지도" },
+];
+
+export function trustedSource(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const hit = TRUSTED_HOSTS.find((h) => h.pattern.test(u.hostname));
+    return hit ? hit.source : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 구글 지도 장소 URL에서 이름과 좌표 추출
+ * 예) https://www.google.com/maps/place/%EB%AA%BD%ED%83%84/@37.5345,126.9727,17z
+ *     → { name: "몽탄", coords: { lat: 37.5345, lng: 126.9727 } }
+ */
+export function parseGoogleMapsUrl(url: string): {
+  name?: string;
+  coords?: { lat: number; lng: number };
+} {
+  const out: { name?: string; coords?: { lat: number; lng: number } } = {};
+  const nm = url.match(/\/maps\/place\/([^/@?]+)/);
+  if (nm) out.name = decodeURIComponent(nm[1].replace(/\+/g, " ")).trim();
+  const c = url.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ?? url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (c) out.coords = { lat: Number(c[1]), lng: Number(c[2]) };
+  return out;
+}
+
+/** 페이지 제목에서 서비스명 꼬리표 제거. 예) "만선호프 : 네이버" → "만선호프" */
+export function cleanPageTitle(title: string): string {
+  return title
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s*[:|\-–]\s*(네이버\s*(지도|플레이스)?|NAVER.*|카카오맵|Kakao\s*Map|Google\s*(지도|Maps)).*$/i, "")
+    .trim();
+}
+
+/** 이름 비교용 정규화: 공백·기호 제거, 소문자 */
+export function normalizeName(s: string): string {
+  return s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+}
+
+export function namesMatch(a: string, b: string): boolean {
+  const x = normalizeName(a);
+  const y = normalizeName(b);
+  if (!x || !y) return false;
+  return x.includes(y) || y.includes(x);
+}

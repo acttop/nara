@@ -1,0 +1,57 @@
+import "server-only";
+import type { OpeningPeriod, PlaceCandidate, PlaceInfo } from "./types";
+import { distanceM } from "./geo";
+
+/** MATZIP_MOCK=1 일 때 사용하는 샘플 데이터 (실제 식당 정보 아님) */
+const SAMPLES: Omit<PlaceCandidate, "kakaoId" | "lat" | "lng" | "kakaoUrl" | "distanceM">[] = [
+  { name: "샘플 국밥집", category: "국밥", categoryPath: "음식점 > 한식 > 국밥", address: "서울 중구 샘플동 1", roadAddress: "서울 중구 샘플로 1", phone: "02-000-0001" },
+  { name: "샘플 파스타", category: "이탈리안", categoryPath: "음식점 > 양식 > 이탈리안", address: "서울 중구 샘플동 2", roadAddress: "서울 중구 샘플로 2", phone: "02-000-0002" },
+  { name: "샘플 스시", category: "초밥,롤", categoryPath: "음식점 > 일식 > 초밥,롤", address: "서울 중구 샘플동 3", roadAddress: "서울 중구 샘플로 3", phone: "" },
+  { name: "샘플 칼국수", category: "칼국수", categoryPath: "음식점 > 한식 > 국수 > 칼국수", address: "서울 중구 샘플동 4", roadAddress: "서울 중구 샘플로 4", phone: "02-000-0004" },
+  { name: "샘플 커피로스터스", category: "커피전문점", categoryPath: "카페 > 커피전문점", address: "서울 중구 샘플동 5", roadAddress: "서울 중구 샘플로 5", phone: "" },
+];
+
+export function mockSearch(q: string, lat = 37.5665, lng = 126.978): PlaceCandidate[] {
+  return SAMPLES.filter((s) => !q || s.name.includes(q) || s.categoryPath.includes(q) || q === "맛집")
+    .map((s, i) => {
+      const pLat = lat + (i + 1) * 0.0012;
+      const pLng = lng + (i % 2 ? 1 : -1) * (i + 1) * 0.0009;
+      return {
+        ...s,
+        kakaoId: `mock-${i + 1}`,
+        lat: pLat,
+        lng: pLng,
+        kakaoUrl: `https://place.map.kakao.com/`,
+        distanceM: Math.round(distanceM({ lat, lng }, { lat: pLat, lng: pLng })),
+      };
+    });
+}
+
+const weekdays = (o: number, c: number, breakFrom?: number, breakTo?: number): OpeningPeriod[] =>
+  [1, 2, 3, 4, 5, 6].flatMap((day) =>
+    breakFrom
+      ? [
+          { open: { day, hour: o, minute: 0 }, close: { day, hour: breakFrom, minute: 0 } },
+          { open: { day, hour: breakTo!, minute: 0 }, close: { day, hour: c, minute: 0 } },
+        ]
+      : [{ open: { day, hour: o, minute: 0 }, close: { day, hour: c, minute: 0 } }],
+  );
+
+export function mockInfo(name: string): PlaceInfo {
+  const idx = SAMPLES.findIndex((s) => s.name === name);
+  const periods = idx % 2 === 0 ? weekdays(10, 22) : weekdays(11, 21, 15, 17);
+  const text = idx % 2 === 0
+    ? "오전 10:00~오후 10:00"
+    : "오전 11:00~오후 3:00, 오후 5:00~9:00";
+  return {
+    googlePlaceId: `mock-g-${idx}`,
+    googleName: name,
+    rating: [4.4, 4.1, 4.7, 3.9, 4.5][idx] ?? 4.2,
+    ratingCount: [1320, 87, 15, 540, 230][idx] ?? 100,
+    mapsUri: "https://maps.google.com/",
+    weekdayText: ["월", "화", "수", "목", "금", "토"].map((d) => `${d}요일: ${text}`).concat("일요일: 휴무일"),
+    periods,
+    businessStatus: "OPERATIONAL",
+    fetchedAt: new Date().toISOString(),
+  };
+}

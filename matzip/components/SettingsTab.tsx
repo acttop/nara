@@ -1,0 +1,99 @@
+"use client";
+import { useEffect, useState } from "react";
+import { getToken, setToken } from "@/lib/client";
+import { exportJson, importJson, usePlaces } from "@/lib/store";
+
+export function SettingsTab() {
+  const places = usePlaces();
+  const [token, setTok] = useState("");
+  const [msg, setMsg] = useState("");
+  useEffect(() => setTok(getToken()), []);
+
+  const backup = async () => {
+    const json = exportJson();
+    const name = `matzip-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const file = new File([json], name, { type: "application/json" });
+    // 아이폰: 공유 시트로 "파일에 저장"/에어드롭/메일 가능
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "맛집 백업" });
+        return;
+      } catch {
+        /* 사용자가 취소하면 다운로드로 대체하지 않음 */
+        return;
+      }
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const restore = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const { added, updated } = importJson(await f.text());
+      setMsg(`복원 완료: 새로 추가 ${added}곳, 갱신 ${updated}곳`);
+    } catch (e) {
+      setMsg(`복원 실패: ${(e as Error).message}`);
+    }
+  };
+
+  return (
+    <div className="tab">
+      <section className="card">
+        <div className="section-title">백업 · 복원</div>
+        <p className="muted small">
+          맛집 {places.length}곳이 이 아이폰 Safari에만 저장되어 있습니다. Safari 방문 기록·웹사이트 데이터를 지우면 함께 삭제되니
+          가끔 백업해 두세요.
+        </p>
+        <div className="row">
+          <button type="button" className="btn primary grow" onClick={backup}>백업 파일 내보내기</button>
+          <label className="btn ghost grow">
+            백업 불러오기
+            <input type="file" accept="application/json,.json" hidden onChange={(e) => restore(e.target.files?.[0])} />
+          </label>
+        </div>
+        {msg && <p className="small">{msg}</p>}
+      </section>
+
+      <section className="card">
+        <div className="section-title">접근 토큰</div>
+        <p className="muted small">서버에 APP_ACCESS_TOKEN을 설정한 경우에만 같은 값을 입력하세요.</p>
+        <div className="row">
+          <input type="password" value={token} onChange={(e) => setTok(e.target.value)} placeholder="토큰" />
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              setToken(token);
+              setMsg("토큰을 저장했습니다.");
+            }}
+          >
+            저장
+          </button>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="section-title">데이터 출처</div>
+        <ul className="small plain">
+          <li><b>카카오 로컬 API</b> — 식당 검색, 종류, 주소, 전화, 좌표 (공식 API)</li>
+          <li><b>Google Places API</b> — 영업시간, 평점, 리뷰 수 (공식 API, 리뷰 30개 미만은 “리뷰 적음” 표시)</li>
+          <li><b>링크 분석</b> — 네이버 지도·카카오맵·구글 지도 링크만 열어서 식당명을 확인합니다. 그 외 링크는 열지 않습니다.</li>
+        </ul>
+        <p className="muted tiny">영업 여부는 Google 정기 영업시간 기준으로 계산합니다. 공휴일·임시휴무는 반영되지 않을 수 있습니다.</p>
+      </section>
+
+      <section className="card">
+        <div className="section-title">아이폰 홈 화면에 추가</div>
+        <ol className="small">
+          <li>Safari에서 이 페이지 열기</li>
+          <li>하단 공유 버튼(□↑) → <b>홈 화면에 추가</b></li>
+          <li>홈 화면의 ‘나의 맛집’ 아이콘으로 실행하면 앱처럼 전체 화면으로 열립니다</li>
+        </ol>
+      </section>
+    </div>
+  );
+}

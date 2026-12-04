@@ -1,0 +1,251 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/client";
+import { distanceM, formatDistance, type Coords } from "@/lib/geo";
+import { todayWeekdayTextIndex } from "@/lib/hours";
+import { patchPlace, removePlace, upsertPlace } from "@/lib/store";
+import type { PlaceInfo, SavedPlace } from "@/lib/types";
+import { GoogleRating, OpenBadge, Stars } from "./ui";
+
+export async function fetchPlaceInfo(p: { name: string; lat: number; lng: number }) {
+  const q = new URLSearchParams({ name: p.name, lat: String(p.lat), lng: String(p.lng) });
+  const { info } = await api<{ info: PlaceInfo | null }>(`/api/place-info?${q}`);
+  return info;
+}
+
+const today = () =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul" }).format(new Date()); // YYYY-MM-DD
+
+function ChipInput({
+  label,
+  values,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  values: string[];
+  placeholder: string;
+  onChange: (v: string[]) => void;
+}) {
+  const [text, setText] = useState("");
+  const add = () => {
+    const items = text.split(",").map((s) => s.trim()).filter(Boolean);
+    if (items.length) onChange([...values, ...items.filter((i) => !values.includes(i))]);
+    setText("");
+  };
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <div className="chips">
+        {values.map((v) => (
+          <button key={v} type="button" className="chip removable" onClick={() => onChange(values.filter((x) => x !== v))}>
+            {v} ✕
+          </button>
+        ))}
+      </div>
+      <div className="row">
+        <input
+          value={text}
+          placeholder={placeholder}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        <button type="button" className="btn small" onClick={add}>추가</button>
+      </div>
+    </div>
+  );
+}
+
+export function PlaceSheet({
+  place,
+  isNew,
+  here,
+  onClose,
+}: {
+  place: SavedPlace;
+  isNew: boolean;
+  here: Coords | null;
+  onClose: () => void;
+}) {
+  const [d, setD] = useState<SavedPlace>(place);
+  const [infoState, setInfoState] = useState<"idle" | "loading" | "error">("idle");
+  const [infoError, setInfoError] = useState("");
+  const [visitDate, setVisitDate] = useState(today());
+  const [visitNote, setVisitNote] = useState("");
+  const set = <K extends keyof SavedPlace>(k: K, v: SavedPlace[K]) => setD((x) => ({ ...x, [k]: v }));
+
+  const refreshInfo = async () => {
+    setInfoState("loading");
+    try {
+      const info = await fetchPlaceInfo(d);
+      setD((x) => ({ ...x, info }));
+      if (!isNew) patchPlace(d.id, { info });
+      setInfoState("idle");
+    } catch (e) {
+      setInfoError((e as Error).message);
+      setInfoState("error");
+    }
+  };
+
+  // 새로 저장하는 식당은 영업정보를 자동 조회 (저장된 식당은 [새로고침]으로만 조회해 과금 절감)
+  useEffect(() => {
+    if (isNew && !d.info) void refreshInfo();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const save = () => {
+    upsertPlace(d);
+    onClose();
+  };
+
+  const addVisit = () => {
+    const visits = [{ date: visitDate, note: visitNote.trim() }, ...d.visits].sort((a, b) =>
+      b.date.localeCompare(a.date),
+    );
+    setD((x) => ({ ...x, visits, status: "visited" }));
+    setVisitNote("");
+  };
+
+  const dist = here ? formatDistance(distanceM(here, d)) : "";
+  const todayIdx = todayWeekdayTextIndex();
+  const naverUrl = `https://map.naver.com/p/search/${encodeURIComponent(`${d.name} ${d.roadAddress || d.address}`)}`;
+  const googleUrl =
+    d.info?.mapsUri ??
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d.name)}&query_place_id=${d.info?.googlePlaceId ?? ""}`;
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-label={`${d.name} 상세`} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-head">
+          <button type="button" className="link-btn" onClick={onClose}>닫기</button>
+          <strong>{isNew ? "맛집 저장" : "맛집 정보"}</strong>
+          <button type="button" className="link-btn strong" onClick={save}>저장</button>
+        </div>
+
+        <div className="sheet-body">
+          <h2 className="place-title">{d.name}</h2>
+          <div className="muted">
+            {d.categoryPath || d.category}
+            {dist && ` · ${dist}`}
+          </div>
+          <div className="muted small">{d.roadAddress || d.address}</div>
+
+          <div className="ext-links">
+            <a href={d.kakaoUrl} target="_blank" rel="noreferrer">카카오맵</a>
+            <a href={naverUrl} target="_blank" rel="noreferrer">네이버지도</a>
+            <a href={googleUrl} target="_blank" rel="noreferrer">구글지도</a>
+            {d.phone && <a href={`tel:${d.phone}`}>전화</a>}
+          </div>
+
+          <section className="card">
+            <div className="section-title">
+              영업시간 · 평점 <span className="src">Google Places</span>
+              <button type="button" className="link-btn" onClick={refreshInfo} disabled={infoState === "loading"}>
+                {infoState === "loading" ? "조회 중…" : "새로고침"}
+              </button>
+            </div>
+            {infoState === "error" && <p className="error-text">{infoError}</p>}
+            {d.info ? (
+              <>
+                <div className="info-row">
+                  <OpenBadge info={d.info} />
+                  <GoogleRating info={d.info} />
+                </div>
+                {d.info.weekdayText.length > 0 ? (
+                  <ul className="hours">
+                    {d.info.weekdayText.map((t, i) => (
+                      <li key={t} className={i === todayIdx ? "today" : ""}>{t}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="muted small">Google에 등록된 영업시간이 없습니다.</p>
+                )}
+                <p className="muted tiny">
+                  Google 매칭: {d.info.googleName} · {new Date(d.info.fetchedAt).toLocaleDateString("ko-KR")} 조회
+                </p>
+              </>
+            ) : (
+              infoState !== "loading" && (
+                <p className="muted small">Google에서 이 식당을 찾지 못했습니다. 카카오맵·네이버지도 링크에서 확인해 주세요.</p>
+              )
+            )}
+          </section>
+
+          <section className="card">
+            <div className="segmented">
+              {(["want", "visited"] as const).map((s) => (
+                <button key={s} type="button" className={d.status === s ? "on" : ""} onClick={() => set("status", s)}>
+                  {s === "want" ? "가보고 싶음" : "가봤음"}
+                </button>
+              ))}
+            </div>
+            <div className="field">
+              <label>내 평점</label>
+              <Stars value={d.myRating} onChange={(v) => set("myRating", v)} />
+            </div>
+            <ChipInput label="메뉴" values={d.menus} placeholder="예: 순대국, 수육 (쉼표로 여러 개)" onChange={(v) => set("menus", v)} />
+            <ChipInput label="태그" values={d.tags} placeholder="예: 회식, 혼밥, 데이트" onChange={(v) => set("tags", v)} />
+            <div className="field">
+              <label>메모</label>
+              <textarea rows={3} value={d.memo} placeholder="웨이팅, 주차, 추천 조합 등" onChange={(e) => set("memo", e.target.value)} />
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="section-title">방문 기록 ({d.visits.length})</div>
+            <div className="row">
+              <input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} style={{ maxWidth: 150 }} />
+              <input value={visitNote} placeholder="한 줄 메모" onChange={(e) => setVisitNote(e.target.value)} />
+              <button type="button" className="btn small" onClick={addVisit}>기록</button>
+            </div>
+            <ul className="visits">
+              {d.visits.map((v, i) => (
+                <li key={`${v.date}-${i}`}>
+                  <span>{v.date}</span> {v.note}
+                  <button
+                    type="button"
+                    className="link-btn danger"
+                    onClick={() => set("visits", d.visits.filter((_, j) => j !== i))}
+                  >
+                    삭제
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {d.links.length > 0 && (
+            <section className="card">
+              <div className="section-title">처음 찾은 링크</div>
+              {d.links.map((l) => (
+                <a key={l} className="source-link" href={l} target="_blank" rel="noreferrer">{l}</a>
+              ))}
+            </section>
+          )}
+
+          <button type="button" className="btn primary block" onClick={save}>저장</button>
+          {!isNew && (
+            <button
+              type="button"
+              className="btn danger block"
+              onClick={() => {
+                if (confirm(`'${d.name}'을(를) 삭제할까요?`)) {
+                  removePlace(d.id);
+                  onClose();
+                }
+              }}
+            >
+              삭제
+            </button>
+          )}
+          <p className="muted tiny center">식당 기본정보: 카카오 로컬 · 영업시간/평점: Google Places</p>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,148 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { api } from "@/lib/client";
+import type { Coords } from "@/lib/geo";
+import { newSavedPlace, usePlaces } from "@/lib/store";
+import type { PlaceCandidate, ResolveLinkResult, SavedPlace } from "@/lib/types";
+import { CandidateCard } from "./CandidateCard";
+import { Empty } from "./ui";
+
+export function AddLinkTab({
+  here,
+  initialText,
+  openSheet,
+}: {
+  here: Coords | null;
+  initialText?: string;
+  openSheet: (p: SavedPlace, isNew: boolean) => void;
+}) {
+  const places = usePlaces();
+  const [text, setText] = useState(initialText ?? "");
+  const [result, setResult] = useState<ResolveLinkResult | null>(null);
+  const [manual, setManual] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const autoRan = useRef(false);
+
+  const resolve = async (value = text) => {
+    if (!value.trim()) return;
+    setLoading(true);
+    setError("");
+    try {
+      const r = await api<ResolveLinkResult>("/api/resolve-link", {
+        method: "POST",
+        body: JSON.stringify({ text: value, lat: here?.lat, lng: here?.lng }),
+      });
+      setResult(r);
+      setManual(r.query);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // iOS 단축어에서 ?add=<공유 텍스트>로 열면 자동 실행
+  useEffect(() => {
+    if (initialText && !autoRan.current) {
+      autoRan.current = true;
+      void resolve(initialText);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialText]);
+
+  const searchByName = async () => {
+    if (!manual.trim()) return;
+    setLoading(true);
+    setError("");
+    try {
+      const sp = new URLSearchParams({ q: manual.trim(), type: "all", radius: "20000" });
+      if (here) {
+        sp.set("lat", String(here.lat));
+        sp.set("lng", String(here.lng));
+      }
+      const { items } = await api<{ items: PlaceCandidate[] }>(`/api/search?${sp}`);
+      setResult((r) => ({
+        url: r?.url ?? null,
+        source: r?.source ?? "직접 검색",
+        query: manual.trim(),
+        candidates: items,
+      }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const pasteClipboard = async () => {
+    try {
+      const v = await navigator.clipboard.readText();
+      setText(v);
+      void resolve(v);
+    } catch {
+      setError("클립보드를 읽지 못했습니다. 입력칸을 길게 눌러 붙여넣어 주세요.");
+    }
+  };
+
+  const pick = (c: PlaceCandidate) => {
+    const saved = places.find((p) => p.kakaoId === c.kakaoId);
+    if (saved) {
+      const links = result?.url && !saved.links.includes(result.url) ? [...saved.links, result.url] : saved.links;
+      return openSheet({ ...saved, links }, false);
+    }
+    openSheet(newSavedPlace(c, result?.url ?? undefined), true);
+  };
+
+  return (
+    <div className="tab">
+      <p className="muted small">
+        네이버 지도·카카오맵·구글 지도에서 <b>공유 → 복사</b>한 링크(또는 공유 텍스트 전체)를 붙여넣으세요.
+      </p>
+      <textarea
+        rows={4}
+        value={text}
+        placeholder={"예) [네이버 지도]\n만선호프\nhttps://naver.me/xxxx"}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="row">
+        <button type="button" className="btn ghost" onClick={pasteClipboard}>📋 붙여넣기</button>
+        <button type="button" className="btn primary grow" disabled={loading || !text.trim()} onClick={() => resolve()}>
+          {loading ? "찾는 중…" : "식당 찾기"}
+        </button>
+      </div>
+
+      {error && <p className="error-text">{error}</p>}
+
+      {result && (
+        <>
+          <div className="card resolve-info">
+            <div className="small">
+              <span className="badge">{result.source}</span>{" "}
+              {result.query ? <>검색어 <b>{result.query}</b></> : "식당 이름을 찾지 못했습니다"}
+            </div>
+            {result.note && <p className="muted tiny">{result.note}</p>}
+            <div className="row">
+              <input value={manual} placeholder="식당 이름 직접 입력" onChange={(e) => setManual(e.target.value)} />
+              <button type="button" className="btn small" onClick={searchByName} disabled={loading}>다시 검색</button>
+            </div>
+          </div>
+          <div className="list-head">
+            <span className="muted small">카카오 로컬 후보 {result.candidates.length}곳 — 맞는 식당을 선택하세요</span>
+          </div>
+          {result.candidates.length === 0 && <Empty>일치하는 식당이 없습니다. 이름을 바꿔 다시 검색해 보세요.</Empty>}
+          <ul className="list">
+            {result.candidates.map((c) => (
+              <CandidateCard
+                key={c.kakaoId}
+                c={c}
+                saved={places.find((p) => p.kakaoId === c.kakaoId)}
+                onSave={() => pick(c)}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
