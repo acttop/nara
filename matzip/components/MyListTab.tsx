@@ -4,7 +4,7 @@ import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { openStatus } from "@/lib/hours";
 import { usePlaces } from "@/lib/store";
 import type { SavedPlace } from "@/lib/types";
-import { Empty, GoogleRating, OpenBadge, Stars } from "./ui";
+import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
 
 type Sort = "distance" | "rating" | "recent";
 type Filter = "all" | "want" | "visited";
@@ -119,6 +119,7 @@ export function MyListTab({
               <div className="info-row">
                 <OpenBadge info={p.info} compact />
                 <GoogleRating info={p.info} />
+                <PriceTag info={p.info} />
               </div>
               {(p.menus.length > 0 || p.tags.length > 0) && (
                 <div className="muted small ellipsis">

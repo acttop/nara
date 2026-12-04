@@ -5,7 +5,7 @@ import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { todayWeekdayTextIndex } from "@/lib/hours";
 import { patchPlace, removePlace, upsertPlace } from "@/lib/store";
 import type { PlaceInfo, SavedPlace } from "@/lib/types";
-import { GoogleRating, OpenBadge, Stars } from "./ui";
+import { GoogleRating, MenuLinks, OpenBadge, PriceTag, Stars } from "./ui";
 
 export async function fetchPlaceInfo(p: { name: string; lat: number; lng: number }) {
   const q = new URLSearchParams({ name: p.name, lat: String(p.lat), lng: String(p.lng) });
@@ -144,6 +144,16 @@ export function PlaceSheet({
 
           <section className="card">
             <div className="section-title">
+              메뉴 보기 <span className="src">공식 지도 페이지</span>
+            </div>
+            <p className="muted small" style={{ margin: "0 0 8px" }}>
+              메뉴와 가격은 카카오맵·네이버 지도에서 최신 정보로 확인하고, 마음에 드는 메뉴는 아래 [메뉴]에 적어 두세요.
+            </p>
+            <MenuLinks p={d} />
+          </section>
+
+          <section className="card">
+            <div className="section-title">
               영업시간 · 평점 <span className="src">Google Places</span>
               <button type="button" className="link-btn" onClick={refreshInfo} disabled={infoState === "loading"}>
                 {infoState === "loading" ? "조회 중…" : "새로고침"}
@@ -155,7 +165,9 @@ export function PlaceSheet({
                 <div className="info-row">
                   <OpenBadge info={d.info} />
                   <GoogleRating info={d.info} />
+                  <PriceTag info={d.info} />
                 </div>
+                {d.info.summary && <p className="summary">“{d.info.summary}”</p>}
                 {d.info.weekdayText.length > 0 ? (
                   <ul className="hours">
                     {d.info.weekdayText.map((t, i) => (
@@ -164,6 +176,26 @@ export function PlaceSheet({
                   </ul>
                 ) : (
                   <p className="muted small">Google에 등록된 영업시간이 없습니다.</p>
+                )}
+                {d.info.reviews && d.info.reviews.length > 0 && (
+                  <div className="reviews">
+                    <div className="sub-title">최근 Google 리뷰</div>
+                    {d.info.reviews.map((r, i) => (
+                      <blockquote key={i} className="review">
+                        <div className="review-head">
+                          <Stars value={r.rating} size={11} />
+                          <span className="muted tiny">{r.author} · {r.when}</span>
+                        </div>
+                        <p>{r.text.length > 140 ? `${r.text.slice(0, 140)}…` : r.text}</p>
+                      </blockquote>
+                    ))}
+                    {d.info.mapsUri && (
+                      <a className="tiny" href={d.info.mapsUri} target="_blank" rel="noreferrer">Google 지도에서 리뷰 더 보기</a>
+                    )}
+                  </div>
+                )}
+                {d.info.reviews === undefined && (
+                  <p className="muted tiny">가격대·리뷰는 [새로고침]을 누르면 표시됩니다.</p>
                 )}
                 <p className="muted tiny">
                   Google 매칭: {d.info.googleName} · {new Date(d.info.fetchedAt).toLocaleDateString("ko-KR")} 조회

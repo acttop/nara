@@ -52,6 +52,12 @@ export function mockInfo(name: string): PlaceInfo {
     weekdayText: ["월", "화", "수", "목", "금", "토"].map((d) => `${d}요일: ${text}`).concat("일요일: 휴무일"),
     periods,
     businessStatus: "OPERATIONAL",
+    priceText: ["10,000~20,000원", "20,000~30,000원", "30,000원 이상", "보통", "저렴"][idx] ?? "보통",
+    summary: idx === 0 ? "진한 국물의 순대국과 수육이 유명한 노포" : undefined,
+    reviews: [
+      { author: "샘플 리뷰어A", rating: 5, text: "순대국 국물이 진하고 수육이 부드러워요. 점심엔 웨이팅 있음.", when: "1주 전" },
+      { author: "샘플 리뷰어B", rating: 4, text: "양 많고 가성비 좋습니다. 김치가 맛있어요.", when: "1개월 전" },
+    ],
     fetchedAt: new Date().toISOString(),
   };
 }

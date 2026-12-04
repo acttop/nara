@@ -31,7 +31,21 @@ export type PlaceInfo = {
   periods: OpeningPeriod[];
   /** OPERATIONAL | CLOSED_TEMPORARILY | CLOSED_PERMANENTLY */
   businessStatus?: string;
+  /** 1인 가격대. 예: "10,000~20,000원" 또는 "보통" */
+  priceText?: string;
+  /** Google 한 줄 소개 */
+  summary?: string;
+  /** Google 리뷰 (최대 3개, 작성자 표기 필수) */
+  reviews?: PlaceReview[];
   fetchedAt: string;
+};
+
+export type PlaceReview = {
+  author: string;
+  rating: number;
+  text: string;
+  /** 예: "2주 전" */
+  when: string;
 };
 
 export type Visit = { date: string; note: string };

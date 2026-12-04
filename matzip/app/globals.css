@@ -195,3 +195,19 @@ main { padding: 4px 16px calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 24
 .source-link { display: block; font-size: 13px; word-break: break-all; padding: 2px 0; }
 ul.plain { padding-left: 18px; margin: 4px 0; }
 ol { padding-left: 20px; margin: 4px 0; }
+
+/* 메뉴 링크 · 가격대 · 리뷰 */
+.menu-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.menu-links a {
+  flex: 1; text-align: center; text-decoration: none; font-weight: 700; font-size: 14px;
+  background: var(--accent-soft); color: var(--accent); padding: 9px 10px; border-radius: 10px;
+}
+.menu-links.compact { margin-top: 4px; gap: 6px; }
+.menu-links.compact a { flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.price { font-size: 13px; font-weight: 600; }
+.summary { margin: 8px 0 0; font-size: 14px; }
+.sub-title { font-size: 13px; font-weight: 700; margin: 12px 0 4px; }
+.reviews { display: flex; flex-direction: column; gap: 6px; }
+.review { margin: 0; padding: 8px 10px; background: var(--bg); border-radius: 10px; }
+.review p { margin: 4px 0 0; font-size: 13.5px; }
+.review-head { display: flex; align-items: center; gap: 6px; }

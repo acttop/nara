@@ -32,7 +32,7 @@ function toCandidate(d: KakaoDoc): PlaceCandidate {
     phone: d.phone,
     lat: Number(d.y),
     lng: Number(d.x),
-    kakaoUrl: d.place_url,
+    kakaoUrl: d.place_url.replace(/^http:/, "https:"),
     distanceM: d.distance ? Number(d.distance) : undefined,
   };
 }

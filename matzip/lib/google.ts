@@ -14,6 +14,10 @@ const FIELDS = [
   "places.googleMapsUri",
   "places.regularOpeningHours",
   "places.businessStatus",
+  "places.priceLevel",
+  "places.priceRange",
+  "places.editorialSummary",
+  "places.reviews",
 ].join(",");
 
 type GPlace = {
@@ -25,7 +29,41 @@ type GPlace = {
   googleMapsUri?: string;
   regularOpeningHours?: { periods?: OpeningPeriod[]; weekdayDescriptions?: string[] };
   businessStatus?: string;
+  priceLevel?: string;
+  priceRange?: { startPrice?: GMoney; endPrice?: GMoney };
+  editorialSummary?: { text?: string };
+  reviews?: {
+    rating?: number;
+    text?: { text?: string };
+    originalText?: { text?: string };
+    relativePublishTimeDescription?: string;
+    authorAttribution?: { displayName?: string };
+  }[];
 };
+
+type GMoney = { currencyCode?: string; units?: string };
+
+const PRICE_LEVEL: Record<string, string> = {
+  PRICE_LEVEL_FREE: "무료",
+  PRICE_LEVEL_INEXPENSIVE: "저렴",
+  PRICE_LEVEL_MODERATE: "보통",
+  PRICE_LEVEL_EXPENSIVE: "비쌈",
+  PRICE_LEVEL_VERY_EXPENSIVE: "매우 비쌈",
+};
+
+/**
+ * 가격대 표기. 예) priceRange 10000~20000 KRW → "10,000~20,000원",
+ * 범위가 없으면 priceLevel MODERATE → "보통"
+ */
+export function formatPrice(range?: GPlace["priceRange"], level?: string): string | undefined {
+  const money = (m?: GMoney) => (m?.units ? Number(m.units).toLocaleString("ko-KR") : "");
+  const unit = (range?.startPrice?.currencyCode ?? "KRW") === "KRW" ? "원" : ` ${range?.startPrice?.currencyCode}`;
+  const a = money(range?.startPrice);
+  const b = money(range?.endPrice);
+  if (a && b) return `${a}~${b}${unit}`;
+  if (a) return `${a}${unit} 이상`;
+  return level ? PRICE_LEVEL[level] : undefined;
+}
 
 /**
  * 카카오에서 찾은 식당을 Google Places(New) Text Search로 매칭해 영업시간·평점을 가져온다.
@@ -89,6 +127,17 @@ export async function googlePlaceInfo(p: {
     weekdayText: g.regularOpeningHours?.weekdayDescriptions ?? [],
     periods: g.regularOpeningHours?.periods ?? [],
     businessStatus: g.businessStatus,
+    priceText: formatPrice(g.priceRange, g.priceLevel),
+    summary: g.editorialSummary?.text,
+    reviews: (g.reviews ?? [])
+      .map((r) => ({
+        author: r.authorAttribution?.displayName ?? "Google 사용자",
+        rating: r.rating ?? 0,
+        text: (r.text?.text ?? r.originalText?.text ?? "").trim(),
+        when: r.relativePublishTimeDescription ?? "",
+      }))
+      .filter((r) => r.text)
+      .slice(0, 3),
     fetchedAt: new Date().toISOString(),
   };
 }

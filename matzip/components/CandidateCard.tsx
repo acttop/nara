@@ -1,7 +1,7 @@
 "use client";
 import { formatDistance } from "@/lib/geo";
 import type { PlaceCandidate, PlaceInfo, SavedPlace } from "@/lib/types";
-import { GoogleRating, OpenBadge } from "./ui";
+import { GoogleRating, MenuLinks, OpenBadge, PriceTag } from "./ui";
 
 export type InfoSlot = PlaceInfo | null | "loading" | { error: string };
 
@@ -37,8 +37,10 @@ export function CandidateCard({
           <div className="info-row">
             <OpenBadge info={realInfo} />
             <GoogleRating info={realInfo} />
+            <PriceTag info={realInfo} />
           </div>
         )}
+        <MenuLinks p={c} compact />
         {info === null && <div className="muted tiny">Google 영업정보 없음</div>}
         {info && info !== "loading" && "error" in info && <div className="error-text tiny">{info.error}</div>}
       </div>
