@@ -74,3 +74,20 @@ export function withGoogleCalls(res: NextResponse, calls: number): NextResponse 
   res.headers.set("x-google-calls", String(calls));
   return res;
 }
+
+/**
+ * 클라우드 동기화 전용 접근 검사: 토큰이 서버에 설정되어 있어야만 허용 (개인 데이터 보호)
+ */
+export function checkSyncAccess(req: NextRequest): NextResponse | null {
+  const expected = process.env.APP_ACCESS_TOKEN?.trim();
+  if (!expected) {
+    return NextResponse.json(
+      { error: "token_required", message: "클라우드 백업을 쓰려면 서버에 APP_ACCESS_TOKEN을 설정해야 합니다." },
+      { status: 503 },
+    );
+  }
+  return checkAccess(req);
+}
+
+/** 사진 id 형식 검증. 예) ph_m3x9k2_ab12c */
+export const PHOTO_ID = /^ph_[a-z0-9]+_[a-z0-9]+$/;

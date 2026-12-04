@@ -24,6 +24,90 @@ function write(next: SavedPlace[]) {
   listeners.forEach((l) => l());
 }
 
+/* ── 클라우드 동기화용 변경 추적 ─────────────────────────────
+ * dirty: 아직 클라우드에 올리지 않은 변경. id → { v: 변경 번호, del: 삭제 시각(삭제인 경우) }
+ * 예) 맛집 수정 → { "p_abc": { v: 3 } }, 맛집 삭제 → { "p_abc": { v: 4, del: "2026-12-04T10:00:00Z" } }
+ */
+const DIRTY_KEY = "matzip.sync.dirty.v1";
+export type DirtyEntry = { v: number; del?: string };
+let dirtyCache: Record<string, DirtyEntry> | null = null;
+let dirtySeq = Date.now();
+const changeListeners = new Set<() => void>();
+
+function readDirty(): Record<string, DirtyEntry> {
+  if (dirtyCache) return dirtyCache;
+  try {
+    dirtyCache = JSON.parse(localStorage.getItem(DIRTY_KEY) ?? "{}");
+  } catch {
+    dirtyCache = {};
+  }
+  return dirtyCache!;
+}
+
+function writeDirty(next: Record<string, DirtyEntry>) {
+  dirtyCache = next;
+  localStorage.setItem(DIRTY_KEY, JSON.stringify(next));
+}
+
+function markDirty(ids: string[], deleted = false) {
+  if (ids.length === 0) return;
+  const d = { ...readDirty() };
+  const now = new Date().toISOString();
+  for (const id of ids) d[id] = deleted ? { v: ++dirtySeq, del: now } : { v: ++dirtySeq };
+  writeDirty(d);
+  changeListeners.forEach((l) => l());
+}
+
+export function getDirty(): Record<string, DirtyEntry> {
+  return readDirty();
+}
+
+/** 올린 변경 정리. 업로드 중에 다시 바뀐 항목(v가 달라짐)은 남겨 둔다 */
+export function clearDirty(sent: Record<string, DirtyEntry>) {
+  const d = { ...readDirty() };
+  for (const [id, e] of Object.entries(sent)) if (d[id]?.v === e.v) delete d[id];
+  writeDirty(d);
+}
+
+/** 처음 클라우드를 켤 때: 기기에 있는 기록 전체를 올릴 대상으로 표시 */
+export function markAllDirty() {
+  markDirty(read().map((p) => p.id));
+}
+
+/** 로컬 변경 시 알림 (동기화 예약용) */
+export function onLocalChange(l: () => void): () => void {
+  changeListeners.add(l);
+  return () => changeListeners.delete(l);
+}
+
+/**
+ * 클라우드 기록을 기기에 반영. 아직 올리지 않은 로컬 변경(dirty)이 있는 항목은 건드리지 않는다.
+ * 반환: 바뀐 건수
+ */
+export function applyRemote(rows: { id: string; data: SavedPlace; updated_at: string; deleted: boolean }[]): number {
+  const dirty = readDirty();
+  const list = [...read()];
+  let changed = 0;
+  for (const r of rows) {
+    if (dirty[r.id]) continue;
+    const i = list.findIndex((x) => x.id === r.id);
+    if (r.deleted) {
+      if (i >= 0) {
+        list.splice(i, 1);
+        changed++;
+      }
+    } else if (i < 0) {
+      list.push(r.data);
+      changed++;
+    } else if (new Date(r.updated_at) > new Date(list[i].updatedAt)) {
+      list[i] = r.data;
+      changed++;
+    }
+  }
+  if (changed) write(list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+  return changed;
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
   const onStorage = (e: StorageEvent) => {
@@ -58,15 +142,19 @@ export function upsertPlace(p: SavedPlace) {
   const i = list.findIndex((x) => x.id === p.id);
   const next = { ...p, updatedAt: now };
   write(i >= 0 ? list.map((x, j) => (j === i ? next : x)) : [next, ...list]);
+  markDirty([p.id]);
 }
 
 /** 사용자가 편집 중인 다른 필드는 건드리지 않고 일부 필드만 갱신 */
 export function patchPlace(id: string, patch: Partial<SavedPlace>) {
-  write(read().map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const now = new Date().toISOString();
+  write(read().map((x) => (x.id === id ? { ...x, ...patch, updatedAt: now } : x)));
+  markDirty([id]);
 }
 
 export function removePlace(id: string) {
   write(read().filter((p) => p.id !== id));
+  markDirty([id], true);
 }
 
 export function newSavedPlace(c: PlaceCandidate, link?: string): SavedPlace {
@@ -104,17 +192,25 @@ export function importJson(text: string): { added: number; updated: number } {
   const list = [...read()];
   let added = 0;
   let updated = 0;
+  const touched: string[] = [];
+  const replacedIds: string[] = [];
   for (const p of incoming) {
     if (!p || typeof p.name !== "string" || typeof p.id !== "string") continue;
     const i = list.findIndex((x) => x.id === p.id || (p.kakaoId && x.kakaoId === p.kakaoId));
     if (i < 0) {
       list.push(p);
       added++;
+      touched.push(p.id);
     } else if ((p.updatedAt ?? "") > (list[i].updatedAt ?? "")) {
+      // 같은 카카오 장소인데 id가 다르면 기존 id는 클라우드에서도 삭제 처리
+      if (list[i].id !== p.id) replacedIds.push(list[i].id);
       list[i] = p;
       updated++;
+      touched.push(p.id);
     }
   }
   write(list);
+  markDirty(touched);
+  markDirty(replacedIds, true);
   return { added, updated };
 }

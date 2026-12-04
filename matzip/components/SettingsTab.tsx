@@ -4,6 +4,7 @@ import { getToken, setToken } from "@/lib/client";
 import { allPhotoIds, exportPhotos, importPhotos } from "@/lib/photos";
 import { DEFAULT_LIMIT, remaining, setGoogleLimit, useQuota } from "@/lib/quota";
 import { exportJson, importJson, usePlaces } from "@/lib/store";
+import { syncNow, useSyncStatus } from "@/lib/sync";
 
 export function SettingsTab() {
   const places = usePlaces();
@@ -13,6 +14,7 @@ export function SettingsTab() {
 
   const photoCount = allPhotoIds(places).length;
   const quota = useQuota();
+  const sync = useSyncStatus();
   const left = remaining(quota);
   const pct = quota.limit ? Math.min(100, Math.round((quota.used / quota.limit) * 100)) : 0;
 
@@ -58,7 +60,36 @@ export function SettingsTab() {
   return (
     <div className="tab">
       <section className="card">
-        <div className="section-title">백업 · 복원</div>
+        <div className="section-title">
+          클라우드 자동 백업 <span className="src">Supabase</span>
+        </div>
+        <div className="cloud-line">
+          <span className={`sync-badge ${sync.state}`}>
+            {sync.state === "syncing" ? "백업 중…" : sync.state === "idle" ? "정상" : sync.state === "offline" ? "오프라인" : sync.state === "off" ? "꺼짐" : "오류"}
+          </span>
+          <span className="muted small">
+            {sync.lastSyncAt
+              ? `마지막 백업 ${new Date(sync.lastSyncAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+              : "아직 백업 전"}
+          </span>
+        </div>
+        {sync.cloudPlaces != null && (
+          <p className="small" style={{ margin: "6px 0 0" }}>
+            클라우드에 맛집 <b>{sync.cloudPlaces}</b>곳 · 사진 <b>{sync.cloudPhotos}</b>장
+          </p>
+        )}
+        {sync.message && <p className={sync.state === "error" ? "error-text" : "muted small"}>{sync.message}</p>}
+        <button type="button" className="btn ghost block" onClick={() => void syncNow()} disabled={sync.state === "syncing"}>
+          지금 백업
+        </button>
+        <p className="muted tiny">
+          맛집을 저장·수정·삭제하면 2초 뒤 자동으로 백업되고, 앱을 열 때마다 클라우드와 맞춥니다. 아이폰을 바꾸거나
+          다른 기기(아이패드 등)에서 열어도 같은 접근 토큰을 입력하면 기록과 사진이 자동으로 복원됩니다.
+        </p>
+      </section>
+
+      <section className="card">
+        <div className="section-title">파일 백업 · 복원</div>
         <p className="muted small">
           맛집 {places.length}곳, 방문 사진 {photoCount}장이 이 아이폰 Safari에만 저장되어 있습니다. 백업 파일에는 사진도 함께 담깁니다. Safari 방문 기록·웹사이트 데이터를 지우면 함께 삭제되니
           가끔 백업해 두세요.
@@ -109,7 +140,10 @@ export function SettingsTab() {
 
       <section className="card">
         <div className="section-title">접근 토큰</div>
-        <p className="muted small">서버에 APP_ACCESS_TOKEN을 설정한 경우에만 같은 값을 입력하세요.</p>
+        <p className="muted small">
+          Vercel에 등록한 APP_ACCESS_TOKEN과 같은 값을 입력하세요. 검색과 클라우드 백업에 필요하며, 다른 사람이 내
+          기록에 접근하지 못하게 막아 줍니다.
+        </p>
         <div className="row">
           <input type="password" value={token} onChange={(e) => setTok(e.target.value)} placeholder="토큰" />
           <button
@@ -117,7 +151,8 @@ export function SettingsTab() {
             className="btn small"
             onClick={() => {
               setToken(token);
-              setMsg("토큰을 저장했습니다.");
+              setMsg("토큰을 저장했습니다. 클라우드 백업을 시작합니다.");
+              void syncNow();
             }}
           >
             저장

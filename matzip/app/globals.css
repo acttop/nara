@@ -281,3 +281,14 @@ ol { padding-left: 20px; margin: 4px 0; }
 .meter span { display: block; height: 100%; background: var(--green); }
 .meter span.warn { background: var(--red); }
 .sort-select { width: auto; flex: none; padding: 10px 8px; }
+
+/* 클라우드 백업 상태 */
+.app-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sync-badge {
+  border: 0; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+  background: var(--surface); color: var(--muted);
+}
+.sync-badge.idle { color: var(--green); }
+.sync-badge.error { background: var(--red-soft); color: var(--red); }
+.sync-badge.syncing { color: var(--accent); }
+.cloud-line { display: flex; align-items: center; gap: 8px; }

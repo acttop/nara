@@ -1,0 +1,138 @@
+import "server-only";
+import { UpstreamError } from "./server";
+
+/**
+ * Supabase REST 접근 (SDK 없이 fetch). 비밀 키는 서버에만 있다.
+ * - 맛집 기록: Postgres 테이블 places (id, data jsonb, updated_at, deleted)
+ * - 방문 사진: 비공개 Storage 버킷 photos/<photoId>.jpg
+ */
+export type CloudRow = { id: string; data: unknown; updated_at: string; deleted: boolean };
+
+export function cloudConfigured(): boolean {
+  return Boolean(process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SECRET_KEY?.trim());
+}
+
+function base(): string {
+  return process.env.SUPABASE_URL!.trim().replace(/\/+$/, "");
+}
+
+function authHeaders(): Record<string, string> {
+  const key = process.env.SUPABASE_SECRET_KEY!.trim();
+  // 기존 service_role 키(JWT)는 Authorization도 필요, 새 sb_secret_ 키는 apikey 헤더만 사용
+  return key.startsWith("eyJ") ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
+}
+
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const res = await fetch(`${base()}${path}`, {
+    ...init,
+    headers: { ...authHeaders(), ...(init.headers as Record<string, string>) },
+    signal: AbortSignal.timeout(15_000),
+    cache: "no-store",
+  });
+  if (!res.ok && res.status !== 404) {
+    const text = (await res.text().catch(() => "")).slice(0, 300);
+    const err = new UpstreamError("supabase", res.status, text);
+    err.hint = supabaseHint(res.status, text);
+    throw err;
+  }
+  return res;
+}
+
+/** Supabase 오류 → 조치 안내 */
+export function supabaseHint(status: number, text: string): string {
+  const t = text.toLowerCase();
+  if (status === 401 || t.includes("invalid api key") || t.includes("jwt")) {
+    return "Supabase 비밀 키가 올바르지 않습니다. Vercel의 SUPABASE_SECRET_KEY(secret 또는 service_role 키)를 확인해 주세요.";
+  }
+  if (t.includes("relation") && t.includes("places")) {
+    return "Supabase에 places 테이블이 없습니다. SQL Editor에서 안내드린 SQL을 실행해 주세요.";
+  }
+  if (t.includes("bucket not found")) {
+    return "Supabase에 photos 저장소가 없습니다. SQL Editor에서 안내드린 SQL을 실행해 주세요.";
+  }
+  if (status === 503 || status === 540 || t.includes("paused")) {
+    return "Supabase 프로젝트가 일시정지 상태입니다. Supabase 대시보드에서 [Restore]를 눌러 주세요.";
+  }
+  return `클라우드 저장소 오류입니다. [${status}]`;
+}
+
+/** 전체 기록 조회 (1,000건씩 나눠서) */
+export async function listRows(): Promise<CloudRow[]> {
+  const out: CloudRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const res = await call(`/rest/v1/places?select=id,data,updated_at,deleted&order=id`, {
+      headers: { Range: `${from}-${from + 999}`, "Range-Unit": "items" },
+    });
+    const rows = (await res.json()) as CloudRow[];
+    out.push(...rows);
+    if (rows.length < 1000) return out;
+  }
+}
+
+/**
+ * 기록 저장. 같은 id가 클라우드에 더 최신(updated_at)으로 있으면 덮어쓰지 않는다.
+ * 예) 아이폰에서 12:00 수정본, 아이패드에서 12:05 수정본이 이미 올라가 있으면 12:00 본은 건너뜀
+ */
+export async function upsertRows(rows: CloudRow[]): Promise<{ saved: string[]; stale: string[] }> {
+  if (rows.length === 0) return { saved: [], stale: [] };
+  const ids = rows.map((r) => r.id);
+  const existing = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100).map((id) => `"${id.replace(/"/g, "")}"`).join(",");
+    const res = await call(`/rest/v1/places?select=id,updated_at&id=in.(${encodeURIComponent(chunk)})`);
+    for (const r of (await res.json()) as { id: string; updated_at: string }[]) existing.set(r.id, r.updated_at);
+  }
+  const fresh = rows.filter((r) => {
+    const cur = existing.get(r.id);
+    return !cur || new Date(r.updated_at) >= new Date(cur);
+  });
+  const stale = rows.filter((r) => !fresh.includes(r)).map((r) => r.id);
+  if (fresh.length) {
+    await call(`/rest/v1/places`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(fresh),
+    });
+  }
+  return { saved: fresh.map((r) => r.id), stale };
+}
+
+const objectPath = (id: string) => `/storage/v1/object/photos/${encodeURIComponent(id)}.jpg`;
+
+/** 클라우드에 있는 사진 id 목록 */
+export async function listPhotoIds(): Promise<string[]> {
+  const out: string[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const res = await call(`/storage/v1/object/list/photos`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prefix: "", limit: 1000, offset, sortBy: { column: "name", order: "asc" } }),
+    });
+    const items = (await res.json()) as { name: string }[];
+    out.push(...items.map((i) => i.name.replace(/\.jpg$/, "")));
+    if (items.length < 1000) return out;
+  }
+}
+
+export async function putPhoto(id: string, bytes: ArrayBuffer): Promise<void> {
+  await call(objectPath(id), {
+    method: "POST",
+    headers: { "Content-Type": "image/jpeg", "x-upsert": "true" },
+    body: bytes,
+  });
+}
+
+export async function getPhoto(id: string): Promise<ArrayBuffer | null> {
+  const res = await call(objectPath(id));
+  if (res.status === 404) return null;
+  return res.arrayBuffer();
+}
+
+export async function deletePhotos(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await call(`/storage/v1/object/photos`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prefixes: ids.map((id) => `${id}.jpg`) }),
+  });
+}
