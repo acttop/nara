@@ -1583,6 +1583,23 @@ function Player({
           onStateChange: (e: { data: number }) => {
             setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
             if (e.data === YT_PAUSED || e.data === YT_ENDED) savePos();
+            // 전체화면 → 일반 화면으로 줄일 때 생기는 자동 일시정지는 다시 재생
+            // (아이폰 전체화면은 기본 플레이어라 종료 신호가 없어, 직전의 화면 크기 변화·회전·전체화면 변경으로 판단)
+            if (
+              e.data === YT_PAUSED &&
+              wasPlaying.current &&
+              !document.hidden &&
+              Date.now() - layoutChangedAt.current < 2000
+            ) {
+              setTimeout(() => {
+                try {
+                  playerRef.current?.playVideo?.();
+                } catch {
+                  /* ignore */
+                }
+              }, 150);
+              return;
+            }
             if (e.data === YT_PLAYING) wasPlaying.current = true;
             else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
             else if (e.data === YT_ENDED) {
@@ -1624,6 +1641,25 @@ function Player({
       /* ignore */
     }
   }, [v.id]);
+
+  // 화면 크기·회전·전체화면 변화 시각 기록 (전체화면 종료 직후 자동 일시정지 판별용)
+  const layoutChangedAt = useRef(0);
+  useEffect(() => {
+    const mark = () => (layoutChangedAt.current = Date.now());
+    const vv = window.visualViewport;
+    window.addEventListener("resize", mark);
+    window.addEventListener("orientationchange", mark);
+    document.addEventListener("fullscreenchange", mark);
+    document.addEventListener("webkitfullscreenchange", mark);
+    vv?.addEventListener("resize", mark);
+    return () => {
+      window.removeEventListener("resize", mark);
+      window.removeEventListener("orientationchange", mark);
+      document.removeEventListener("fullscreenchange", mark);
+      document.removeEventListener("webkitfullscreenchange", mark);
+      vv?.removeEventListener("resize", mark);
+    };
+  }, []);
 
   // 재생 중 5초마다 + 화면을 벗어날 때 위치 저장
   useEffect(() => {
