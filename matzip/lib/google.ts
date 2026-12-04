@@ -1,5 +1,5 @@
 import "server-only";
-import type { OpeningPeriod, PlaceInfo } from "./types";
+import type { OpeningPeriod, PlaceCandidate, PlaceInfo } from "./types";
 import { distanceM } from "./geo";
 import { namesMatch } from "./link";
 import { googleErrorHint } from "./googleError";
@@ -18,7 +18,30 @@ const FIELDS = [
   "places.priceRange",
   "places.editorialSummary",
   "places.reviews",
+  "places.utcOffsetMinutes",
 ].join(",");
+
+/** 검색용 필드 (리뷰 제외 — 상세 화면 [새로고침]에서만 조회해 비용 절감) */
+const SEARCH_FIELDS = [
+  "places.id",
+  "places.displayName",
+  "places.location",
+  "places.formattedAddress",
+  "places.shortFormattedAddress",
+  "places.primaryTypeDisplayName",
+  "places.internationalPhoneNumber",
+  "places.googleMapsUri",
+  "places.rating",
+  "places.userRatingCount",
+  "places.regularOpeningHours",
+  "places.businessStatus",
+  "places.utcOffsetMinutes",
+  "places.priceLevel",
+  "places.priceRange",
+].join(",");
+
+/** 장소 ID로 상세 조회할 때 필드 (places. 접두어 없음) */
+const DETAIL_FIELDS = FIELDS.split(",").map((f) => f.replace(/^places\./, "")).join(",");
 
 type GPlace = {
   id: string;
@@ -29,6 +52,11 @@ type GPlace = {
   googleMapsUri?: string;
   regularOpeningHours?: { periods?: OpeningPeriod[]; weekdayDescriptions?: string[] };
   businessStatus?: string;
+  utcOffsetMinutes?: number;
+  formattedAddress?: string;
+  shortFormattedAddress?: string;
+  primaryTypeDisplayName?: { text?: string };
+  internationalPhoneNumber?: string;
   priceLevel?: string;
   priceRange?: { startPrice?: GMoney; endPrice?: GMoney };
   editorialSummary?: { text?: string };
@@ -117,7 +145,11 @@ export async function googlePlaceInfo(p: {
   const best = scored.find((s) => s.nameOk && s.d <= 300) ?? scored.find((s) => s.d <= 80);
   if (!best) return null;
 
-  const g = best.g;
+  return toInfo(best.g);
+}
+
+
+function toInfo(g: GPlace): PlaceInfo {
   return {
     googlePlaceId: g.id,
     googleName: g.displayName?.text ?? "",
@@ -127,10 +159,12 @@ export async function googlePlaceInfo(p: {
     weekdayText: g.regularOpeningHours?.weekdayDescriptions ?? [],
     periods: g.regularOpeningHours?.periods ?? [],
     businessStatus: g.businessStatus,
+    utcOffsetMinutes: g.utcOffsetMinutes,
     priceText: formatPrice(g.priceRange, g.priceLevel),
     summary: g.editorialSummary?.text,
-    reviews: (g.reviews ?? [])
-      .map((r) => ({
+    // 검색 결과에는 리뷰가 없으므로 undefined로 두어 상세 화면에서 [새로고침] 안내
+    reviews: g.reviews
+      ?.map((r) => ({
         author: r.authorAttribution?.displayName ?? "Google 사용자",
         rating: r.rating ?? 0,
         text: (r.text?.text ?? r.originalText?.text ?? "").trim(),
@@ -142,3 +176,105 @@ export async function googlePlaceInfo(p: {
   };
 }
 
+async function googlePost(path: string, fieldMask: string, body: unknown): Promise<GPlace[]> {
+  const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
+  if (!key) throw new UpstreamError("google", 500, "GOOGLE_PLACES_API_KEY 미설정");
+  const res = await fetch(`https://places.googleapis.com/v1/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": fieldMask },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    const err = new UpstreamError("google", res.status, text);
+    err.hint = googleErrorHint(res.status, text);
+    throw err;
+  }
+  return ((await res.json()) as { places?: GPlace[] }).places ?? [];
+}
+
+/** Google 장소 → 앱 공통 후보 형식 (kakaoId = "g:<placeId>") */
+function toCandidate(g: GPlace, from?: { lat: number; lng: number }): PlaceCandidate {
+  const lat = g.location?.latitude ?? 0;
+  const lng = g.location?.longitude ?? 0;
+  const category = g.primaryTypeDisplayName?.text ?? "음식점";
+  return {
+    kakaoId: `g:${g.id}`,
+    name: g.displayName?.text ?? "",
+    category,
+    categoryPath: category,
+    address: g.formattedAddress ?? "",
+    roadAddress: g.shortFormattedAddress ?? "",
+    phone: g.internationalPhoneNumber ?? "",
+    lat,
+    lng,
+    kakaoUrl: g.googleMapsUri ?? `https://www.google.com/maps/place/?q=place_id:${g.id}`,
+    distanceM: from ? Math.round(distanceM(from, { lat, lng })) : undefined,
+    source: "google",
+    info: toInfo(g),
+  };
+}
+
+/**
+ * 해외(또는 카카오에 없는 식당) 검색. Google 호출 1회.
+ * - 검색어 있음: Text Search (현재 위치 주변 우선)
+ * - 검색어 없음: Nearby Search (반경 내 음식점/카페, 거리순)
+ * 예) 도쿄 신주쿠에서 q="라멘" → 신주쿠 주변 라멘집 20곳 (영업시간·평점 포함)
+ */
+export async function googleSearch(opts: {
+  query?: string;
+  lat?: number;
+  lng?: number;
+  radius: number;
+  type: "restaurant" | "cafe" | "";
+}): Promise<PlaceCandidate[]> {
+  const from = opts.lat != null && opts.lng != null ? { lat: opts.lat, lng: opts.lng } : undefined;
+  const circle = from
+    ? { circle: { center: { latitude: from.lat, longitude: from.lng }, radius: Math.min(opts.radius, 50000) } }
+    : undefined;
+  let places: GPlace[];
+  if (opts.query) {
+    places = await googlePost("places:searchText", SEARCH_FIELDS, {
+      textQuery: opts.query,
+      languageCode: "ko",
+      pageSize: 20,
+      ...(opts.type ? { includedType: opts.type } : {}),
+      ...(circle ? { locationBias: circle } : {}),
+    });
+  } else {
+    if (!circle) return [];
+    places = await googlePost("places:searchNearby", SEARCH_FIELDS, {
+      includedTypes: [opts.type || "restaurant"],
+      maxResultCount: 20,
+      rankPreference: "DISTANCE",
+      languageCode: "ko",
+      locationRestriction: circle,
+    });
+  }
+  const items = places.filter((g) => g.location).map((g) => toCandidate(g, from));
+  return from ? items.sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0)) : items;
+}
+
+/** 저장된 Google 장소의 영업정보 갱신 (장소 ID로 직접 조회, 리뷰 포함) */
+export async function googlePlaceDetails(placeId: string): Promise<PlaceInfo | null> {
+  const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
+  if (!key) throw new UpstreamError("google", 500, "GOOGLE_PLACES_API_KEY 미설정");
+  const res = await fetch(
+    `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=ko`,
+    {
+      headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": DETAIL_FIELDS },
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    },
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    const err = new UpstreamError("google", res.status, text);
+    err.hint = googleErrorHint(res.status, text);
+    throw err;
+  }
+  return toInfo((await res.json()) as GPlace);
+}

@@ -61,3 +61,19 @@ test("24시간 영업과 정보 없음", () => {
   assert.equal(openStatus([]).state, "unknown");
   assert.equal(openStatus(undefined).state, "unknown");
 });
+
+test("해외 식당은 현지 시간 기준 (뉴욕 UTC-5)", () => {
+  // 한국 2026-12-08(화) 12:00 = 뉴욕 2026-12-07(월) 22:00 → 월요일 21시 마감 가게는 영업 종료
+  const now = kst("2026-12-08T12:00:00");
+  const ny = openStatus(lunchDinner, now, -300);
+  assert.equal(ny.state, "closed");
+  assert.equal(ny.detail, "내일 11:00 영업 시작");
+  // 같은 시각, 한국 기준이면 영업 중
+  assert.equal(openStatus(lunchDinner, now).state, "open");
+  assert.equal(todayWeekdayTextIndex(now, -300), 0); // 뉴욕은 월요일
+});
+
+test("도쿄(UTC+9)는 서울과 동일", () => {
+  const now = kst("2026-12-08T16:00:00");
+  assert.deepEqual(openStatus(lunchDinner, now, 540), openStatus(lunchDinner, now));
+});

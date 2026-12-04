@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isInKorea } from "@/lib/geo";
 import { kakaoRegionName } from "@/lib/kakao";
 import { TtlCache, checkAccess, isMock, jsonError, parseCoord } from "@/lib/server";
 
@@ -11,6 +12,8 @@ export async function GET(req: NextRequest) {
   const lat = parseCoord(req.nextUrl.searchParams.get("lat"), -90, 90);
   const lng = parseCoord(req.nextUrl.searchParams.get("lng"), -180, 180);
   if (lat == null || lng == null) return jsonError(400, "bad_request", "lat, lng가 필요합니다.");
+  // 카카오 행정동 정보는 국내만 있으므로 해외는 호출하지 않음 (화면에 "해외" 표시)
+  if (!isInKorea({ lat, lng })) return NextResponse.json({ name: null });
   if (isMock()) return NextResponse.json({ name: "중구 샘플동" });
 
   // 약 100m 단위로 묶어 캐시

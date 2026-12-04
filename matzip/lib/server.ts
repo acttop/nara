@@ -50,3 +50,27 @@ export function parseCoord(v: string | null, min: number, max: number): number |
   const n = Number(v);
   return Number.isFinite(n) && n >= min && n <= max ? n : undefined;
 }
+
+/**
+ * 기기에서 보낸 오늘 남은 Google 호출 수 (x-google-budget 헤더).
+ * 헤더가 없으면 제한 없음(undefined).
+ */
+export function googleBudget(req: NextRequest): number | undefined {
+  const raw = req.headers.get("x-google-budget");
+  if (raw == null || raw === "") return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+export const GOOGLE_QUOTA_MESSAGE =
+  "오늘 Google 호출 한도를 모두 사용했습니다. 해외 검색·영업시간 조회는 내일 다시 가능합니다. (한도 변경: 설정 탭)";
+
+export function googleQuotaExceeded() {
+  return NextResponse.json({ error: "google_quota", message: GOOGLE_QUOTA_MESSAGE }, { status: 429 });
+}
+
+/** 이번 요청에서 실제로 Google을 호출한 횟수를 기기에 알려준다 (캐시 적중 시 0) */
+export function withGoogleCalls(res: NextResponse, calls: number): NextResponse {
+  res.headers.set("x-google-calls", String(calls));
+  return res;
+}

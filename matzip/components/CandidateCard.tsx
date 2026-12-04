@@ -19,6 +19,8 @@ export function CandidateCard({
   onInfo?: () => void;
   onSave: () => void;
 }) {
+  // Google 검색 결과는 영업정보가 함께 온다
+  if (info === undefined && c.info) info = c.info;
   const realInfo = info && info !== "loading" && !("error" in info) ? info : null;
   return (
     <li className="card place-card">

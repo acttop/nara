@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { getToken, setToken } from "@/lib/client";
 import { allPhotoIds, exportPhotos, importPhotos } from "@/lib/photos";
+import { DEFAULT_LIMIT, remaining, setGoogleLimit, useQuota } from "@/lib/quota";
 import { exportJson, importJson, usePlaces } from "@/lib/store";
 
 export function SettingsTab() {
@@ -11,6 +12,9 @@ export function SettingsTab() {
   useEffect(() => setTok(getToken()), []);
 
   const photoCount = allPhotoIds(places).length;
+  const quota = useQuota();
+  const left = remaining(quota);
+  const pct = quota.limit ? Math.min(100, Math.round((quota.used / quota.limit) * 100)) : 0;
 
   const backup = async () => {
     setMsg(photoCount ? "사진을 포함해 백업 파일을 만드는 중…" : "");
@@ -70,6 +74,40 @@ export function SettingsTab() {
       </section>
 
       <section className="card">
+        <div className="section-title">Google 호출 한도 (오늘)</div>
+        <div className="quota-line">
+          <b>{quota.used}</b>
+          <span className="muted"> / {quota.limit === 0 ? "무제한" : `${quota.limit}회`}</span>
+          <span className="muted small" style={{ marginLeft: "auto" }}>
+            {quota.limit === 0 ? "제한 없음" : left === 0 ? "오늘 한도 소진" : `${left}회 남음`}
+          </span>
+        </div>
+        {quota.limit > 0 && (
+          <div className="meter" aria-hidden>
+            <span style={{ width: `${pct}%` }} className={pct >= 90 ? "warn" : ""} />
+          </div>
+        )}
+        <div className="field">
+          <label>하루 최대 호출 수</label>
+          <select
+            value={quota.limit}
+            onChange={(e) => setGoogleLimit(Number(e.target.value))}
+            aria-label="하루 최대 Google 호출 수"
+          >
+            {[30, 50, DEFAULT_LIMIT, 200, 500].map((n) => (
+              <option key={n} value={n}>{n}회{n === DEFAULT_LIMIT ? " (기본)" : ""}</option>
+            ))}
+            <option value={0}>무제한</option>
+          </select>
+        </div>
+        <p className="muted tiny">
+          Google을 부르는 경우: 영업시간·평점 조회, 해외 검색, 카카오에 없는 식당 검색. 국내 검색(카카오)과 12시간 내 다시
+          본 식당은 집계되지 않습니다. 한도에 닿으면 Google 기능만 멈추고 국내 검색·저장은 계속됩니다. 매일 0시(한국
+          시간)에 초기화되며, 이 아이폰에서의 사용량 기준입니다.
+        </p>
+      </section>
+
+      <section className="card">
         <div className="section-title">접근 토큰</div>
         <p className="muted small">서버에 APP_ACCESS_TOKEN을 설정한 경우에만 같은 값을 입력하세요.</p>
         <div className="row">
@@ -92,6 +130,7 @@ export function SettingsTab() {
         <ul className="small plain">
           <li><b>카카오 로컬 API</b> — 식당 검색, 종류, 주소, 전화, 좌표 (공식 API)</li>
           <li><b>Google Places API</b> — 영업시간, 평점, 리뷰 수 (공식 API, 리뷰 30개 미만은 “리뷰 적음” 표시)</li>
+          <li><b>해외</b> — 한국 밖에서는 Google Places로 검색하고, 영업 여부는 식당 현지 시간 기준으로 계산합니다.</li>
           <li><b>링크 분석</b> — 네이버 지도·카카오맵·구글 지도 링크만 열어서 식당명을 확인합니다. 그 외 링크는 열지 않습니다.</li>
         </ul>
         <p className="muted tiny">영업 여부는 Google 정기 영업시간 기준으로 계산합니다. 공휴일·임시휴무는 반영되지 않을 수 있습니다.</p>

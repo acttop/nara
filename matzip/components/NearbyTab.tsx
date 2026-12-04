@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type LocationState } from "@/lib/client";
 import { newSavedPlace, usePlaces } from "@/lib/store";
-import { formatDistance } from "@/lib/geo";
+import { formatDistance, isInKorea } from "@/lib/geo";
 import type { PlaceCandidate, SavedPlace } from "@/lib/types";
 import { CandidateCard, type InfoSlot } from "./CandidateCard";
 import { fetchPlaceInfo } from "./PlaceSheet";
@@ -22,11 +22,14 @@ export function NearbyTab({
   const [radius, setRadius] = useState(1000);
   const [type, setType] = useState<"FD6" | "CE7">("FD6");
   const [items, setItems] = useState<PlaceCandidate[] | null>(null);
+  const [source, setSource] = useState<string>("kakao");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [infos, setInfos] = useState<Record<string, InfoSlot>>({});
   const [toast, setToast] = useState("");
   const refreshing = useRef(false);
+
+  const abroad = loc.coords != null && !isInKorea(loc.coords);
 
   const onRefresh = () => {
     refreshing.current = true;
@@ -66,8 +69,9 @@ export function NearbyTab({
         sp.set("lat", String(loc.coords.lat));
         sp.set("lng", String(loc.coords.lng));
       }
-      const { items } = await api<{ items: PlaceCandidate[] }>(`/api/search?${sp}`);
-      setItems(items);
+      const r = await api<{ items: PlaceCandidate[]; source: string }>(`/api/search?${sp}`);
+      setItems(r.items);
+      setSource(r.source);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -101,7 +105,8 @@ export function NearbyTab({
       <div className="loc-line">
         {loc.coords ? (
           <span>
-            📍 <b>{loc.region ?? "현재 위치"}</b>
+            📍 <b>{loc.region ?? (abroad ? "해외" : "현재 위치")}</b>
+            {abroad && <span className="badge" style={{ marginLeft: 4 }}>Google 검색</span>}
             <span className="muted">
               {" · "}
               {loc.updatedAt &&
@@ -154,8 +159,10 @@ export function NearbyTab({
 
       {items && (
         <div className="list-head">
-          <span className="muted small">{items.length}곳 · 거리순 · 출처 카카오 로컬</span>
-          {items.length > 0 && (
+          <span className="muted small">
+            {items.length}곳 · 거리순 · 출처 {source === "google" ? "Google Places" : "카카오 로컬"}
+          </span>
+          {items.length > 0 && source !== "google" && (
             <button type="button" className="link-btn" onClick={loadTop}>상위 10곳 영업시간 보기</button>
           )}
         </div>

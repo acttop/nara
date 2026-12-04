@@ -11,8 +11,13 @@ export type PlaceCandidate = {
   phone: string;
   lat: number;
   lng: number;
+  /** 카카오 장소면 카카오맵 URL, Google 장소면 구글 지도 URL */
   kakaoUrl: string;
   distanceM?: number;
+  /** 검색 출처. 해외·카카오 미등록 식당은 "google" (kakaoId는 "g:<placeId>") */
+  source?: "kakao" | "google";
+  /** Google 검색 결과는 영업시간·평점이 함께 온다 */
+  info?: PlaceInfo | null;
 };
 
 export type DayTime = { day: number; hour: number; minute: number };
@@ -31,6 +36,8 @@ export type PlaceInfo = {
   periods: OpeningPeriod[];
   /** OPERATIONAL | CLOSED_TEMPORARILY | CLOSED_PERMANENTLY */
   businessStatus?: string;
+  /** 식당 현지 UTC 시차(분). 예) 서울 540, 뉴욕 -300. 영업 중 판단에 사용 */
+  utcOffsetMinutes?: number;
   /** 1인 가격대. 예: "10,000~20,000원" 또는 "보통" */
   priceText?: string;
   /** Google 한 줄 소개 */

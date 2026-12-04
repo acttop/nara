@@ -82,7 +82,7 @@ export function newSavedPlace(c: PlaceCandidate, link?: string): SavedPlace {
     memo: "",
     visits: [],
     links: link ? [link] : [],
-    info: null,
+    info: c.info ?? null,
     createdAt: now,
     updatedAt: now,
   };

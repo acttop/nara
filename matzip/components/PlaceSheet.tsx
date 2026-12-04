@@ -9,8 +9,11 @@ import type { PlaceInfo, SavedPlace } from "@/lib/types";
 import { PhotoPicker, PhotoThumb, PhotoViewer } from "./Photos";
 import { GoogleRating, MenuLinks, OpenBadge, PriceTag, Stars } from "./ui";
 
-export async function fetchPlaceInfo(p: { name: string; lat: number; lng: number }) {
-  const q = new URLSearchParams({ name: p.name, lat: String(p.lat), lng: String(p.lng) });
+export async function fetchPlaceInfo(p: { name: string; lat: number; lng: number; kakaoId?: string }) {
+  // Google에서 찾은 식당(해외 등)은 장소 ID로 바로 조회
+  const q = p.kakaoId?.startsWith("g:")
+    ? new URLSearchParams({ id: p.kakaoId.slice(2) })
+    : new URLSearchParams({ name: p.name, lat: String(p.lat), lng: String(p.lng) });
   const { info } = await api<{ info: PlaceInfo | null }>(`/api/place-info?${q}`);
   return info;
 }
@@ -122,7 +125,8 @@ export function PlaceSheet({
     setD((x) => ({ ...x, visits: x.visits.map((v, j) => (j === i ? { ...v, photos } : v)) }));
 
   const dist = here ? formatDistance(distanceM(here, d)) : "";
-  const todayIdx = todayWeekdayTextIndex();
+  const todayIdx = todayWeekdayTextIndex(undefined, d.info?.utcOffsetMinutes);
+  const isGoogle = d.kakaoId.startsWith("g:");
   const naverUrl = `https://map.naver.com/p/search/${encodeURIComponent(`${d.name} ${d.roadAddress || d.address}`)}`;
   const googleUrl =
     d.info?.mapsUri ??
@@ -146,9 +150,9 @@ export function PlaceSheet({
           <div className="muted small">{d.roadAddress || d.address}</div>
 
           <div className="ext-links">
-            <a href={d.kakaoUrl} target="_blank" rel="noreferrer">카카오맵</a>
-            <a href={naverUrl} target="_blank" rel="noreferrer">네이버지도</a>
-            <a href={googleUrl} target="_blank" rel="noreferrer">구글지도</a>
+            {!isGoogle && <a href={d.kakaoUrl} target="_blank" rel="noreferrer">카카오맵</a>}
+            {!isGoogle && <a href={naverUrl} target="_blank" rel="noreferrer">네이버지도</a>}
+            <a href={isGoogle ? (d.info?.mapsUri ?? d.kakaoUrl) : googleUrl} target="_blank" rel="noreferrer">구글지도</a>
             {d.phone && <a href={`tel:${d.phone}`}>전화</a>}
             <button
               type="button"
@@ -167,7 +171,7 @@ export function PlaceSheet({
               메뉴 보기 <span className="src">공식 지도 페이지</span>
             </div>
             <p className="muted small" style={{ margin: "0 0 8px" }}>
-              메뉴와 가격은 카카오맵·네이버 지도에서 최신 정보로 확인하고, 마음에 드는 메뉴는 아래 [메뉴]에 적어 두세요.
+              메뉴와 가격은 {isGoogle ? "구글 지도" : "카카오맵·네이버 지도"}에서 최신 정보로 확인하고, 마음에 드는 메뉴는 아래 [메뉴]에 적어 두세요.
             </p>
             <MenuLinks p={d} />
           </section>
@@ -334,7 +338,9 @@ export function PlaceSheet({
               삭제
             </button>
           )}
-          <p className="muted tiny center">식당 기본정보: 카카오 로컬 · 영업시간/평점: Google Places</p>
+          <p className="muted tiny center">
+            {isGoogle ? "식당 정보·영업시간/평점: Google Places (영업 여부는 식당 현지 시간 기준)" : "식당 기본정보: 카카오 로컬 · 영업시간/평점: Google Places"}
+          </p>
         </div>
       </div>
       {viewer && d.visits[viewer.visit] && (

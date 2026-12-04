@@ -4,6 +4,7 @@ type SharePlace = Pick<SavedPlace, "name" | "category" | "roadAddress" | "addres
 
 /** 공유용 지도 링크 (카카오 장소 ID가 있으면 장소 페이지, 없으면 카카오맵 검색) */
 export function shareMapUrl(p: SharePlace): string {
+  if (p.kakaoId.startsWith("g:")) return p.kakaoUrl; // 해외 등 Google 장소 → 구글 지도
   if (/^\d+$/.test(p.kakaoId)) return `https://place.map.kakao.com/${p.kakaoId}`;
   return `https://map.kakao.com/?q=${encodeURIComponent(p.name)}`;
 }

@@ -64,7 +64,7 @@ export function MyListTab({
       .filter(({ p }) => !cat || p.categoryPath.includes(cat))
       .filter(({ p }) => {
         if (!openOnly) return true;
-        const s = openStatus(p.info?.periods).state;
+        const s = openStatus(p.info?.periods, undefined, p.info?.utcOffsetMinutes).state;
         return s === "open" || s === "closing";
       })
       .filter(

@@ -61,3 +61,33 @@ export function mockInfo(name: string): PlaceInfo {
     fetchedAt: new Date().toISOString(),
   };
 }
+
+/** 해외 샘플 (MATZIP_MOCK=1, 한국 밖 좌표일 때) — Google 검색 결과 형식 */
+export function mockGoogleSearch(q: string, lat = 35.6895, lng = 139.6917): PlaceCandidate[] {
+  const names = [
+    ["샘플 라멘", "라멘 전문점"],
+    ["샘플 스시 바", "스시 레스토랑"],
+    ["샘플 이자카야", "이자카야"],
+  ];
+  return names
+    .filter(([n, c]) => !q || n.includes(q) || c.includes(q))
+    .map(([name, category], i) => {
+      const pLat = lat + (i + 1) * 0.001;
+      const pLng = lng + (i + 1) * 0.001;
+      return {
+        kakaoId: `g:mock-${i + 1}`,
+        name,
+        category,
+        categoryPath: category,
+        address: `샘플시 샘플구 ${i + 1}-${i + 2}`,
+        roadAddress: `샘플구 ${i + 1}-${i + 2}`,
+        phone: "",
+        lat: pLat,
+        lng: pLng,
+        kakaoUrl: "https://maps.google.com/",
+        distanceM: Math.round(distanceM({ lat, lng }, { lat: pLat, lng: pLng })),
+        source: "google" as const,
+        info: { ...mockInfo(""), googleName: name, utcOffsetMinutes: 540, reviews: undefined },
+      };
+    });
+}

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isInKorea } from "@/lib/geo";
+import { googleSearch } from "@/lib/google";
 import { kakaoSearch } from "@/lib/kakao";
 import {
   cleanPageTitle,
@@ -6,8 +8,16 @@ import {
   parseGoogleMapsUrl,
   trustedSource,
 } from "@/lib/link";
-import { mockSearch } from "@/lib/mock";
-import { UpstreamError, checkAccess, isMock, jsonError, parseCoord } from "@/lib/server";
+import { mockGoogleSearch, mockSearch } from "@/lib/mock";
+import {
+  UpstreamError,
+  checkAccess,
+  googleBudget,
+  isMock,
+  jsonError,
+  parseCoord,
+  withGoogleCalls,
+} from "@/lib/server";
 import type { ResolveLinkResult } from "@/lib/types";
 
 const UA =
@@ -102,13 +112,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result);
   }
 
+  const near = result.coords ?? (userLat != null && userLng != null ? { lat: userLat, lng: userLng } : undefined);
+  const abroad = near != null && !isInKorea(near);
+
+  // 해외 링크(또는 카카오에 없는 식당)는 Google에서 찾기. 오늘 한도가 남았을 때만.
+  const viaGoogle = async () => {
+    const budget = googleBudget(req);
+    if (budget != null && budget <= 0) {
+      result.note = "오늘 Google 호출 한도를 모두 사용해 해외 식당을 찾지 못했습니다. (한도 변경: 설정 탭)";
+      return withGoogleCalls(NextResponse.json(result), 0);
+    }
+    result.candidates = isMock()
+      ? mockGoogleSearch("", near?.lat, near?.lng)
+      : await googleSearch({ query: result.query, lat: near?.lat, lng: near?.lng, radius: 20000, type: "" });
+    result.source = `${result.source} · Google 검색`;
+    return withGoogleCalls(NextResponse.json(result), 1);
+  };
+
   if (isMock()) {
+    if (abroad) return viaGoogle();
     result.candidates = mockSearch("", userLat, userLng).slice(0, 3);
     return NextResponse.json(result);
   }
 
-  const near = result.coords ?? (userLat != null && userLng != null ? { lat: userLat, lng: userLng } : undefined);
   try {
+    if (abroad) return await viaGoogle();
     let items = await kakaoSearch({
       query: result.query,
       lat: near?.lat,
@@ -121,12 +149,13 @@ export async function POST(req: NextRequest) {
     if (items.length === 0 && near) {
       items = await kakaoSearch({ query: result.query, category: "", size: 10 });
     }
+    if (items.length === 0) return await viaGoogle();
     if (kakaoId) items.sort((a, b) => Number(b.kakaoId === kakaoId) - Number(a.kakaoId === kakaoId));
     result.candidates = items;
-    return NextResponse.json(result);
+    return withGoogleCalls(NextResponse.json(result), 0);
   } catch (e) {
     console.error("[resolve-link]", e);
-    const msg = e instanceof UpstreamError && e.hint ? e.hint : "카카오 검색 중 오류가 발생했습니다.";
+    const msg = e instanceof UpstreamError && e.hint ? e.hint : "식당 검색 중 오류가 발생했습니다.";
     return jsonError(502, "upstream_error", msg);
   }
 }

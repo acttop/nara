@@ -6,6 +6,17 @@ const WEEKDAY_INDEX: Record<string, number> = {
   Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
 };
 
+const SEOUL_OFFSET = 540;
+
+/**
+ * 식당 현지 시간 기준 주중 분(minute-of-week). 일요일 00:00 = 0
+ * utcOffsetMinutes: Google Places가 주는 장소별 UTC 시차(분). 예) 서울 540, 뉴욕 -300(겨울)
+ */
+export function localMinuteOfWeek(now: Date, utcOffsetMinutes: number = SEOUL_OFFSET): number {
+  const t = new Date(now.getTime() + utcOffsetMinutes * 60_000);
+  return t.getUTCDay() * 1440 + t.getUTCHours() * 60 + t.getUTCMinutes();
+}
+
 /** 한국 시간 기준 주중 분(minute-of-week). 일요일 00:00 = 0 */
 export function seoulMinuteOfWeek(now: Date = new Date()): number {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -47,6 +58,7 @@ function dayLabel(nowMow: number, targetMow: number): string {
 export function openStatus(
   periods: OpeningPeriod[] | undefined | null,
   now: Date = new Date(),
+  utcOffsetMinutes?: number,
 ): OpenStatus {
   if (!periods || periods.length === 0) {
     return { state: "unknown", label: "영업시간 정보 없음" };
@@ -56,7 +68,7 @@ export function openStatus(
     return { state: "open", label: "24시간 영업" };
   }
 
-  const nowMow = seoulMinuteOfWeek(now);
+  const nowMow = utcOffsetMinutes == null ? seoulMinuteOfWeek(now) : localMinuteOfWeek(now, utcOffsetMinutes);
   const ranges = periods
     .filter((p) => p.close)
     .map((p) => {
@@ -99,8 +111,9 @@ export function openStatus(
   };
 }
 
-/** 오늘 요일(한국 시간)에 해당하는 weekdayText 인덱스 (Google은 월요일=0) */
-export function todayWeekdayTextIndex(now: Date = new Date()): number {
-  const day = Math.floor(seoulMinuteOfWeek(now) / 1440); // 0=일
+/** 오늘 요일(식당 현지 시간, 기본 한국)에 해당하는 weekdayText 인덱스 (Google은 월요일=0) */
+export function todayWeekdayTextIndex(now: Date = new Date(), utcOffsetMinutes?: number): number {
+  const mow = utcOffsetMinutes == null ? seoulMinuteOfWeek(now) : localMinuteOfWeek(now, utcOffsetMinutes);
+  const day = Math.floor(mow / 1440); // 0=일
   return (day + 6) % 7;
 }

@@ -41,7 +41,7 @@ export function OpenBadge({ info, compact }: { info?: PlaceInfo | null; compact?
   if (!info) return null;
   if (info.businessStatus === "CLOSED_PERMANENTLY") return <span className="badge closed">폐업</span>;
   if (info.businessStatus === "CLOSED_TEMPORARILY") return <span className="badge closed">임시 휴업</span>;
-  const s = openStatus(info.periods);
+  const s = openStatus(info.periods, undefined, info.utcOffsetMinutes);
   return (
     <span className="open-line">
       <span className={`badge ${s.state}`}>{s.label}</span>
@@ -77,6 +77,16 @@ export function PriceTag({ info }: { info?: PlaceInfo | null }) {
 /** 카카오맵·네이버 지도 공식 페이지의 메뉴로 바로 이동 */
 export function MenuLinks({ p, compact }: { p: PlaceCandidate; compact?: boolean }) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
+  if (p.kakaoId.startsWith("g:")) {
+    // 해외 등 Google 장소: 구글 지도의 메뉴·사진 탭에서 확인
+    return (
+      <span className={compact ? "menu-links compact" : "menu-links"} onClick={stop}>
+        <a href={p.info?.mapsUri ?? p.kakaoUrl} target="_blank" rel="noreferrer">
+          {compact ? "메뉴(구글)" : "구글 지도에서 메뉴·사진"}
+        </a>
+      </span>
+    );
+  }
   return (
     <span className={compact ? "menu-links compact" : "menu-links"} onClick={stop}>
       <a href={kakaoMenuUrl(p)} target="_blank" rel="noreferrer">{compact ? "메뉴(카카오)" : "카카오맵 메뉴"}</a>

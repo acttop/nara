@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { distanceM, type Coords } from "./geo";
+import { addGoogleCalls, remaining } from "./quota";
 
 const TOKEN_KEY = "matzip.token";
 
@@ -22,14 +23,18 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const left = remaining();
   const res = await fetch(path, {
     ...init,
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...(getToken() ? { "x-app-token": getToken() } : {}),
+      // 오늘 남은 Google 호출 수 → 0이면 서버가 Google을 부르지 않음
+      ...(Number.isFinite(left) ? { "x-google-budget": String(left) } : {}),
       ...init?.headers,
     },
   });
+  addGoogleCalls(Number(res.headers.get("x-google-calls") ?? "0") || 0);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, body.message ?? `요청 실패 (${res.status})`);
   return body as T;
