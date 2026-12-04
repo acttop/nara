@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { getToken, setToken } from "@/lib/client";
+import { allPhotoIds, exportPhotos, importPhotos } from "@/lib/photos";
 import { exportJson, importJson, usePlaces } from "@/lib/store";
 
 export function SettingsTab() {
@@ -9,8 +10,15 @@ export function SettingsTab() {
   const [msg, setMsg] = useState("");
   useEffect(() => setTok(getToken()), []);
 
+  const photoCount = allPhotoIds(places).length;
+
   const backup = async () => {
-    const json = exportJson();
+    setMsg(photoCount ? "사진을 포함해 백업 파일을 만드는 중…" : "");
+    // 사진은 JPEG data URL로 백업 파일에 함께 담는다
+    const data = JSON.parse(exportJson()) as Record<string, unknown>;
+    data.photos = await exportPhotos(allPhotoIds(places));
+    const json = JSON.stringify(data);
+    setMsg("");
     const name = `matzip-backup-${new Date().toISOString().slice(0, 10)}.json`;
     const file = new File([json], name, { type: "application/json" });
     // 아이폰: 공유 시트로 "파일에 저장"/에어드롭/메일 가능
@@ -33,8 +41,11 @@ export function SettingsTab() {
   const restore = async (f: File | undefined) => {
     if (!f) return;
     try {
-      const { added, updated } = importJson(await f.text());
-      setMsg(`복원 완료: 새로 추가 ${added}곳, 갱신 ${updated}곳`);
+      const text = await f.text();
+      const { added, updated } = importJson(text);
+      const parsed = JSON.parse(text) as { photos?: Record<string, string> };
+      const photos = parsed.photos ? await importPhotos(parsed.photos) : 0;
+      setMsg(`복원 완료: 새로 추가 ${added}곳, 갱신 ${updated}곳, 사진 ${photos}장`);
     } catch (e) {
       setMsg(`복원 실패: ${(e as Error).message}`);
     }
@@ -45,7 +56,7 @@ export function SettingsTab() {
       <section className="card">
         <div className="section-title">백업 · 복원</div>
         <p className="muted small">
-          맛집 {places.length}곳이 이 아이폰 Safari에만 저장되어 있습니다. Safari 방문 기록·웹사이트 데이터를 지우면 함께 삭제되니
+          맛집 {places.length}곳, 방문 사진 {photoCount}장이 이 아이폰 Safari에만 저장되어 있습니다. 백업 파일에는 사진도 함께 담깁니다. Safari 방문 기록·웹사이트 데이터를 지우면 함께 삭제되니
           가끔 백업해 두세요.
         </p>
         <div className="row">

@@ -6,6 +6,7 @@ import { todayWeekdayTextIndex } from "@/lib/hours";
 import { sharePlaces } from "@/lib/share";
 import { patchPlace, removePlace, upsertPlace } from "@/lib/store";
 import type { PlaceInfo, SavedPlace } from "@/lib/types";
+import { PhotoPicker, PhotoThumb, PhotoViewer } from "./Photos";
 import { GoogleRating, MenuLinks, OpenBadge, PriceTag, Stars } from "./ui";
 
 export async function fetchPlaceInfo(p: { name: string; lat: number; lng: number }) {
@@ -78,6 +79,8 @@ export function PlaceSheet({
   const [infoError, setInfoError] = useState("");
   const [visitDate, setVisitDate] = useState(today());
   const [visitNote, setVisitNote] = useState("");
+  const [visitPhotos, setVisitPhotos] = useState<string[]>([]);
+  const [viewer, setViewer] = useState<{ visit: number; start: number } | null>(null);
   const set = <K extends keyof SavedPlace>(k: K, v: SavedPlace[K]) => setD((x) => ({ ...x, [k]: v }));
 
   const refreshInfo = async () => {
@@ -105,12 +108,18 @@ export function PlaceSheet({
   };
 
   const addVisit = () => {
-    const visits = [{ date: visitDate, note: visitNote.trim() }, ...d.visits].sort((a, b) =>
+    const newVisit = { date: visitDate, note: visitNote.trim(), photos: visitPhotos };
+    const visits = [newVisit, ...d.visits].sort((a, b) =>
       b.date.localeCompare(a.date),
     );
     setD((x) => ({ ...x, visits, status: "visited" }));
     setVisitNote("");
+    setVisitPhotos([]);
   };
+
+  /** i번째 방문 기록의 사진 목록 변경 (저장 버튼을 눌러야 확정) */
+  const setVisitPhotoIds = (i: number, photos: string[]) =>
+    setD((x) => ({ ...x, visits: x.visits.map((v, j) => (j === i ? { ...v, photos } : v)) }));
 
   const dist = here ? formatDistance(distanceM(here, d)) : "";
   const todayIdx = todayWeekdayTextIndex();
@@ -241,25 +250,64 @@ export function PlaceSheet({
 
           <section className="card">
             <div className="section-title">방문 기록 ({d.visits.length})</div>
-            <div className="row">
-              <input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} style={{ maxWidth: 150 }} />
-              <input value={visitNote} placeholder="한 줄 메모" onChange={(e) => setVisitNote(e.target.value)} />
-              <button type="button" className="btn small" onClick={addVisit}>기록</button>
+            <div className="visit-form">
+              <div className="row">
+                <input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} style={{ maxWidth: 150 }} />
+                <input value={visitNote} placeholder="한 줄 메모" onChange={(e) => setVisitNote(e.target.value)} />
+              </div>
+              {visitPhotos.length > 0 && (
+                <div className="thumbs">
+                  {visitPhotos.map((id) => (
+                    <span key={id} className="thumb-wrap">
+                      <PhotoThumb id={id} size={56} />
+                      <button
+                        type="button"
+                        className="thumb-x"
+                        aria-label="사진 빼기"
+                        onClick={() => setVisitPhotos((p) => p.filter((x) => x !== id))}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="row">
+                <PhotoPicker onAdd={(ids) => setVisitPhotos((p) => [...p, ...ids])} />
+                <button type="button" className="btn small grow" onClick={addVisit}>
+                  방문 기록 추가{visitPhotos.length > 0 ? ` (사진 ${visitPhotos.length})` : ""}
+                </button>
+              </div>
             </div>
             <ul className="visits">
               {d.visits.map((v, i) => (
                 <li key={`${v.date}-${i}`}>
-                  <span>{v.date}</span> {v.note}
-                  <button
-                    type="button"
-                    className="link-btn danger"
-                    onClick={() => set("visits", d.visits.filter((_, j) => j !== i))}
-                  >
-                    삭제
-                  </button>
+                  <div className="visit-head">
+                    <span className="visit-date">{v.date}</span>
+                    <span className="grow">{v.note}</span>
+                    <button
+                      type="button"
+                      className="link-btn danger"
+                      onClick={() => {
+                        if ((v.photos?.length ?? 0) > 0 && !confirm("사진이 있는 방문 기록입니다. 삭제할까요?")) return;
+                        set("visits", d.visits.filter((_, j) => j !== i));
+                      }}
+                    >
+                      삭제
+                    </button>
+                  </div>
+                  <div className="thumbs">
+                    {(v.photos ?? []).map((id, k) => (
+                      <PhotoThumb key={id} id={id} size={64} onClick={() => setViewer({ visit: i, start: k })} />
+                    ))}
+                    <PhotoPicker label="+ 사진" onAdd={(ids) => setVisitPhotoIds(i, [...(v.photos ?? []), ...ids])} />
+                  </div>
                 </li>
               ))}
             </ul>
+            {d.visits.some((v) => v.photos?.length) && (
+              <p className="muted tiny">사진 추가·삭제 후 상단 [저장]을 눌러야 반영됩니다.</p>
+            )}
           </section>
 
           {d.links.length > 0 && (
@@ -289,6 +337,17 @@ export function PlaceSheet({
           <p className="muted tiny center">식당 기본정보: 카카오 로컬 · 영업시간/평점: Google Places</p>
         </div>
       </div>
+      {viewer && d.visits[viewer.visit] && (
+        <PhotoViewer
+          ids={d.visits[viewer.visit].photos ?? []}
+          start={viewer.start}
+          caption={`${d.name} · ${d.visits[viewer.visit].date}`}
+          onClose={() => setViewer(null)}
+          onDelete={(id) =>
+            setVisitPhotoIds(viewer.visit, (d.visits[viewer.visit].photos ?? []).filter((x) => x !== id))
+          }
+        />
+      )}
     </div>
   );
 }

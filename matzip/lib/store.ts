@@ -39,6 +39,11 @@ function subscribe(l: () => void) {
   };
 }
 
+/** 현재 저장된 맛집 (React 밖에서 읽기용) */
+export function readPlaces(): SavedPlace[] {
+  return read();
+}
+
 export function usePlaces(): SavedPlace[] {
   return useSyncExternalStore(subscribe, read, () => EMPTY);
 }

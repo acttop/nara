@@ -48,7 +48,12 @@ export type PlaceReview = {
   when: string;
 };
 
-export type Visit = { date: string; note: string };
+export type Visit = {
+  date: string;
+  note: string;
+  /** 방문 사진 id 목록 (실제 이미지는 IndexedDB에 저장) */
+  photos?: string[];
+};
 
 export type PlaceStatus = "want" | "visited";
 

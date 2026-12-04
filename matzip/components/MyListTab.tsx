@@ -5,7 +5,11 @@ import { openStatus } from "@/lib/hours";
 import { sharePlaces } from "@/lib/share";
 import { usePlaces } from "@/lib/store";
 import type { SavedPlace } from "@/lib/types";
+import { PhotoThumb } from "./Photos";
 import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
+
+/** 대표 사진: 가장 최근 방문 기록의 첫 사진 (방문 기록은 최신순 정렬) */
+const coverPhoto = (p: SavedPlace) => p.visits.find((v) => v.photos?.length)?.photos?.[0];
 
 type Sort = "distance" | "rating" | "recent";
 type Filter = "all" | "want" | "visited";
@@ -185,6 +189,7 @@ export function MyListTab({
                 </div>
               )}
             </div>
+            {coverPhoto(p) && <PhotoThumb id={coverPhoto(p)!} size={68} />}
           </li>
         ))}
       </ul>

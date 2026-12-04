@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useLocation } from "@/lib/client";
+import { allPhotoIds, gcPhotos } from "@/lib/photos";
+import { readPlaces } from "@/lib/store";
 import type { SavedPlace } from "@/lib/types";
 import { AddLinkTab } from "./AddLinkTab";
 import { MyListTab } from "./MyListTab";
@@ -39,7 +41,13 @@ export function App() {
       window.history.replaceState(null, "", window.location.pathname);
     } else if (sp.get("tab") === "nearby") {
       setTab("nearby");
+      window.history.replaceState(null, "", window.location.pathname);
     }
+  }, []);
+
+  // 앱 시작 시 저장하지 않고 닫은 방문 사진(어디에도 연결 안 된 사진) 정리
+  useEffect(() => {
+    void gcPhotos(new Set(allPhotoIds(readPlaces()))).catch(() => {});
   }, []);
 
   const openSheet = (place: SavedPlace, isNew: boolean) => setSheet({ place, isNew });

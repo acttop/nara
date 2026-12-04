@@ -237,3 +237,32 @@ ol { padding-left: 20px; margin: 4px 0; }
   border: 0; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px;
   padding: 6px 14px; border-radius: 999px; cursor: pointer;
 }
+
+/* 방문 사진 */
+.thumb {
+  flex: none; border: 0; padding: 0; border-radius: 10px; cursor: pointer;
+  background: var(--border) center / cover no-repeat;
+}
+.thumbs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.thumb-wrap { position: relative; }
+.thumb-x {
+  position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%;
+  border: 0; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 11px; cursor: pointer;
+}
+.visit-form { display: flex; flex-direction: column; gap: 8px; }
+.visits li { flex-direction: column; align-items: stretch; gap: 0; }
+.visit-head { display: flex; align-items: center; gap: 8px; }
+.visit-date { color: var(--muted); font-variant-numeric: tabular-nums; }
+.btn.disabled { opacity: 0.5; pointer-events: none; }
+.viewer {
+  position: fixed; inset: 0; z-index: 40; background: #000;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.viewer img { max-width: 100%; max-height: calc(100dvh - 120px); object-fit: contain; }
+.viewer-top {
+  position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; color: #fff; font-size: 14px;
+}
+.viewer-btn { border: 0; background: rgba(255, 255, 255, 0.15); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 14px; }
+.viewer-btn.danger { color: #ff8a80; }
+.viewer-caption { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 16px); color: #ddd; font-size: 13px; }
