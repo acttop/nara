@@ -86,28 +86,39 @@ export function MyListTab({
 
   return (
     <div className="tab">
-      <div className="stats">
-        <div><b>{places.length}</b><span>저장</span></div>
-        <div><b>{visited}</b><span>가봤음</span></div>
-        <div><b>{places.length - visited}</b><span>가고싶음</span></div>
+      {/* 숫자를 누르면 해당 상태로 필터 (다시 누르면 전체) */}
+      <div className="stats" role="group" aria-label="상태별 보기">
+        {(
+          [
+            ["all", "전체", places.length],
+            ["visited", "가봤음", visited],
+            ["want", "가고싶음", places.length - visited],
+          ] as const
+        ).map(([k, label, n]) => (
+          <button
+            key={k}
+            type="button"
+            className={filter === k ? "on" : ""}
+            aria-pressed={filter === k}
+            onClick={() => setFilter(filter === k && k !== "all" ? "all" : k)}
+          >
+            <b>{n}</b>
+            <span>{label}</span>
+          </button>
+        ))}
       </div>
 
-      <input
-        type="search"
-        value={text}
-        placeholder="이름·메뉴·태그·메모 검색"
-        onChange={(e) => setText(e.target.value)}
-      />
-      <div className="filters">
-        <div className="segmented small">
-          {([["all", "전체"], ["want", "가고싶음"], ["visited", "가봤음"]] as const).map(([k, l]) => (
-            <button key={k} type="button" className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>
-          ))}
-        </div>
-        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
+      <div className="row">
+        <input
+          type="search"
+          value={text}
+          placeholder="이름·메뉴·태그·메모 검색"
+          onChange={(e) => setText(e.target.value)}
+        />
+        <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="정렬">
           <option value="distance">가까운순</option>
           <option value="rating">평점순</option>
-          <option value="recent">최근 저장순</option>
+          <option value="recent">최근순</option>
         </select>
       </div>
       <div className="chips scroll">

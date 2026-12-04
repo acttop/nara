@@ -149,10 +149,15 @@ main { padding: 4px 16px calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 24
 
 .search-form { display: flex; gap: 8px; }
 .loc-line { display: flex; justify-content: space-between; align-items: center; font-size: 13px; gap: 8px; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.stats > div { background: var(--surface); border-radius: 12px; padding: 8px; text-align: center; display: flex; flex-direction: column; }
-.stats b { font-size: 20px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.stats > button {
+  background: var(--surface); border: 1.5px solid transparent; border-radius: 10px; padding: 5px 6px;
+  display: flex; align-items: baseline; justify-content: center; gap: 5px; cursor: pointer;
+}
+.stats b { font-size: 16px; }
 .stats span { font-size: 12px; color: var(--muted); }
+.stats > button.on { border-color: var(--accent); background: var(--accent-soft); }
+.stats > button.on b, .stats > button.on span { color: var(--accent); }
 .resolve-info { display: flex; flex-direction: column; gap: 8px; }
 
 /* 상세 시트 */
@@ -275,3 +280,4 @@ ol { padding-left: 20px; margin: 4px 0; }
 .meter { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; margin-top: 6px; }
 .meter span { display: block; height: 100%; background: var(--green); }
 .meter span.warn { background: var(--red); }
+.sort-select { width: auto; flex: none; padding: 10px 8px; }
