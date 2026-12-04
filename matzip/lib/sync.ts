@@ -42,7 +42,7 @@ type Row = { id: string; data: SavedPlace; updated_at: string; deleted: boolean 
 async function photoFetch(id: string, init?: RequestInit) {
   return fetch(`/api/photos/${id}`, {
     ...init,
-    headers: { ...(getToken() ? { "x-app-token": getToken() } : {}), ...init?.headers },
+    headers: { ...(getToken() ? { "x-app-token": encodeURIComponent(getToken()) } : {}), ...init?.headers },
   });
 }
 

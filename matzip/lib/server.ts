@@ -4,10 +4,20 @@ import { NextRequest, NextResponse } from "next/server";
 export const isMock = () => process.env.MATZIP_MOCK === "1";
 
 /** APP_ACCESS_TOKEN이 설정돼 있으면 x-app-token 헤더가 일치해야 한다. */
+/** 토큰 정규화: 앞뒤 공백·따옴표 제거. 예) ' "abc" ' → abc */
+export function normToken(v: string | null | undefined): string {
+  return (v ?? "").trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+}
+
 export function checkAccess(req: NextRequest): NextResponse | null {
-  const expected = process.env.APP_ACCESS_TOKEN?.trim();
+  const expected = normToken(process.env.APP_ACCESS_TOKEN);
   if (!expected) return null;
-  if (req.headers.get("x-app-token") === expected) return null;
+  const raw = req.headers.get("x-app-token");
+  let got = normToken(raw);
+  try {
+    got = normToken(decodeURIComponent(raw ?? "")); // 한글 등 비ASCII 토큰은 인코딩해서 보냄
+  } catch {}
+  if (got === expected) return null;
   return NextResponse.json(
     { error: "unauthorized", message: "접근 토큰이 필요합니다. [설정] 탭에서 입력해 주세요." },
     { status: 401 },
@@ -79,7 +89,7 @@ export function withGoogleCalls(res: NextResponse, calls: number): NextResponse 
  * 클라우드 동기화 전용 접근 검사: 토큰이 서버에 설정되어 있어야만 허용 (개인 데이터 보호)
  */
 export function checkSyncAccess(req: NextRequest): NextResponse | null {
-  const expected = process.env.APP_ACCESS_TOKEN?.trim();
+  const expected = normToken(process.env.APP_ACCESS_TOKEN);
   if (!expected) {
     return NextResponse.json(
       { error: "token_required", message: "클라우드 백업을 쓰려면 서버에 APP_ACCESS_TOKEN을 설정해야 합니다." },

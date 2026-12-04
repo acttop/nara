@@ -10,6 +10,26 @@ export function SettingsTab() {
   const places = usePlaces();
   const [token, setTok] = useState("");
   const [msg, setMsg] = useState("");
+  const [showTok, setShowTok] = useState(false);
+  const [tokMsg, setTokMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const saveToken = async () => {
+    setToken(token);
+    setTokMsg({ ok: true, text: "확인 중…" });
+    try {
+      const res = await fetch("/api/check", { headers: { "x-app-token": encodeURIComponent(getToken()) } });
+      if (res.ok) {
+        setTokMsg({ ok: true, text: "✓ 토큰이 맞습니다. 클라우드 백업을 시작합니다." });
+        void syncNow();
+      } else if (res.status === 401) {
+        setTokMsg({
+          ok: false,
+          text: `✗ 서버의 APP_ACCESS_TOKEN과 다릅니다. (입력한 길이 ${getToken().length}자) 대소문자·띄어쓰기를 확인해 주세요.`,
+        });
+      } else setTokMsg({ ok: false, text: `확인하지 못했습니다. [${res.status}]` });
+    } catch {
+      setTokMsg({ ok: false, text: "네트워크 오류로 확인하지 못했습니다." });
+    }
+  };
   useEffect(() => setTok(getToken()), []);
 
   const photoCount = allPhotoIds(places).length;
@@ -145,19 +165,24 @@ export function SettingsTab() {
           기록에 접근하지 못하게 막아 줍니다.
         </p>
         <div className="row">
-          <input type="password" value={token} onChange={(e) => setTok(e.target.value)} placeholder="토큰" />
-          <button
-            type="button"
-            className="btn small"
-            onClick={() => {
-              setToken(token);
-              setMsg("토큰을 저장했습니다. 클라우드 백업을 시작합니다.");
-              void syncNow();
-            }}
-          >
+          <input
+            type={showTok ? "text" : "password"}
+            value={token}
+            onChange={(e) => setTok(e.target.value)}
+            placeholder="토큰"
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="button" className="btn small ghost" onClick={() => setShowTok((v) => !v)}>
+            {showTok ? "숨기기" : "보기"}
+          </button>
+          <button type="button" className="btn small" onClick={() => void saveToken()}>
             저장
           </button>
         </div>
+        {tokMsg && <p className={tokMsg.ok ? "small" : "error-text"}>{tokMsg.text}</p>}
       </section>
 
       <section className="card">

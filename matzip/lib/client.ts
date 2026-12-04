@@ -28,7 +28,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...(getToken() ? { "x-app-token": getToken() } : {}),
+      ...(getToken() ? { "x-app-token": encodeURIComponent(getToken()) } : {}),
       // 오늘 남은 Google 호출 수 → 0이면 서버가 Google을 부르지 않음
       ...(Number.isFinite(left) ? { "x-google-budget": String(left) } : {}),
       ...init?.headers,
