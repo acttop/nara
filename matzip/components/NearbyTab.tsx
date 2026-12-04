@@ -7,6 +7,8 @@ import type { PlaceCandidate, SavedPlace } from "@/lib/types";
 import { CandidateCard, type InfoSlot } from "./CandidateCard";
 import { fetchPlaceInfo } from "./PlaceSheet";
 import { Empty } from "./ui";
+import dynamic from "next/dynamic";
+const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), { ssr: false });
 import { remaining, useQuota } from "@/lib/quota";
 
 const RADII = [500, 1000, 2000, 5000];
@@ -36,6 +38,8 @@ export function NearbyTab({
   const [sortBy, setSortBy] = useState<"distance" | "rating">("distance");
   const [checkLimit, setCheckLimit] = useState(CHECK_STEP);
   const quota = useQuota();
+  const [mode, setMode] = useState<"list" | "map">("list");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const abroad = loc.coords != null && !isInKorea(loc.coords);
 
@@ -81,6 +85,7 @@ export function NearbyTab({
       setItems(r.items);
       setSource(r.source);
       setCheckLimit(CHECK_STEP);
+      setSelectedId(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -227,9 +232,19 @@ export function NearbyTab({
             {minRating > 0 ? `${view?.length ?? 0}/${items.length}곳` : `${items.length}곳`} ·{" "}
             {sortBy === "rating" ? "평점순" : "거리순"} · 출처 {source === "google" ? "Google Places" : "카카오 로컬"}
           </span>
-          {items.length > 0 && source !== "google" && !ratingMode && (
-            <button type="button" className="link-btn" onClick={loadTop}>상위 10곳 영업시간 보기</button>
-          )}
+          <span className="row" style={{ gap: 6 }}>
+            {mode === "list" && items.length > 0 && source !== "google" && !ratingMode && (
+              <button type="button" className="link-btn" onClick={loadTop}>영업시간 보기</button>
+            )}
+            <span className="segmented small view-toggle" role="group" aria-label="보기 방식">
+              <button type="button" className={mode === "list" ? "on" : ""} onClick={() => setMode("list")}>
+                목록
+              </button>
+              <button type="button" className={mode === "map" ? "on" : ""} onClick={() => setMode("map")}>
+                지도
+              </button>
+            </span>
+          </span>
         </div>
       )}
       {items && ratingMode && source !== "google" && (pending > 0 || unchecked > 0) && (
@@ -259,7 +274,50 @@ export function NearbyTab({
           검색어 없이 <b>검색</b>을 누르면 지금 위치 주변 식당을 거리순으로 보여드립니다.
         </Empty>
       )}
-      <ul className="list">
+      {mode === "map" && view && view.length > 0 && (
+        <>
+          <MapView
+            here={loc.coords}
+            radius={q.trim() ? undefined : radius}
+            pins={view.map((c, i) => {
+              const r = ratingOf(c);
+              return {
+                id: c.kakaoId,
+                name: c.name,
+                lat: c.lat,
+                lng: c.lng,
+                label: typeof r === "number" ? `★${r.toFixed(1)}` : String(i + 1),
+                saved: places.some((p) => p.kakaoId === c.kakaoId),
+              };
+            })}
+            selectedId={selectedId}
+            onSelect={(id) => {
+              setSelectedId(id);
+              const c = view.find((x) => x.kakaoId === id);
+              if (c && infos[id] === undefined && !c.info && remaining(quota) > 0) void loadInfo(c);
+            }}
+          />
+          {(() => {
+            const c = view.find((x) => x.kakaoId === selectedId);
+            return c ? (
+              <ul className="list map-card">
+                <CandidateCard
+                  c={c}
+                  saved={places.find((p) => p.kakaoId === c.kakaoId)}
+                  info={infos[c.kakaoId]}
+                  onInfo={() => loadInfo(c)}
+                  onSave={() => open(c)}
+                />
+              </ul>
+            ) : (
+              <p className="muted small" style={{ textAlign: "center" }}>
+                핀을 누르면 영업시간·평점과 함께 식당 정보를 보여드립니다. (숫자 핀 = 거리순 번호, ★ = Google 평점, 초록 = 저장한 곳)
+              </p>
+            );
+          })()}
+        </>
+      )}
+      <ul className="list" style={mode === "map" ? { display: "none" } : undefined}>
         {view?.map((c) => (
           <CandidateCard
             key={c.kakaoId}
