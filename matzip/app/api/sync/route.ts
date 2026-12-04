@@ -6,7 +6,10 @@ export const dynamic = "force-dynamic";
 
 function fail(e: unknown) {
   console.error("[sync]", e);
-  const msg = e instanceof UpstreamError && e.hint ? e.hint : "클라우드 동기화 중 오류가 발생했습니다.";
+  const msg =
+    e instanceof UpstreamError && e.hint
+      ? e.hint
+      : `클라우드 동기화 중 오류가 발생했습니다. (${String(e instanceof Error ? e.message : e).slice(0, 120)})`;
   return jsonError(502, "upstream_error", msg);
 }
 

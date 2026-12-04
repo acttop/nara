@@ -22,14 +22,22 @@ function authHeaders(): Record<string, string> {
   return key.startsWith("eyJ") ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
 }
 
-async function call(path: string, init: RequestInit = {}): Promise<Response> {
-  const res = await fetch(`${base()}${path}`, {
-    ...init,
-    headers: { ...authHeaders(), ...(init.headers as Record<string, string>) },
-    signal: AbortSignal.timeout(15_000),
-    cache: "no-store",
-  });
-  if (!res.ok && res.status !== 404) {
+async function call(path: string, init: RequestInit = {}, allow404 = false): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`${base()}${path}`, {
+      ...init,
+      headers: { ...authHeaders(), ...(init.headers as Record<string, string>) },
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+  } catch (e) {
+    const err = new UpstreamError("supabase", 0, String(e));
+    err.hint =
+      "Supabase 주소에 연결하지 못했습니다. Vercel의 SUPABASE_URL이 https://<프로젝트ID>.supabase.co 형식인지 확인해 주세요.";
+    throw err;
+  }
+  if (!res.ok && !(allow404 && res.status === 404)) {
     const text = (await res.text().catch(() => "")).slice(0, 300);
     const err = new UpstreamError("supabase", res.status, text);
     err.hint = supabaseHint(res.status, text);
@@ -44,16 +52,26 @@ export function supabaseHint(status: number, text: string): string {
   if (status === 401 || t.includes("invalid api key") || t.includes("jwt")) {
     return "Supabase 비밀 키가 올바르지 않습니다. Vercel의 SUPABASE_SECRET_KEY(secret 또는 service_role 키)를 확인해 주세요.";
   }
-  if (t.includes("relation") && t.includes("places")) {
+  if (t.includes("<html") || t.includes("<!doctype")) {
+    return "SUPABASE_URL이 프로젝트 API 주소가 아닙니다. Supabase → Project Settings → Data API의 Project URL(https://<프로젝트ID>.supabase.co)을 넣어 주세요.";
+  }
+  if (t.includes("places") && (t.includes("relation") || t.includes("schema cache") || t.includes("pgrst205"))) {
     return "Supabase에 places 테이블이 없습니다. SQL Editor에서 안내드린 SQL을 실행해 주세요.";
   }
-  if (t.includes("bucket not found")) {
+  if (t.includes("column") || t.includes("pgrst204")) {
+    return "places 테이블의 칸 구성이 다릅니다. 안내드린 SQL대로 id, data, updated_at, deleted 칸이 있는지 확인해 주세요.";
+  }
+  if (status === 403 || t.includes("permission denied") || t.includes("row-level security")) {
+    return "권한이 없습니다. SUPABASE_SECRET_KEY에 publishable(anon) 키가 아닌 secret(service_role) 키를 넣었는지 확인해 주세요.";
+  }
+  if (t.includes("bucket not found") || (status === 404 && t.includes("bucket"))) {
     return "Supabase에 photos 저장소가 없습니다. SQL Editor에서 안내드린 SQL을 실행해 주세요.";
   }
   if (status === 503 || status === 540 || t.includes("paused")) {
     return "Supabase 프로젝트가 일시정지 상태입니다. Supabase 대시보드에서 [Restore]를 눌러 주세요.";
   }
-  return `클라우드 저장소 오류입니다. [${status}]`;
+  const detail = text.replace(/\s+/g, " ").slice(0, 120);
+  return `클라우드 저장소 오류입니다. [${status}] ${detail}`;
 }
 
 /** 전체 기록 조회 (1,000건씩 나눠서) */
@@ -123,9 +141,15 @@ export async function putPhoto(id: string, bytes: ArrayBuffer): Promise<void> {
 }
 
 export async function getPhoto(id: string): Promise<ArrayBuffer | null> {
-  const res = await call(objectPath(id));
-  if (res.status === 404) return null;
-  return res.arrayBuffer();
+  try {
+    const res = await call(objectPath(id), {}, true);
+    if (res.status === 404) return null;
+    return res.arrayBuffer();
+  } catch (e) {
+    // Storage는 없는 파일에 400 + "not_found"를 주기도 함
+    if (e instanceof UpstreamError && /not.?found/i.test(e.message)) return null;
+    throw e;
+  }
 }
 
 export async function deletePhotos(ids: string[]): Promise<void> {
