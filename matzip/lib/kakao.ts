@@ -1,5 +1,6 @@
 import "server-only";
 import type { PlaceCandidate } from "./types";
+import { kakaoErrorHint } from "./kakaoError";
 import { UpstreamError } from "./server";
 
 const BASE = "https://dapi.kakao.com/v2/local/search";
@@ -73,7 +74,12 @@ export async function kakaoSearch(opts: {
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
   });
-  if (!res.ok) throw new UpstreamError("kakao", res.status, await res.text().catch(() => ""));
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    const err = new UpstreamError("kakao", res.status, text);
+    err.hint = kakaoErrorHint(res.status, text);
+    throw err;
+  }
   const body = (await res.json()) as { documents: KakaoDoc[] };
   return body.documents.map(toCandidate);
 }

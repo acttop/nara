@@ -7,7 +7,7 @@ import {
   trustedSource,
 } from "@/lib/link";
 import { mockSearch } from "@/lib/mock";
-import { checkAccess, isMock, jsonError, parseCoord } from "@/lib/server";
+import { UpstreamError, checkAccess, isMock, jsonError, parseCoord } from "@/lib/server";
 import type { ResolveLinkResult } from "@/lib/types";
 
 const UA =
@@ -126,6 +126,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result);
   } catch (e) {
     console.error("[resolve-link]", e);
-    return jsonError(502, "upstream_error", "카카오 검색 중 오류가 발생했습니다.");
+    const msg = e instanceof UpstreamError && e.hint ? e.hint : "카카오 검색 중 오류가 발생했습니다.";
+    return jsonError(502, "upstream_error", msg);
   }
 }

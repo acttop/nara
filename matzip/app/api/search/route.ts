@@ -49,9 +49,11 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     console.error("[search]", e);
     const msg =
-      e instanceof UpstreamError && e.status === 500
-        ? "서버에 카카오 API 키가 설정되지 않았습니다."
-        : "카카오 검색 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
+      e instanceof UpstreamError && e.hint
+        ? e.hint // 업체 응답 기반 안내 (키 값 마스킹됨)
+        : e instanceof UpstreamError && e.status === 500
+          ? "서버에 카카오 API 키가 설정되지 않았습니다."
+          : "카카오 검색 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
     return jsonError(502, "upstream_error", msg);
   }
 }
