@@ -134,6 +134,22 @@ export function MyListTab({
       });
   }, [places, here, filter, cat, openOnly, minRating, text, sort]);
 
+  /** 지금 걸린 조건 요약. 예) ["가봤음", "한식", "G★4.3+"] */
+  const activeFilters = [
+    filter === "visited" ? "가봤음" : filter === "want" ? "가고싶음" : "",
+    cat,
+    openOnly ? "영업 중" : "",
+    minRating ? `G★${minRating.toFixed(1)}+` : "",
+    text.trim() ? `“${text.trim()}”` : "",
+  ].filter(Boolean);
+  const clearFilters = () => {
+    setFilter("all");
+    setCat("");
+    setOpenOnly(false);
+    setMinRating(0);
+    setText("");
+  };
+
   const visited = places.filter((p) => p.status === "visited").length;
 
   return (
@@ -222,7 +238,19 @@ export function MyListTab({
       {places.length > 0 && (
         <div className="list-head">
           <span className="muted small">
-            {selecting ? `${selected.length}곳 선택됨` : `${rows.length}곳`}
+            {selecting ? (
+              `${selected.length}곳 선택됨`
+            ) : activeFilters.length > 0 ? (
+              <>
+                <b className="filter-sum">{activeFilters.join(" · ")}</b> {rows.length}곳
+                <span className="muted"> / 전체 {places.length}곳</span>
+                <button type="button" className="link-btn clear-btn" onClick={clearFilters}>
+                  ✕ 해제
+                </button>
+              </>
+            ) : (
+              `전체 ${rows.length}곳`
+            )}
           </span>
           <span className="row" style={{ gap: 4 }}>
             {selecting && (
