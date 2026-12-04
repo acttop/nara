@@ -292,3 +292,4 @@ ol { padding-left: 20px; margin: 4px 0; }
 .sync-badge.error { background: var(--red-soft); color: var(--red); }
 .sync-badge.syncing { color: var(--accent); }
 .cloud-line { display: flex; align-items: center; gap: 8px; }
+.rating-check { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 6px; }

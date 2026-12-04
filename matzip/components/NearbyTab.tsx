@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type LocationState } from "@/lib/client";
 import { newSavedPlace, usePlaces } from "@/lib/store";
 import { formatDistance, isInKorea } from "@/lib/geo";
@@ -7,8 +7,12 @@ import type { PlaceCandidate, SavedPlace } from "@/lib/types";
 import { CandidateCard, type InfoSlot } from "./CandidateCard";
 import { fetchPlaceInfo } from "./PlaceSheet";
 import { Empty } from "./ui";
+import { remaining, useQuota } from "@/lib/quota";
 
 const RADII = [500, 1000, 2000, 5000];
+const MIN_RATINGS = [0, 4.0, 4.3, 4.5];
+/** 평점 필터·정렬 시 자동으로 Google 평점을 확인할 개수 (한 번에) */
+const CHECK_STEP = 15;
 
 export function NearbyTab({
   loc,
@@ -28,6 +32,10 @@ export function NearbyTab({
   const [infos, setInfos] = useState<Record<string, InfoSlot>>({});
   const [toast, setToast] = useState("");
   const refreshing = useRef(false);
+  const [minRating, setMinRating] = useState(0);
+  const [sortBy, setSortBy] = useState<"distance" | "rating">("distance");
+  const [checkLimit, setCheckLimit] = useState(CHECK_STEP);
+  const quota = useQuota();
 
   const abroad = loc.coords != null && !isInKorea(loc.coords);
 
@@ -72,6 +80,7 @@ export function NearbyTab({
       const r = await api<{ items: PlaceCandidate[]; source: string }>(`/api/search?${sp}`);
       setItems(r.items);
       setSource(r.source);
+      setCheckLimit(CHECK_STEP);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -88,6 +97,47 @@ export function NearbyTab({
       setInfos((m) => ({ ...m, [c.kakaoId]: { error: (e as Error).message } }));
     }
   };
+
+  /** 후보의 Google 평점 상태: number(확인됨) | null(평점 없음) | undefined(미확인/조회 중) */
+  const ratingOf = (c: PlaceCandidate): number | null | undefined => {
+    const slot = infos[c.kakaoId] ?? c.info;
+    if (slot === undefined || slot === "loading") return undefined;
+    if (slot === null || "error" in slot) return null;
+    return slot.rating ?? null;
+  };
+  const ratingMode = minRating > 0 || sortBy === "rating";
+
+  // 평점 필터·정렬을 켜면 아직 평점을 모르는 가까운 곳부터 자동 확인 (checkLimit곳까지)
+  useEffect(() => {
+    if (!ratingMode || !items || source === "google") return;
+    if (remaining(quota) <= 0) return;
+    items
+      .slice(0, checkLimit)
+      .filter((c) => !c.info && infos[c.kakaoId] === undefined)
+      .slice(0, remaining(quota))
+      .forEach(loadInfo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ratingMode, items, checkLimit, source]);
+
+  const view = useMemo(() => {
+    if (!items) return null;
+    let list = items;
+    if (minRating > 0) list = list.filter((c) => (ratingOf(c) ?? 0) >= minRating);
+    if (sortBy === "rating")
+      list = [...list].sort((a, b) => {
+        const ra = ratingOf(a) ?? -1;
+        const rb = ratingOf(b) ?? -1;
+        if (rb !== ra) return rb - ra;
+        const ca = (infos[a.kakaoId] as { ratingCount?: number } | undefined)?.ratingCount ?? a.info?.ratingCount ?? 0;
+        const cb = (infos[b.kakaoId] as { ratingCount?: number } | undefined)?.ratingCount ?? b.info?.ratingCount ?? 0;
+        return cb - ca;
+      });
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, infos, minRating, sortBy]);
+
+  const pending = items?.filter((c) => infos[c.kakaoId] === "loading").length ?? 0;
+  const unchecked = items?.filter((c) => !c.info && infos[c.kakaoId] === undefined).length ?? 0;
 
   const loadTop = () => items?.slice(0, 10).filter((c) => infos[c.kakaoId] === undefined).forEach(loadInfo);
 
@@ -155,26 +205,62 @@ export function NearbyTab({
         </div>
       </div>
 
+      <div className="filters">
+        <div className="segmented small" role="group" aria-label="Google 평점 필터">
+          {MIN_RATINGS.map((r) => (
+            <button key={r} type="button" className={minRating === r ? "on" : ""} onClick={() => setMinRating(r)}>
+              {r === 0 ? "★전체" : `★${r.toFixed(1)}+`}
+            </button>
+          ))}
+        </div>
+        <select value={sortBy} onChange={(e) => setSortBy(e.target.value as "distance" | "rating")} aria-label="정렬">
+          <option value="distance">거리순</option>
+          <option value="rating">평점순</option>
+        </select>
+      </div>
+
       {error && <p className="error-text">{error}</p>}
 
       {items && (
         <div className="list-head">
           <span className="muted small">
-            {items.length}곳 · 거리순 · 출처 {source === "google" ? "Google Places" : "카카오 로컬"}
+            {minRating > 0 ? `${view?.length ?? 0}/${items.length}곳` : `${items.length}곳`} ·{" "}
+            {sortBy === "rating" ? "평점순" : "거리순"} · 출처 {source === "google" ? "Google Places" : "카카오 로컬"}
           </span>
-          {items.length > 0 && source !== "google" && (
+          {items.length > 0 && source !== "google" && !ratingMode && (
             <button type="button" className="link-btn" onClick={loadTop}>상위 10곳 영업시간 보기</button>
           )}
         </div>
       )}
+      {items && ratingMode && source !== "google" && (pending > 0 || unchecked > 0) && (
+        <div className="rating-check muted small">
+          {pending > 0 ? (
+            <span><span className="spin">↻</span> Google 평점 확인 중 {pending}곳</span>
+          ) : (
+            <span>평점 미확인 {unchecked}곳 (먼 곳)</span>
+          )}
+          {pending === 0 && unchecked > 0 && remaining(quota) > 0 && (
+            <button type="button" className="link-btn" onClick={() => setCheckLimit((n) => n + CHECK_STEP)}>
+              {Math.min(CHECK_STEP, unchecked)}곳 더 확인
+            </button>
+          )}
+          {remaining(quota) <= 0 && <span className="error-text"> · 오늘 Google 호출 한도 소진</span>}
+        </div>
+      )}
       {items?.length === 0 && <Empty>조건에 맞는 식당이 없습니다. 반경을 넓혀 보세요.</Empty>}
+      {items && items.length > 0 && view?.length === 0 && pending === 0 && (
+        <Empty>
+          Google 평점 ★{minRating.toFixed(1)} 이상인 곳이 없습니다.
+          {unchecked > 0 ? " 위 ‘더 확인’으로 먼 곳도 찾아보거나 기준을 낮춰 보세요." : " 기준을 낮추거나 반경을 넓혀 보세요."}
+        </Empty>
+      )}
       {!items && !loading && (
         <Empty>
           검색어 없이 <b>검색</b>을 누르면 지금 위치 주변 식당을 거리순으로 보여드립니다.
         </Empty>
       )}
       <ul className="list">
-        {items?.map((c) => (
+        {view?.map((c) => (
           <CandidateCard
             key={c.kakaoId}
             c={c}
