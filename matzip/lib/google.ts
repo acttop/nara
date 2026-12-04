@@ -2,6 +2,7 @@ import "server-only";
 import type { OpeningPeriod, PlaceInfo } from "./types";
 import { distanceM } from "./geo";
 import { namesMatch } from "./link";
+import { googleErrorHint } from "./googleError";
 import { UpstreamError } from "./server";
 
 const FIELDS = [
@@ -58,7 +59,12 @@ export async function googlePlaceInfo(p: {
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
   });
-  if (!res.ok) throw new UpstreamError("google", res.status, await res.text().catch(() => ""));
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    const err = new UpstreamError("google", res.status, text);
+    err.hint = googleErrorHint(res.status, text);
+    throw err;
+  }
   const body = (await res.json()) as { places?: GPlace[] };
 
   const scored = (body.places ?? [])
@@ -86,3 +92,4 @@ export async function googlePlaceInfo(p: {
     fetchedAt: new Date().toISOString(),
   };
 }
+

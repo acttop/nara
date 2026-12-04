@@ -35,7 +35,9 @@ export async function GET(req: NextRequest) {
     const msg =
       e instanceof UpstreamError && e.status === 500
         ? "서버에 Google Places API 키가 설정되지 않았습니다."
-        : "Google 영업정보 조회 중 오류가 발생했습니다.";
+        : e instanceof UpstreamError && e.hint
+          ? e.hint
+          : "Google 영업정보 조회 중 오류가 발생했습니다.";
     return jsonError(502, "upstream_error", msg);
   }
 }

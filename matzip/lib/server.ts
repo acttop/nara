@@ -38,6 +38,8 @@ export class TtlCache<T> {
 }
 
 export class UpstreamError extends Error {
+  /** 사용자에게 보여줄 조치 안내 (키 값은 포함하지 않음) */
+  hint?: string;
   constructor(public service: string, public status: number, detail: string) {
     super(`${service} ${status}: ${detail}`);
   }
