@@ -603,25 +603,61 @@ function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: num
   );
 }
 
+/**
+ * 이어보기 기록 지우기: 위치를 0으로 '최신 저장'해서 지움.
+ * (기록을 아예 삭제하면 다른 기기의 옛 위치가 동기화로 되살아나므로, 더 최근 시각의 0초 기록으로 덮어씀)
+ */
+function clearProgress(id: string) {
+  const p = getProgress(id);
+  if (p) saveProgress(id, 0, p.d);
+}
+
 function ContinueRow({ history, onPlay }: { history: Video[]; onPlay: (list: Video[], i: number) => void }) {
+  const [, bump] = useState(0);
   const items = history.filter((v) => resumeAt(v.id) > 0).slice(0, 12);
   if (items.length === 0) return null;
   return (
     <section className="continue">
-      <h3 className="section">이어보기</h3>
+      <div className="row-between">
+        <h3 className="section">이어보기</h3>
+        <button
+          className="clear-all"
+          onClick={() => {
+            if (!confirm(`이어보기 ${items.length}개를 모두 지울까요?`)) return;
+            history.filter((v) => resumeAt(v.id) > 0).forEach((v) => clearProgress(v.id));
+            bump((n) => n + 1);
+          }}
+        >
+          모두 지우기
+        </button>
+      </div>
       <div className="continue-row">
         {items.map((v, i) => {
           const p = getProgress(v.id)!;
           return (
-            <button key={v.id} className="card cont-card" onClick={() => onPlay(items, i)}>
-              <div className="thumb">
-                <Thumb src={v.thumbnail} small />
-                <span className="badge dark">{fmtTime(p.t)} / {fmtTime(p.d)}</span>
-                <ProgressBar id={v.id} />
-              </div>
-              <div className="title">{v.title}</div>
-              <div className="meta">{Math.max(1, Math.round((p.d - p.t) / 60))}분 남음</div>
-            </button>
+            <div key={v.id} className="card cont-card">
+              <button className="plain" onClick={() => onPlay(items, i)}>
+                <div className="thumb">
+                  <Thumb src={v.thumbnail} small />
+                  <span className="badge dark">
+                    {fmtTime(p.t)} / {fmtTime(p.d)}
+                  </span>
+                  <ProgressBar id={v.id} />
+                </div>
+                <div className="title">{v.title}</div>
+                <div className="meta">{Math.max(1, Math.round((p.d - p.t) / 60))}분 남음</div>
+              </button>
+              <button
+                className="later-btn x-btn"
+                aria-label="이어보기에서 지우기"
+                onClick={() => {
+                  clearProgress(v.id);
+                  bump((n) => n + 1);
+                }}
+              >
+                ✕
+              </button>
+            </div>
           );
         })}
       </div>

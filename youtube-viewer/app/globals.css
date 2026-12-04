@@ -258,3 +258,8 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .thumb picture, .nthumb picture { display: contents; }
 .brave-btn { background: #fb542b; color: #fff; font-weight: 700; } .pv-help ol { margin: 8px 0 6px; padding-left: 18px; line-height: 1.7; }
 
+
+/* ── 이어보기 지우기 ── */
+.x-btn { font-size: 15px; }
+.clear-all { background: transparent; border: 0; color: var(--muted); font-size: 13px; padding: 6px 4px; }
+.continue .row-between .section { margin: 8px 0; }
