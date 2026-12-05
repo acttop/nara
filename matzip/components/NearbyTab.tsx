@@ -7,6 +7,7 @@ import type { PlaceCandidate, SavedPlace } from "@/lib/types";
 import { CandidateCard, type InfoSlot } from "./CandidateCard";
 import { fetchPlaceInfo } from "./PlaceSheet";
 import { Empty } from "./ui";
+import { Directions } from "./Directions";
 import dynamic from "next/dynamic";
 const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), { ssr: false });
 import { remaining, useQuota } from "@/lib/quota";
@@ -300,6 +301,7 @@ export function NearbyTab({
           {(() => {
             const c = view.find((x) => x.kakaoId === selectedId);
             return c ? (
+              <>
               <ul className="list map-card">
                 <CandidateCard
                   c={c}
@@ -309,6 +311,8 @@ export function NearbyTab({
                   onSave={() => open(c)}
                 />
               </ul>
+                <Directions place={c} here={loc.coords} />
+              </>
             ) : (
               <p className="muted small" style={{ textAlign: "center" }}>
                 핀을 누르면 영업시간·평점과 함께 식당 정보를 보여드립니다. (숫자 핀 = 거리순 번호, ★ = Google 평점, 초록 = 저장한 곳)

@@ -6,6 +6,7 @@ import { sharePlaces } from "@/lib/share";
 import { patchPlace, usePlaces } from "@/lib/store";
 import { remaining, useQuota } from "@/lib/quota";
 import { fetchPlaceInfo } from "./PlaceSheet";
+import { Directions } from "./Directions";
 import dynamic from "next/dynamic";
 const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), { ssr: false });
 import type { SavedPlace } from "@/lib/types";
@@ -362,7 +363,10 @@ export function MyListTab({
           {(() => {
             const r = rows.find((x) => x.p.id === selectedId);
             return r ? (
-              <ul className="list map-card">{renderCard(r.p, r.dist)}</ul>
+              <>
+                <ul className="list map-card">{renderCard(r.p, r.dist)}</ul>
+                <Directions place={r.p} here={here} />
+              </>
             ) : (
               <p className="muted small" style={{ textAlign: "center" }}>
                 핀을 누르면 맛집 정보를 보여드립니다. (초록 = 가봤음, 주황 = 가고싶음, ★ = Google 평점)
