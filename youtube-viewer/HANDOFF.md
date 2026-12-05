@@ -1,6 +1,6 @@
 # MyTube 인수인계 (Handoff)
 
-- 작성일: 2026-12-03 / 최종 갱신: 2026-12-05
+- 작성일: 2026-12-03 / 최종 갱신: 2026-12-05 (댓글 추가)
 - 브랜치: `claude/exciting-mendel-vj5gau` → PR #2 (https://github.com/acttop/nara/pull/2, `main` 미병합)
 - 운영: https://mytube-sage.vercel.app (Vercel 프로젝트 `mytube`, 팀 `acttop`)
 
@@ -25,7 +25,7 @@
 | 피드 | 즐겨찾기 채널 RSS 병합(키 불필요), 그룹·채널 필터, Shorts 숨기기, 나중에 볼 영상 줄, 이어보기 줄(✕·모두 지우기), 최근 시청 |
 | 검색 | Data API v3 영상/채널 검색, ★ 즐겨찾기, 영상 URL 붙여넣기 재생 |
 | 채널 관리 | ＋채널 추가(펼침), 그룹 칩 필터·추가·삭제, 순서 변경, 채널별 영상 보기 + 더 보기(50개씩), 가져오기·백업(접힘: Takeout CSV, JSON) |
-| 플레이어 | IFrame API, 자동 다음, 시청 위치 저장·복원, 화면 꺼짐 방지(Wake Lock), 아래로 끌어내려 닫기, 전체화면 종료 시 자동 재생 유지, 링크(?v=&t=) 열기, 다음 영상 목록, TV 보기·백그라운드 안내, Brave로 이어 듣기 |
+| 플레이어 | IFrame API, 자동 다음, 시청 위치 저장·복원, 화면 꺼짐 방지(Wake Lock), 아래로 끌어내려 닫기, 전체화면 종료 시 자동 재생 유지, 링크(?v=&t=) 열기, 다음 영상 목록, TV 보기·백그라운드 안내, Brave로 이어 듣기, 💬 댓글(읽기 전용) |
 | 동기화 | 즐겨찾기·그룹·Shorts 설정·시청 기록·이어보기 위치·나중에 볼 영상 → Vercel Blob(비공개) |
 | 기타 | 비밀번호 로그인, 맨 위로 버튼, 휴대폰 썸네일 320×180(데이터 절약), PWA 아이콘·매니페스트 |
 
@@ -41,6 +41,7 @@ youtube-viewer/
   app/api/channel          URL/@핸들 → channelId (API 키 있으면 프로필 보강)
   app/api/channel-videos   업로드 재생목록 50개씩 (playlistItems + videos, 10분 캐시)
   app/api/search           Data API search (100 units/회)
+  app/api/comments         댓글 commentThreads 20개(인기/최신) · 답글 comments 50개, 각 1 unit, 10분 캐시
   app/api/sync             동기화: 기기 상태 ↔ Blob 파일 병합 후 변경 시에만 저장
   lib/sync.ts              병합 규칙(순수 함수) — 서버·클라이언트 공용
   lib/youtube.ts           RSS/채널 페이지/CSV 파서, 영상 ID·길이 파싱
@@ -73,7 +74,7 @@ youtube-viewer/
 | 배포 | `cd youtube-viewer && npx vercel deploy --prod` (`.vercel/project.json`은 git 제외). 이 세션은 프록시 주입 토큰(`--token` 더미값)으로 배포했으나 **2026-12-05부터 api.vercel.com 직접 호출이 권한 오류(scope acttop 재인증 필요)** → 다음 배포는 Vercel MCP 도구(create_deployment 등) 또는 `vercel login` 후 CLI 사용 |
 | 배포 확인 | Vercel MCP `list_deployments`(projectId·teamId 위 값)로 상태·커밋 SHA 확인 가능 |
 | 로컬 실행 | `npm install && npm run dev` → http://localhost:3100 (APP_PASSWORD 미설정 시 로그인 없음) |
-| API 할당량 | YouTube Data API 일 10,000 units: 검색 100 / 더 보기 약 2 / 채널 보강 1 |
+| API 할당량 | YouTube Data API 일 10,000 units: 검색 100 / 더 보기 약 2 / 채널 보강 1 / 댓글·답글 1 |
 
 ## 6. 알려진 제약 (조사·실기기 확인 결과)
 
@@ -97,6 +98,7 @@ youtube-viewer/
 | d317687 | 이어보기 지우기(카드 ✕, 모두 지우기, 동기화) |
 | 40c6d35 | 전체화면 → 일반 화면 전환 직후 자동 일시정지 시 다시 재생 |
 | d529ec7 | 백그라운드 안내에 자동 PiP(전체화면 재생 중 홈으로) 추가 |
+| (12-05) | 💬 댓글: 플레이어 아래 접힌 영역, 펼칠 때만 조회, 인기순/최신순, 답글 펼치기, 댓글 속 `3:15` 누르면 해당 위치로 이동, 댓글 꺼짐·할당량 안내 |
 
 ## 8. 사용자 확인 대기 항목
 
@@ -104,6 +106,7 @@ youtube-viewer/
 | --- | --- | --- |
 | 아이패드 자동 PiP + 화면 잠금 | 작은 창 상태에서 잠가도 소리가 계속 나는지 | 되면 Safari 안내를 주력, Brave는 보조로 |
 | 세로 전체화면 종료 | 화면 회전 없이 전체화면을 나올 때도 재생 유지되는지 | 멈추면 다른 감지 신호 보완 |
+| 댓글 | 실제 영상에서 댓글·답글·시간 이동이 동작하는지(개발 환경은 모의 응답으로만 검증) | 안 되면 `/api/comments` 오류 코드 확인 |
 | Brave 열기 버튼 | Safari → `brave://open-url` 이동이 실제로 되는지 | 안 되면 버튼 문구를 "주소 복사"로 변경 |
 
 ## 9. 사용자 피드백 반영 패턴 (PM 선호)

@@ -1426,6 +1426,205 @@ const YT_PLAYING = 1;
 const YT_PAUSED = 2;
 const YT_ENDED = 0;
 
+// ───────────────────────── 댓글 (읽기 전용, Data API) ─────────────────────────
+
+type Cmt = {
+  id: string;
+  author: string;
+  avatar?: string;
+  text: string;
+  likes: number;
+  publishedAt: string;
+  edited?: boolean;
+  replyCount?: number;
+  replies?: Cmt[];
+};
+type CmtPage = { items: Cmt[]; nextPageToken: string | null };
+
+const TS_RE = /(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d)(?![\d:])/g;
+
+/** 댓글 본문의 "3:15", "1:02:30"을 누르면 그 위치로 이동하는 버튼으로 바꿈 */
+function CommentText({ text, onSeek }: { text: string; onSeek: (sec: number) => void }) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(TS_RE)) {
+    const h = m[1] ? Number(m[1]) : 0, mi = Number(m[2]), se = Number(m[3]);
+    if (m[1] && mi > 59) continue;
+    const at = m.index ?? 0;
+    if (at > last) out.push(text.slice(last, at));
+    const sec = h * 3600 + mi * 60 + se;
+    out.push(
+      <button key={at} className="cm-ts" onClick={(e) => (e.stopPropagation(), onSeek(sec))}>
+        {m[0]}
+      </button>,
+    );
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return <>{out}</>;
+}
+
+function CommentItem({ c, onSeek, reply }: { c: Cmt; onSeek: (sec: number) => void; reply?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [replies, setReplies] = useState<Cmt[]>(c.replies ?? []);
+  const [showReplies, setShowReplies] = useState(false);
+  const [next, setNext] = useState<string | null>(null);
+  const [fullLoaded, setFullLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const long = c.text.length > 220 || c.text.split("\n").length > 5;
+  const count = c.replyCount ?? 0;
+
+  async function loadReplies(token?: string) {
+    setBusy(true);
+    setErr("");
+    try {
+      const d = await getJson<CmtPage>(`/api/comments?parent=${encodeURIComponent(c.id)}${token ? `&pageToken=${token}` : ""}`);
+      setReplies((r) => (token ? [...r, ...d.items] : d.items));
+      setNext(d.nextPageToken);
+      setFullLoaded(true);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function toggleReplies() {
+    const willShow = !showReplies;
+    setShowReplies(willShow);
+    if (willShow && !fullLoaded && replies.length < count) void loadReplies();
+  }
+
+  return (
+    <div className={reply ? "cm reply" : "cm"}>
+      {c.avatar ? <img className="cm-av" src={c.avatar} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="cm-av" />}
+      <div className="cm-body">
+        <div className="cm-head">
+          <b>{c.author}</b>
+          <span className="muted">
+            {timeAgo(c.publishedAt)}
+            {c.edited && " (수정됨)"}
+          </span>
+        </div>
+        <div className={long && !open ? "cm-text clamp" : "cm-text"} onClick={() => long && setOpen((x) => !x)}>
+          <CommentText text={c.text} onSeek={onSeek} />
+        </div>
+        {long && (
+          <button className="cm-link" onClick={() => setOpen((x) => !x)}>
+            {open ? "간략히" : "자세히 보기"}
+          </button>
+        )}
+        <div className="cm-foot muted">
+          {c.likes > 0 && <span>👍 {c.likes.toLocaleString()}</span>}
+          {!reply && count > 0 && (
+            <button className="cm-link" onClick={toggleReplies}>
+              {showReplies ? "▴ 답글 숨기기" : `▾ 답글 ${count.toLocaleString()}개`}
+            </button>
+          )}
+        </div>
+        {showReplies && (
+          <div className="cm-replies">
+            {replies.map((r) => (
+              <CommentItem key={r.id} c={r} onSeek={onSeek} reply />
+            ))}
+            {busy && <p className="muted small">불러오는 중…</p>}
+            {err && <p className="muted small">{err}</p>}
+            {!busy && next && (
+              <button className="cm-link" onClick={() => void loadReplies(next)}>
+                답글 더 보기
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 플레이어 아래 댓글 영역 — 펼칠 때만 불러옴(1 unit/20개) */
+function Comments({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const [order, setOrder] = useState<"relevance" | "time">("relevance");
+  const [items, setItems] = useState<Cmt[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [err, setErr] = useState("");
+  const reqId = useRef(0);
+
+  async function load(o: typeof order, token?: string) {
+    const my = ++reqId.current;
+    setState("loading");
+    setErr("");
+    try {
+      const d = await getJson<CmtPage>(`/api/comments?v=${videoId}&order=${o}${token ? `&pageToken=${token}` : ""}`);
+      if (my !== reqId.current) return;
+      setItems((x) => (token ? [...x, ...d.items] : d.items));
+      setNext(d.nextPageToken);
+      setState("done");
+    } catch (e) {
+      if (my !== reqId.current) return;
+      setErr((e as Error).message);
+      setState("error");
+    }
+  }
+  function toggle() {
+    const willOpen = !open;
+    setOpen(willOpen);
+    if (willOpen && state === "idle") void load(order);
+  }
+  function changeOrder(o: typeof order) {
+    if (o === order) return;
+    setOrder(o);
+    setItems([]);
+    setNext(null);
+    void load(o);
+  }
+
+  return (
+    <section className="cm-wrap">
+      <button className="cm-toggle" onClick={toggle} aria-expanded={open}>
+        <span>💬 댓글</span>
+        <span className="muted small">{open ? "접기 ▴" : "펼치기 ▾"}</span>
+      </button>
+      {open && (
+        <div className="cm-list">
+          <div className="cm-sort">
+            <button className={order === "relevance" ? "pill on" : "pill"} onClick={() => changeOrder("relevance")}>
+              인기순
+            </button>
+            <button className={order === "time" ? "pill on" : "pill"} onClick={() => changeOrder("time")}>
+              최신순
+            </button>
+          </div>
+          {items.map((c) => (
+            <CommentItem key={c.id} c={c} onSeek={onSeek} />
+          ))}
+          {state === "loading" && <p className="muted small center">불러오는 중…</p>}
+          {state === "error" && (
+            <p className="muted small center">
+              {err}{" "}
+              {!/꺼져|설정이 필요|할당량/.test(err) && (
+                <button className="cm-link" onClick={() => void load(order, items.length ? next ?? undefined : undefined)}>
+                  다시 시도
+                </button>
+              )}
+            </p>
+          )}
+          {state === "done" && items.length === 0 && <p className="muted small center">아직 댓글이 없습니다.</p>}
+          {state === "done" && next && (
+            <button className="sub-btn" onClick={() => void load(order, next)}>
+              댓글 더 보기
+            </button>
+          )}
+          <a className="cm-link cm-yt" href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer">
+            YouTube에서 댓글 쓰기 ↗
+          </a>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Player({
   list,
   index,
@@ -1791,6 +1990,18 @@ function Player({
     e.currentTarget.href = `brave://open-url?url=${encodeURIComponent(url)}`;
   }
 
+  /** 댓글의 시간 표시를 누르면 해당 위치로 이동 후 재생 */
+  function seekTo(sec: number) {
+    const p = playerRef.current;
+    try {
+      p?.seekTo?.(sec, true);
+      p?.playVideo?.();
+    } catch {
+      /* ignore */
+    }
+    wrapRef.current?.parentElement?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
   const upNext = list.slice(index + 1, index + 31);
 
   return (
@@ -1964,6 +2175,8 @@ function Player({
                 </ul>
               </div>
             )}
+
+            <Comments key={v.id} videoId={v.id} onSeek={seekTo} />
           </div>
         </div>
 

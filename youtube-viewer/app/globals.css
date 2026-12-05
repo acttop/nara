@@ -263,3 +263,23 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .x-btn { font-size: 15px; }
 .clear-all { background: transparent; border: 0; color: var(--muted); font-size: 13px; padding: 6px 4px; }
 .continue .row-between .section { margin: 8px 0; }
+
+/* ── 댓글 (플레이어 아래, 펼칠 때만 불러옴) ── */
+.cm-wrap { margin-top: 14px; border-top: 1px solid var(--border); }
+.cm-toggle { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px 0; background: transparent !important;
+  border: 0; font-size: 15px; font-weight: 700; color: var(--text); }
+.cm-sort { display: flex; gap: 8px; margin-bottom: 8px; }
+.cm { display: flex; gap: 10px; padding: 10px 0; }
+.cm.reply { padding: 8px 0; }
+.cm-av { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--surface2); object-fit: cover; }
+.cm.reply .cm-av { width: 24px; height: 24px; }
+.cm-body { min-width: 0; flex: 1; }
+.cm-head { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; font-size: 12px; }
+.cm-head b { font-weight: 600; overflow-wrap: anywhere; }
+.cm-text { margin-top: 3px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cm-text.clamp { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.cm-ts { display: inline; padding: 0; border: 0; background: transparent !important; color: var(--primary); font: inherit; cursor: pointer; }
+.cm-foot { display: flex; gap: 14px; align-items: center; margin-top: 4px; font-size: 12px; }
+.cm-link { padding: 4px 0; border: 0; background: transparent !important; color: var(--primary); font-size: 13px; font-weight: 600; }
+.cm-replies { margin-top: 2px; }
+.cm-yt { display: block; margin: 10px 0 4px; text-align: center; font-weight: 400; color: var(--muted); text-decoration: none; }
