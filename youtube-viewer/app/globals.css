@@ -285,3 +285,15 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .cm-link { padding: 4px 0; border: 0; background: transparent !important; color: var(--primary); font-size: 13px; font-weight: 600; }
 .cm-replies { margin-top: 2px; }
 .cm-yt { display: block; margin: 10px 0 4px; text-align: center; font-weight: 400; color: var(--muted); text-decoration: none; }
+
+/* iOS 글자 자동 확대 차단 보강: 플레이어(고정 오버레이)·댓글 본문에도 직접 지정 */
+body, .pv, .pv *, .cm-text { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; }
+
+/* ── 휴대폰 가로: 영상만 화면 전체에 표시 (세로로 돌리면 원래 화면) ── */
+@media (orientation: landscape) and (max-height: 500px) {
+  .pv { overflow: hidden !important; background: #000; }
+  .pv-bar, .pv-body > :not(.pv-main), .pv-main > :not(.pv-frame), .to-top.in-player { display: none !important; }
+  .pv-body { display: block !important; padding: 0 !important; }
+  .pv-frame { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important;
+    aspect-ratio: auto !important; border-radius: 0 !important; z-index: 5 !important; }
+}
