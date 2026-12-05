@@ -58,8 +58,10 @@ function addBaseMap(mod: typeof import("leaflet"), m: LMap) {
           const src = (layer as { "source-layer"?: string })["source-layer"];
           // 시설(POI) 아이콘·이름 숨김 (역 제외)
           if (src === "poi" && !KEEP_POI.test(layer.id)) ml.setLayoutProperty(layer.id, "visibility", "none");
-          // 지명·도로명은 한국어 이름 우선. 예) "Seoul" 대신 "서울"
-          if (layer.type === "symbol" && ml.getLayoutProperty(layer.id, "text-field") != null && src !== "poi") {
+          // 도로 번호·이름 표지판(예: "검배로" 네모 상자) 숨김: 도로 위 글자로 이미 보임
+          if (/shield/i.test(layer.id)) ml.setLayoutProperty(layer.id, "visibility", "none");
+          // 지명·도로명·정류장 이름은 한국어만. 예) "Namyang Market / 남양시장" 대신 "남양시장"
+          if (layer.type === "symbol" && ml.getLayoutProperty(layer.id, "text-field") != null) {
             ml.setLayoutProperty(layer.id, "text-field", ["coalesce", ["get", "name:ko"], ["get", "name"]]);
           }
         }
@@ -153,9 +155,7 @@ export function MapView({
       const sel = p.id === selectedId;
       const icon = mod.divIcon({
         className: "",
-        html: `<div class="pin${p.saved ? " saved" : ""}${sel ? " sel" : ""}"><span>${esc(p.label)}</span>${
-          sel ? `<em>${esc(p.name)}</em>` : ""
-        }</div>`,
+        html: `<div class="pin${p.saved ? " saved" : ""}${sel ? " sel" : ""}"><em>${esc(p.name)}</em><span>${esc(p.label)}</span></div>`,
         iconSize: [0, 0],
       });
       mod.marker([p.lat, p.lng], { icon, zIndexOffset: sel ? 1000 : 0, title: p.name })

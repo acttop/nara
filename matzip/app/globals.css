@@ -304,7 +304,9 @@ ol { padding-left: 20px; margin: 4px 0; }
 .pin span::after { content: ""; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); border: 5px solid transparent; border-top-color: #fff; }
 .pin.saved span { background: #30a14e; }
 .pin.sel span { background: #1c1c1e; transform: scale(1.2); }
-.pin.sel em { order: -1; font-style: normal; font: 700 12px/1.2 -apple-system, sans-serif; background: #fff; color: #111; padding: 3px 6px; border-radius: 6px; margin-bottom: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.3); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+/* 식당 이름: 핀 위에 항상 표시 (흰 테두리 글자라 지도 위에서도 잘 읽힘) */
+.pin em { font-style: normal; font: 700 11px/1.2 -apple-system, sans-serif; color: #222; margin-bottom: 2px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 3px #fff; }
+.pin.sel em { font-size: 12px; background: #fff; color: #111; padding: 3px 6px; border-radius: 6px; margin-bottom: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.3); max-width: 160px; text-shadow: none; }
 .map-card { margin-top: 10px; }
 .view-toggle { width: 120px; flex: none; }
 .directions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
