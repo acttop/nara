@@ -16,7 +16,7 @@ export type MapPin = {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
- * 검색 결과 지도 (Leaflet + OpenStreetMap, API 키 불필요)
+ * 검색 결과 지도 (Leaflet + CARTO/OpenStreetMap 바탕지도, API 키 불필요)
  * - 내 위치: 파란 점, 검색 반경: 원
  * - 식당: 평점(또는 순번) 핀, 저장한 곳은 초록 핀, 선택한 곳은 크게
  */
@@ -48,9 +48,12 @@ export function MapView({
       if (!alive || !box.current || map.current) return;
       L.current = mod;
       const m = mod.map(box.current, { zoomControl: false, attributionControl: true });
-      mod.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: "© OpenStreetMap",
+      // CARTO 바탕지도: 도로·지명만 있고 병원·상점 등 시설 아이콘이 없는 깔끔한 지도 (다크 모드는 어두운 지도)
+      const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+      mod.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/${dark ? "dark_all" : "voyager"}/{z}/{x}/{y}{r}.png`, {
+        maxZoom: 20,
+        subdomains: "abcd",
+        attribution: "© OpenStreetMap © CARTO",
       }).addTo(m);
       mod.control.zoom({ position: "bottomright" }).addTo(m);
       layer.current = mod.layerGroup().addTo(m);
