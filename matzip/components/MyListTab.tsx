@@ -6,6 +6,8 @@ import { sharePlaces } from "@/lib/share";
 import { patchPlace, usePlaces } from "@/lib/store";
 import { remaining, useQuota } from "@/lib/quota";
 import { fetchPlaceInfo } from "./PlaceSheet";
+import dynamic from "next/dynamic";
+const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), { ssr: false });
 import type { SavedPlace } from "@/lib/types";
 import { PhotoThumb } from "./Photos";
 import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
@@ -39,6 +41,8 @@ export function MyListTab({
   const [selected, setSelected] = useState<string[]>([]);
   const [toast, setToast] = useState("");
   const [minRating, setMinRating] = useState(0);
+  const [mode, setMode] = useState<"list" | "map">("list");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checking, setChecking] = useState(0);
   const tried = useRef(new Set<string>()); // 이번 실행에서 이미 조회해 본 곳 (Google에 없어도 반복 호출 안 함)
   const quota = useQuota();
@@ -152,6 +156,63 @@ export function MyListTab({
 
   const visited = places.filter((p) => p.status === "visited").length;
 
+  const renderCard = (p: SavedPlace, dist?: number) => (
+          <li
+            key={p.id}
+            className={selecting && selected.includes(p.id) ? "card place-card selected" : "card place-card"}
+            onClick={() => (selecting ? toggle(p.id) : openSheet(p, false))}
+          >
+            {selecting && (
+              <span className={selected.includes(p.id) ? "check on" : "check"} aria-hidden>
+                ✓
+              </span>
+            )}
+            <div className="card-main">
+              <div className="title-row">
+                <strong>{p.name}</strong>
+                {p.myRating > 0 && <Stars value={p.myRating} size={13} />}
+              </div>
+              <div className="muted small">
+                {kindOf(p) && kindOf(p) !== p.category && <span className="kind">{kindOf(p)}</span>}
+                {p.category}
+                {dist != null && ` · ${formatDistance(dist)}`}
+                {p.visits.length > 0 && ` · 방문 ${p.visits.length}회`}
+                {p.status === "want" && " · 가고싶음"}
+              </div>
+              <div className="info-row">
+                <OpenBadge info={p.info} compact />
+                <GoogleRating info={p.info} />
+                <PriceTag info={p.info} />
+              </div>
+              {(p.menus.length > 0 || p.tags.length > 0) && (
+                <div className="muted small ellipsis">
+                  {p.menus.join(", ")}
+                  {p.tags.length > 0 && ` #${p.tags.join(" #")}`}
+                </div>
+              )}
+            </div>
+            {coverPhoto(p) && <PhotoThumb id={coverPhoto(p)!} size={68} />}
+          </li>
+  );
+
+  const toggle2 = (
+    <span className="segmented small view-toggle" role="group" aria-label="보기 방식">
+      <button type="button" className={mode === "list" ? "on" : ""} onClick={() => setMode("list")}>
+        목록
+      </button>
+      <button
+        type="button"
+        className={mode === "map" ? "on" : ""}
+        onClick={() => {
+          exitSelect();
+          setMode("map");
+        }}
+      >
+        지도
+      </button>
+    </span>
+  );
+
   return (
     <div className="tab">
       {/* 숫자를 누르면 해당 상태로 필터 (다시 누르면 전체) */}
@@ -264,9 +325,12 @@ export function MyListTab({
                 {selected.length === rows.length ? "선택 해제" : "전체 선택"}
               </button>
             )}
-            <button type="button" className="link-btn strong" onClick={() => (selecting ? exitSelect() : setSelecting(true))}>
-              {selecting ? "취소" : "선택해서 공유"}
-            </button>
+            {mode === "list" && (
+              <button type="button" className="link-btn strong" onClick={() => (selecting ? exitSelect() : setSelecting(true))}>
+                {selecting ? "취소" : "공유"}
+              </button>
+            )}
+            {!selecting && toggle2}
           </span>
         </div>
       )}
@@ -280,45 +344,35 @@ export function MyListTab({
       )}
       {places.length > 0 && rows.length === 0 && <Empty>조건에 맞는 맛집이 없습니다.</Empty>}
 
-      <ul className="list">
-        {rows.map(({ p, dist }) => (
-          <li
-            key={p.id}
-            className={selecting && selected.includes(p.id) ? "card place-card selected" : "card place-card"}
-            onClick={() => (selecting ? toggle(p.id) : openSheet(p, false))}
-          >
-            {selecting && (
-              <span className={selected.includes(p.id) ? "check on" : "check"} aria-hidden>
-                ✓
-              </span>
-            )}
-            <div className="card-main">
-              <div className="title-row">
-                <strong>{p.name}</strong>
-                {p.myRating > 0 && <Stars value={p.myRating} size={13} />}
-              </div>
-              <div className="muted small">
-                {kindOf(p) && kindOf(p) !== p.category && <span className="kind">{kindOf(p)}</span>}
-                {p.category}
-                {dist != null && ` · ${formatDistance(dist)}`}
-                {p.visits.length > 0 && ` · 방문 ${p.visits.length}회`}
-                {p.status === "want" && " · 가고싶음"}
-              </div>
-              <div className="info-row">
-                <OpenBadge info={p.info} compact />
-                <GoogleRating info={p.info} />
-                <PriceTag info={p.info} />
-              </div>
-              {(p.menus.length > 0 || p.tags.length > 0) && (
-                <div className="muted small ellipsis">
-                  {p.menus.join(", ")}
-                  {p.tags.length > 0 && ` #${p.tags.join(" #")}`}
-                </div>
-              )}
-            </div>
-            {coverPhoto(p) && <PhotoThumb id={coverPhoto(p)!} size={68} />}
-          </li>
-        ))}
+      {mode === "map" && rows.length > 0 && (
+        <>
+          <MapView
+            here={here}
+            pins={rows.map(({ p }, i) => ({
+              id: p.id,
+              name: p.name,
+              lat: p.lat,
+              lng: p.lng,
+              label: p.info?.rating != null ? `★${p.info.rating.toFixed(1)}` : String(i + 1),
+              saved: p.status === "visited",
+            }))}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+          />
+          {(() => {
+            const r = rows.find((x) => x.p.id === selectedId);
+            return r ? (
+              <ul className="list map-card">{renderCard(r.p, r.dist)}</ul>
+            ) : (
+              <p className="muted small" style={{ textAlign: "center" }}>
+                핀을 누르면 맛집 정보를 보여드립니다. (초록 = 가봤음, 주황 = 가고싶음, ★ = Google 평점)
+              </p>
+            );
+          })()}
+        </>
+      )}
+      <ul className="list" style={mode === "map" ? { display: "none" } : undefined}>
+        {rows.map(({ p, dist }) => renderCard(p, dist))}
       </ul>
 
       {selecting && <div style={{ height: 64 }} aria-hidden />}
