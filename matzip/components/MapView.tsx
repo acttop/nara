@@ -49,12 +49,26 @@ export function MapView({
       L.current = mod;
       const m = mod.map(box.current, { zoomControl: false, attributionControl: true });
       // CARTO 바탕지도: 도로·지명만 있고 병원·상점 등 시설 아이콘이 없는 깔끔한 지도 (다크 모드는 어두운 지도)
+      // 주소 예) 밝은 지도 …/rastertiles/voyager/15/27940/12692.png, 어두운 지도 …/dark_all/15/27940/12692.png
       const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-      mod.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/${dark ? "dark_all" : "voyager"}/{z}/{x}/{y}{r}.png`, {
-        maxZoom: 20,
-        subdomains: "abcd",
-        attribution: "© OpenStreetMap © CARTO",
-      }).addTo(m);
+      const carto = mod.tileLayer(
+        `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "rastertiles/voyager"}/{z}/{x}/{y}{r}.png`,
+        { maxZoom: 20, subdomains: "abcd", attribution: "© OpenStreetMap © CARTO" },
+      );
+      // 바탕지도를 못 불러오면 OpenStreetMap 기본 지도로 자동 전환
+      let errors = 0;
+      let loaded = 0;
+      carto.on("tileload", () => loaded++);
+      carto.on("tileerror", () => {
+        if (++errors >= 3 && loaded === 0 && m.hasLayer(carto)) {
+          m.removeLayer(carto);
+          mod.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "© OpenStreetMap",
+          }).addTo(m);
+        }
+      });
+      carto.addTo(m);
       mod.control.zoom({ position: "bottomright" }).addTo(m);
       layer.current = mod.layerGroup().addTo(m);
       map.current = m;
