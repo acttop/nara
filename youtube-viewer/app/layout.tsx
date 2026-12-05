@@ -13,6 +13,14 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko">
+      <head>
+        {/* iOS Safari 글자 자동 확대 차단. globals.css에 쓰면 빌드 도구가 -webkit- 접두사를 지워 아이폰에 적용되지 않음 → 여기서 직접 넣음 */}
+        <style
+          dangerouslySetInnerHTML={{
+            __html: "html,body,.pv,.pv *{-webkit-text-size-adjust:100%!important;text-size-adjust:100%!important}",
+          }}
+        />
+      </head>
       <body>{children}</body>
     </html>
   );

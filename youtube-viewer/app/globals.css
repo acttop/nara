@@ -100,8 +100,7 @@ input:focus, select:focus { outline: 2px solid var(--primary); outline-offset: -
 .title { overflow-wrap: anywhere; }
 .meta { overflow: hidden; text-overflow: ellipsis; }
 html, body { overflow-x: hidden; }
-/* iOS Safari: 가로↔세로 회전 시 글자를 자동 확대하지 않도록 고정 (회전 후 폰트가 커지던 문제) */
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* iOS 글자 자동 확대 차단은 app/layout.tsx의 <style>에 있음 (여기 쓰면 빌드 시 -webkit- 접두사가 제거됨) */
 .thumb img { position: absolute; inset: 0; }
 
 /* ── 플레이어 v2 ── */
@@ -285,9 +284,6 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .cm-link { padding: 4px 0; border: 0; background: transparent !important; color: var(--primary); font-size: 13px; font-weight: 600; }
 .cm-replies { margin-top: 2px; }
 .cm-yt { display: block; margin: 10px 0 4px; text-align: center; font-weight: 400; color: var(--muted); text-decoration: none; }
-
-/* iOS 글자 자동 확대 차단 보강: 플레이어(고정 오버레이)·댓글 본문에도 직접 지정 */
-body, .pv, .pv *, .cm-text { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; }
 
 /* ── 휴대폰 가로: 영상만 화면 전체에 표시 (세로로 돌리면 원래 화면) ── */
 @media (orientation: landscape) and (max-height: 500px) {
