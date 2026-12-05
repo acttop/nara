@@ -13,10 +13,82 @@ export type MapPin = {
   saved?: boolean;
 };
 
+/** 바탕지도 스타일 (OpenFreeMap, 무료·키 불필요). 예) https://tiles.openfreemap.org/styles/liberty */
+const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+/** 남겨 둘 시설 표시: 지하철·기차역만 (병원·약국·상점 등은 숨김) */
+const KEEP_POI = /transit|station|rail|subway/i;
+
+/**
+ * 바탕지도 추가: 벡터 지도에서 시설 아이콘(병원 등)을 숨기고 이름은 한국어 우선으로 표시.
+ * 6초 안에 못 불러오면 OpenStreetMap 기본 지도로 대체.
+ */
+function addBaseMap(mod: typeof import("leaflet"), m: LMap) {
+  const fallback = () =>
+    mod
+      .tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" })
+      .addTo(m);
+  let done = false;
+  const timer = setTimeout(() => {
+    if (!done) {
+      done = true;
+      fallback();
+    }
+  }, 6000);
+  void Promise.all([import("maplibre-gl"), import("@maplibre/maplibre-gl-leaflet")])
+    .then(([maplibre, plugin]) => {
+      if (done) return;
+      // 번들러가 지도 작업용 워커 파일을 못 찾는 문제: 빌드 때 public/으로 복사한 파일을 직접 지정
+      (maplibre.setWorkerUrl ?? (maplibre as unknown as { default: typeof maplibre }).default?.setWorkerUrl)?.(
+        `${location.origin}/maplibre-gl-worker.mjs`,
+      );
+      const gl = plugin.maplibreGL({
+        style: STYLE_URL,
+        attribution: '© <a href="https://openfreemap.org">OpenFreeMap</a> © OpenStreetMap',
+      } as never);
+      gl.addTo(m);
+      const ml = gl.getMaplibreMap();
+      // 스타일(지도 설계도)을 받으면 성공으로 보고 시설 표시를 정리. 개별 지도 조각 오류는 무시
+      let styled = false;
+      const onStyle = () => {
+        if (styled) return;
+        styled = true;
+        done = true;
+        clearTimeout(timer);
+        for (const layer of ml.getStyle().layers ?? []) {
+          const src = (layer as { "source-layer"?: string })["source-layer"];
+          // 시설(POI) 아이콘·이름 숨김 (역 제외)
+          if (src === "poi" && !KEEP_POI.test(layer.id)) ml.setLayoutProperty(layer.id, "visibility", "none");
+          // 지명·도로명은 한국어 이름 우선. 예) "Seoul" 대신 "서울"
+          if (layer.type === "symbol" && ml.getLayoutProperty(layer.id, "text-field") != null && src !== "poi") {
+            ml.setLayoutProperty(layer.id, "text-field", ["coalesce", ["get", "name:ko"], ["get", "name"]]);
+          }
+        }
+      };
+      ml.on("style.load", onStyle);
+      ml.on("error", (e) => {
+        if (!styled) console.warn("[map] 스타일 오류:", e?.error?.message ?? e);
+        if (!done && !styled) {
+          done = true;
+          clearTimeout(timer);
+          m.removeLayer(gl);
+          fallback();
+        }
+      });
+    })
+    .catch((e) => {
+      console.warn("[map] 바탕지도 실패, OSM으로 대체:", e);
+      if (!done) {
+        done = true;
+        clearTimeout(timer);
+        fallback();
+      }
+    });
+}
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
- * 검색 결과 지도 (Leaflet + CARTO/OpenStreetMap 바탕지도, API 키 불필요)
+ * 검색 결과 지도 (Leaflet + OpenFreeMap 벡터 바탕지도, API 키 불필요)
  * - 내 위치: 파란 점, 검색 반경: 원
  * - 식당: 평점(또는 순번) 핀, 저장한 곳은 초록 핀, 선택한 곳은 크게
  */
@@ -48,27 +120,7 @@ export function MapView({
       if (!alive || !box.current || map.current) return;
       L.current = mod;
       const m = mod.map(box.current, { zoomControl: false, attributionControl: true });
-      // CARTO 바탕지도: 도로·지명만 있고 병원·상점 등 시설 아이콘이 없는 깔끔한 지도 (다크 모드는 어두운 지도)
-      // 주소 예) 밝은 지도 …/rastertiles/voyager/15/27940/12692.png, 어두운 지도 …/dark_all/15/27940/12692.png
-      const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-      const carto = mod.tileLayer(
-        `https://{s}.basemaps.cartocdn.com/${dark ? "dark_all" : "rastertiles/voyager"}/{z}/{x}/{y}{r}.png`,
-        { maxZoom: 20, subdomains: "abcd", attribution: "© OpenStreetMap © CARTO" },
-      );
-      // 바탕지도를 못 불러오면 OpenStreetMap 기본 지도로 자동 전환
-      let errors = 0;
-      let loaded = 0;
-      carto.on("tileload", () => loaded++);
-      carto.on("tileerror", () => {
-        if (++errors >= 3 && loaded === 0 && m.hasLayer(carto)) {
-          m.removeLayer(carto);
-          mod.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "© OpenStreetMap",
-          }).addTo(m);
-        }
-      });
-      carto.addTo(m);
+      addBaseMap(mod, m);
       mod.control.zoom({ position: "bottomright" }).addTo(m);
       layer.current = mod.layerGroup().addTo(m);
       map.current = m;
