@@ -4,7 +4,8 @@ import { api } from "@/lib/client";
 import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { todayWeekdayTextIndex } from "@/lib/hours";
 import { sharePlaces } from "@/lib/share";
-import { patchPlace, removePlace, upsertPlace } from "@/lib/store";
+import { patchPlace, removePlace, upsertPlace, usePlaces } from "@/lib/store";
+import { COMMON_KINDS, kindOf } from "@/lib/kind";
 import type { PlaceInfo, SavedPlace } from "@/lib/types";
 import { PhotoPicker, PhotoThumb, PhotoViewer } from "./Photos";
 import { GoogleRating, MenuLinks, OpenBadge, PriceTag, Stars } from "./ui";
@@ -16,6 +17,56 @@ export async function fetchPlaceInfo(p: { name: string; lat: number; lng: number
     : new URLSearchParams({ name: p.name, lat: String(p.lat), lng: String(p.lng) });
   const { info } = await api<{ info: PlaceInfo | null }>(`/api/place-info?${q}`);
   return info;
+}
+
+/**
+ * 종류 고르기. 예) 카카오 분류가 "음식점"뿐인 곳을 "한식"으로 바꾸면 내 맛집 종류 필터에 "한식"으로 잡힘
+ * - "자동"을 고르면 원래 분류로 돌아감
+ */
+function KindPicker({ d, onChange }: { d: SavedPlace; onChange: (kind: string | undefined) => void }) {
+  const places = usePlaces();
+  const [text, setText] = useState("");
+  const auto = kindOf({ ...d, kind: undefined });
+  const current = kindOf(d);
+  // 기본 종류 + 내 맛집에서 이미 쓰는 종류 (중복 제거)
+  const options = [...new Set([...COMMON_KINDS, ...places.map((p) => kindOf(p)).filter(Boolean)])];
+  const pick = (k: string) => onChange(k === auto ? undefined : k);
+  const addCustom = () => {
+    const k = text.trim();
+    if (k) pick(k);
+    setText("");
+  };
+  return (
+    <div className="field">
+      <label>종류</label>
+      <div className="chips kind-chips">
+        <button type="button" className={!d.kind ? "chip on" : "chip"} onClick={() => onChange(undefined)}>
+          자동{auto ? ` (${auto})` : ""}
+        </button>
+        {options
+          .filter((k) => k !== auto)
+          .map((k) => (
+            <button key={k} type="button" className={d.kind && current === k ? "chip on" : "chip"} onClick={() => pick(k)}>
+              {k}
+            </button>
+          ))}
+      </div>
+      <div className="row">
+        <input
+          value={text}
+          placeholder="목록에 없으면 직접 입력 (예: 국밥)"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addCustom();
+            }
+          }}
+        />
+        <button type="button" className="btn small" onClick={addCustom}>적용</button>
+      </div>
+    </div>
+  );
 }
 
 const today = () =>
@@ -240,6 +291,7 @@ export function PlaceSheet({
                 </button>
               ))}
             </div>
+            <KindPicker d={d} onChange={(k) => set("kind", k)} />
             <div className="field">
               <label>내 평점</label>
               <Stars value={d.myRating} onChange={(v) => set("myRating", v)} />

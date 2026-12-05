@@ -12,12 +12,12 @@ const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), { ssr:
 import type { SavedPlace } from "@/lib/types";
 import { PhotoThumb } from "./Photos";
 import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
+import { kindOf } from "@/lib/kind";
 
 /** 대표 사진: 가장 최근 방문 기록의 첫 사진 (방문 기록은 최신순 정렬) */
 const coverPhoto = (p: SavedPlace) => p.visits.find((v) => v.photos?.length)?.photos?.[0];
 
 /** 대분류 종류. 예) "음식점 > 한식 > 국밥" → 한식 */
-const kindOf = (p: SavedPlace) => p.categoryPath.split(" > ")[1] ?? "";
 
 type Sort = "distance" | "rating" | "google" | "recent";
 const MIN_RATINGS = [4.0, 4.3, 4.5];
@@ -101,7 +101,7 @@ export function MyListTab({
   const categories = useMemo(() => {
     const m = new Map<string, number>();
     for (const p of places) {
-      const c = kindOf(p) || p.category;
+      const c = kindOf(p);
       if (c) m.set(c, (m.get(c) ?? 0) + 1);
     }
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
@@ -112,7 +112,8 @@ export function MyListTab({
     return places
       .map((p) => ({ p, dist: here ? distanceM(here, p) : undefined }))
       .filter(({ p }) => filter === "all" || p.status === filter)
-      .filter(({ p }) => !cat || p.categoryPath.includes(cat))
+      // 종류는 정확히 일치해야 함 (예전엔 "음식점"이 모든 분류 경로에 들어 있어 전부 걸러지지 않았음)
+      .filter(({ p }) => !cat || kindOf(p) === cat)
       .filter(({ p }) => !minRating || (p.info?.rating ?? 0) >= minRating)
       .filter(({ p }) => {
         if (!openOnly) return true;

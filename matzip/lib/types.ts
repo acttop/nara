@@ -70,6 +70,8 @@ export type SavedPlace = PlaceCandidate & {
   status: PlaceStatus;
   /** 내 평점 0~5 (0 = 미평가) */
   myRating: number;
+  /** 내가 직접 고른 종류(한식·일식…). 비어 있으면 카카오 분류를 따름 */
+  kind?: string;
   menus: string[];
   tags: string[];
   memo: string;
