@@ -1,6 +1,6 @@
 # MyTube 인수인계 (Handoff)
 
-- 작성일: 2026-12-03
+- 작성일: 2026-12-03 / 최종 갱신: 2026-12-05
 - 브랜치: `claude/exciting-mendel-vj5gau` → PR #2 (https://github.com/acttop/nara/pull/2, `main` 미병합)
 - 운영: https://mytube-sage.vercel.app (Vercel 프로젝트 `mytube`, 팀 `acttop`)
 
@@ -13,19 +13,19 @@
 
 | 구분 | 상태 |
 | --- | --- |
-| 배포 | 최신 커밋까지 Vercel 운영 반영 완료 (READY) |
+| 배포 | 최신 커밋(`d529ec7`)까지 Vercel 운영 반영 완료 (READY, 2026-12-04 확인) |
 | PR | #2 열림, `main` 미병합. PR 본문은 초기 내용 기준(이후 기능은 커밋 목록 참고) |
-| 실사용 확인(사용자) | 아이폰: 검색·재생·PiP·Brave 백그라운드 재생 / 아이패드: 목록 스크롤 / 동기화 동작 |
+| 실사용 확인(사용자) | 아이폰: 검색·재생·PiP·Brave 백그라운드 재생 / 아이패드: 목록 스크롤, 전체화면→홈 자동 PiP 백그라운드 재생 / 동기화 동작 |
 | 테스트 방식 | 개발 환경에서 YouTube·vercel.app이 차단되어, Playwright + 모의 응답(가짜 YouTube 플레이어·API)으로 검증 |
 
 ## 3. 기능 목록
 
 | 영역 | 기능 |
 | --- | --- |
-| 피드 | 즐겨찾기 채널 RSS 병합(키 불필요), 그룹·채널 필터, Shorts 숨기기, 나중에 볼 영상 줄, 이어보기 줄, 최근 시청 |
+| 피드 | 즐겨찾기 채널 RSS 병합(키 불필요), 그룹·채널 필터, Shorts 숨기기, 나중에 볼 영상 줄, 이어보기 줄(✕·모두 지우기), 최근 시청 |
 | 검색 | Data API v3 영상/채널 검색, ★ 즐겨찾기, 영상 URL 붙여넣기 재생 |
 | 채널 관리 | ＋채널 추가(펼침), 그룹 칩 필터·추가·삭제, 순서 변경, 채널별 영상 보기 + 더 보기(50개씩), 가져오기·백업(접힘: Takeout CSV, JSON) |
-| 플레이어 | IFrame API, 자동 다음, 시청 위치 저장·복원, 화면 꺼짐 방지(Wake Lock), 아래로 끌어내려 닫기, 다음 영상 목록, TV 보기·백그라운드 안내, Brave로 이어 듣기 |
+| 플레이어 | IFrame API, 자동 다음, 시청 위치 저장·복원, 화면 꺼짐 방지(Wake Lock), 아래로 끌어내려 닫기, 전체화면 종료 시 자동 재생 유지, 링크(?v=&t=) 열기, 다음 영상 목록, TV 보기·백그라운드 안내, Brave로 이어 듣기 |
 | 동기화 | 즐겨찾기·그룹·Shorts 설정·시청 기록·이어보기 위치·나중에 볼 영상 → Vercel Blob(비공개) |
 | 기타 | 비밀번호 로그인, 맨 위로 버튼, 휴대폰 썸네일 320×180(데이터 절약), PWA 아이콘·매니페스트 |
 
@@ -34,7 +34,7 @@
 ```
 youtube-viewer/
   middleware.ts            APP_PASSWORD 로그인 보호 (로그인 후 ?next= 경로로 복귀, 외부 주소 차단)
-  app/viewer.tsx           화면 전체(피드/검색/채널 관리/플레이어) — 클라이언트 컴포넌트, 약 1,900줄
+  app/viewer.tsx           화면 전체(피드/검색/채널 관리/플레이어) — 클라이언트 컴포넌트, 약 2,000줄
   app/globals.css          스타일 (다크 테마, 모바일 우선)
   app/login/, app/api/login|logout
   app/api/feed             채널 RSS 병합 (서버 캐시 TTL)
@@ -70,7 +70,8 @@ youtube-viewer/
 | Blob 저장소 | `mytube-sync` (store_W19IavRMeoWmKJa4, 비공개, 서울 icn1) |
 | 환경변수 | `APP_PASSWORD`, `YOUTUBE_API_KEY`(production), `BLOB_READ_WRITE_TOKEN`(저장소 연결 시 자동), `FEED_CACHE_TTL_SECONDS` |
 | 값 관리 | Vercel → mytube → Settings → Environment Variables (**값은 문서·저장소에 남기지 않음**), 변경 후 Redeploy |
-| 배포 | `cd youtube-viewer && npx vercel deploy --prod` (`.vercel/project.json`은 git 제외) |
+| 배포 | `cd youtube-viewer && npx vercel deploy --prod` (`.vercel/project.json`은 git 제외). 이 세션은 프록시 주입 토큰(`--token` 더미값)으로 배포했으나 **2026-12-05부터 api.vercel.com 직접 호출이 권한 오류(scope acttop 재인증 필요)** → 다음 배포는 Vercel MCP 도구(create_deployment 등) 또는 `vercel login` 후 CLI 사용 |
+| 배포 확인 | Vercel MCP `list_deployments`(projectId·teamId 위 값)로 상태·커밋 SHA 확인 가능 |
 | 로컬 실행 | `npm install && npm run dev` → http://localhost:3100 (APP_PASSWORD 미설정 시 로그인 없음) |
 | API 할당량 | YouTube Data API 일 10,000 units: 검색 100 / 더 보기 약 2 / 채널 보강 1 |
 
@@ -88,17 +89,34 @@ youtube-viewer/
 | `viewport-fit=cover` | 넣으면 iOS 26 홈 화면 앱에서 상단 메뉴가 흐려짐 → 제거함. 다시 넣지 말 것 |
 | 약관 | 영상/오디오 스트림 추출·다운로드는 YouTube 약관 위반이라 구현하지 않음(의도된 결정) |
 
-## 7. 사용자 피드백 반영 패턴 (PM 선호)
+## 7. 최근 변경 (2026-12-03 이후)
+
+| 커밋 | 내용 |
+| --- | --- |
+| d0f5ff3 → 7003b52 → ecfa51a | 데이터 절약 모드 시도 2회 후 **제거**(실기기 720p 유지) |
+| d317687 | 이어보기 지우기(카드 ✕, 모두 지우기, 동기화) |
+| 40c6d35 | 전체화면 → 일반 화면 전환 직후 자동 일시정지 시 다시 재생 |
+| d529ec7 | 백그라운드 안내에 자동 PiP(전체화면 재생 중 홈으로) 추가 |
+
+## 8. 사용자 확인 대기 항목
+
+| 항목 | 확인할 내용 | 결과에 따른 조치 |
+| --- | --- | --- |
+| 아이패드 자동 PiP + 화면 잠금 | 작은 창 상태에서 잠가도 소리가 계속 나는지 | 되면 Safari 안내를 주력, Brave는 보조로 |
+| 세로 전체화면 종료 | 화면 회전 없이 전체화면을 나올 때도 재생 유지되는지 | 멈추면 다른 감지 신호 보완 |
+| Brave 열기 버튼 | Safari → `brave://open-url` 이동이 실제로 되는지 | 안 되면 버튼 문구를 "주소 복사"로 변경 |
+
+## 9. 사용자 피드백 반영 패턴 (PM 선호)
 - 존칭("PM님"), 결론 먼저 + 개조식 표, 구체적 예시 포함
 - 휴대폰(아이폰) 사용 비중이 높음 → 변경 시 **아이폰 13/18 Pro 크기와 아이패드 가로** 모두 확인
 - 기능은 "많이 안 쓰는 건 접거나 간소화" 선호
 
-## 8. 다음 작업 후보
+## 10. 다음 작업 후보
 
 | 우선 | 작업 | 비고 |
 | --- | --- | --- |
-| 높음 | PR #2 본문 최신화 후 `main` 병합 여부 결정 | 커밋 27개 |
-| 높음 | `app/viewer.tsx`(약 1,900줄) 파일 분리 | 피드/검색/채널 관리/플레이어/동기화 훅 단위 |
+| 높음 | PR #2 본문 최신화 후 `main` 병합 여부 결정 | 커밋 34개 (본문은 초기 내용) |
+| 높음 | `app/viewer.tsx`(약 2,000줄) 파일 분리 | 피드/검색/채널 관리/플레이어/동기화 훅 단위 |
 | 중간 | 자동 테스트 정리 | 현재 Playwright 스크립트는 임시(scratchpad)라 저장소에 없음 → `tests/`로 정식화 |
 | 중간 | 새 영상 알림/안 본 영상 배지 | 채널별 마지막 확인 시각 기준 |
 | 낮음 | Brave 백그라운드 재생이 막힐 경우 대안 모니터링 | YouTube 정책 변화 |
