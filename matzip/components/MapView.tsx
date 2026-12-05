@@ -13,8 +13,8 @@ export type MapPin = {
   saved?: boolean;
 };
 
-/** 바탕지도 스타일 (OpenFreeMap, 무료·키 불필요). 예) https://tiles.openfreemap.org/styles/liberty */
-const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+/** 바탕지도 스타일 (OpenFreeMap, 무료·키 불필요). 예) https://tiles.openfreemap.org/styles/bright (liberty·positron도 가능) */
+const STYLE_URL = "https://tiles.openfreemap.org/styles/bright";
 /** 남겨 둘 시설 표시: 지하철·기차역만 (병원·약국·상점 등은 숨김) */
 const KEEP_POI = /transit|station|rail|subway/i;
 
