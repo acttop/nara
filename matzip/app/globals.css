@@ -313,3 +313,4 @@ ol { padding-left: 20px; margin: 4px 0; }
 .directions .btn { text-align: center; text-decoration: none; }
 .dir-modes { display: flex; gap: 6px; justify-content: center; }
 .dir-modes .chip { text-decoration: none; }
+.map-locate { width: 34px; height: 34px; background: #fff; color: #0a84ff; font-size: 20px; line-height: 1; border: 2px solid rgba(0,0,0,.2) !important; border-radius: 4px; cursor: pointer; }

@@ -114,6 +114,9 @@ export function MapView({
   const fitKey = useRef("");
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  // 버튼은 지도 만들 때 한 번 붙이므로, 항상 최신 위치·핀으로 맞추도록 참조로 호출
+  const fitRef = useRef(() => {});
+  fitRef.current = () => fitView();
 
   // 지도 생성 (브라우저에서만 Leaflet 로드)
   useEffect(() => {
@@ -124,6 +127,20 @@ export function MapView({
       const m = mod.map(box.current, { zoomControl: false, attributionControl: true });
       addBaseMap(mod, m);
       mod.control.zoom({ position: "bottomright" }).addTo(m);
+      // 내 위치로 돌아가기 버튼
+      const Locate = mod.Control.extend({
+        onAdd() {
+          const b = mod.DomUtil.create("button", "leaflet-bar map-locate");
+          b.type = "button";
+          b.title = "내 위치로";
+          b.setAttribute("aria-label", "내 위치로");
+          b.textContent = "◎";
+          mod.DomEvent.disableClickPropagation(b);
+          b.onclick = () => fitRef.current();
+          return b;
+        },
+      });
+      new Locate({ position: "bottomright" }).addTo(m);
       layer.current = mod.layerGroup().addTo(m);
       map.current = m;
       m.setView(here ? [here.lat, here.lng] : [37.5665, 126.978], 15);
@@ -163,14 +180,41 @@ export function MapView({
         .addTo(g);
     }
     // 결과가 바뀔 때만 화면 맞춤 (선택만 바뀌면 그대로)
-    const key = pins.map((p) => p.id).join(",") + (here ? `@${here.lat},${here.lng}` : "");
+    const key = pins.map((p) => p.id).join(",") + (here ? `@${here.lat},${here.lng}` : "") + `r${radius ?? ""}`;
     if (key !== fitKey.current) {
       fitKey.current = key;
-      const pts: [number, number][] = pins.map((p) => [p.lat, p.lng]);
-      if (here) pts.push([here.lat, here.lng]);
-      if (pts.length > 1) m.fitBounds(mod.latLngBounds(pts), { padding: [36, 36], maxZoom: 17 });
-      else if (pts.length === 1) m.setView(pts[0], 16);
+      fitView();
     }
+  }
+
+  /**
+   * 화면 맞춤. 내 위치를 알면 항상 내 위치를 가운데에 둔다.
+   * - 검색 반경이 있으면 반경 원이 꼭 맞게 (예: 500m → 지름 1km 범위)
+   * - 반경이 없으면(내 맛집) 가까운 맛집 5곳이 보이는 만큼, 최소 600m·최대 4km 범위
+   * - 내 위치를 모르면 모든 핀이 보이게
+   */
+  function fitView() {
+    const mod = L.current;
+    const m = map.current;
+    if (!mod || !m) return;
+    if (here) {
+      const c = mod.latLng(here.lat, here.lng);
+      let span: number;
+      if (radius) span = radius * 2;
+      else {
+        const near = pins
+          .map((p) => c.distanceTo([p.lat, p.lng]))
+          .sort((a, b) => a - b)
+          .slice(0, 5)
+          .filter((d) => d <= 2000);
+        span = Math.max(600, (near.at(-1) ?? 300) * 2);
+      }
+      m.fitBounds(c.toBounds(span), { padding: [24, 24], maxZoom: 17 });
+      return;
+    }
+    const pts: [number, number][] = pins.map((p) => [p.lat, p.lng]);
+    if (pts.length > 1) m.fitBounds(mod.latLngBounds(pts), { padding: [36, 36], maxZoom: 17 });
+    else if (pts.length === 1) m.setView(pts[0], 16);
   }
 
   // 선택한 곳이 화면 밖이면 이동
