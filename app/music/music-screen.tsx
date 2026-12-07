@@ -45,6 +45,7 @@ const LS_PLAYLISTS = "music.playlists.v1";
 const LS_RECENT = "music.recent.v1";
 const LS_SYNC = "music.sync.v1";
 const LS_PLAYER = "music.player.v1"; // ▶ 버튼으로 열 음악 앱 (기기별 설정)
+const LS_STOREFRONT = "music.storefront.v1"; // Apple Music 계정 국가 (링크의 /kr/ 부분)
 const LS_DELETED = "music.deleted.v1";
 // 기본 플레이리스트는 고정 ID로 만들어 여러 기기에서 동기화해도 중복되지 않게 한다
 const defaultPlaylist = (): Playlist => ({ id: "default", name: "즐겨 듣는 곡", note: "", tracks: [], updatedAt: 0 });
@@ -116,6 +117,7 @@ export default function MusicScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const [player, setPlayer] = useState<Player>("apple");
+  const [storefront, setStorefront] = useState<Country>("kr");
   const [toast, setToast] = useState("");
   // 미리듣기
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -136,6 +138,8 @@ export default function MusicScreen() {
     setRecent(load<string[]>(LS_RECENT, []));
     const savedPlayer = load<string>(LS_PLAYER, "apple");
     if (savedPlayer in PLAYERS) setPlayer(savedPlayer as Player);
+    const savedStorefront = load<string>(LS_STOREFRONT, "kr");
+    if (savedStorefront in COUNTRY_LABEL) setStorefront(savedStorefront as Country);
     setDeleted(load<Record<string, number>>(LS_DELETED, {}));
     setSyncCode(load<string>(LS_SYNC, ""));
     loadedRef.current = true;
@@ -439,9 +443,11 @@ export default function MusicScreen() {
     </button>
   );
   const playerLabel = PLAYERS[player].label;
-  const appleOnlyMissing = (it: MusicItem) => player === "apple" && !!it.unavailable;
+  const isApple = player === "apple" || player === "appleSearch";
+  const linkCountry = isApple ? storefront : country;
+  const appleOnlyMissing = (it: MusicItem) => player === "apple" && !!it.unavailable && storefront === country;
   const playInApp = (it: MusicItem) => {
-    const href = playerUrl(player, it, country);
+    const href = playerUrl(player, it, country, storefront);
     return href ? (
       <a className={s.amBtn} href={href} target="_blank" rel="noreferrer" aria-label={`${it.title} ${playerLabel}에서 재생`}>
         <Icon d={I.play} size={16} fill />
@@ -452,6 +458,11 @@ export default function MusicScreen() {
     setPlayer(p);
     save(LS_PLAYER, p);
     flash(`재생 앱: ${PLAYERS[p].label}`);
+  }
+  function chooseStorefront(c: Country) {
+    setStorefront(c);
+    save(LS_STOREFRONT, c);
+    flash(`Apple Music 계정 국가: ${COUNTRY_LABEL[c]}`);
   }
   const chip = (key: string, on: boolean, onClick: () => void, children: ReactNode) => (
     <button key={key} className={on ? `${s.chip} ${s.chipOn}` : s.chip} onClick={onClick}>{children}</button>
@@ -660,7 +671,7 @@ export default function MusicScreen() {
               {page.missing.map((m) => (
                 <a
                   key={m.geniusUrl}
-                  href={player === "apple" ? m.geniusUrl : playerSearchUrl(player, `${m.title.replace(/\s*[(\[].*?[)\]]\s*/g, " ").trim()} ${m.artist.replace(/\s*[(\[].*?[)\]]\s*/g, " ").trim()}`, country)}
+                  href={player === "apple" ? m.geniusUrl : playerSearchUrl(player, `${m.title.replace(/\s*[(\[].*?[)\]]\s*/g, " ").trim()} ${m.artist.replace(/\s*[(\[].*?[)\]]\s*/g, " ").trim()}`, linkCountry)}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -676,7 +687,7 @@ export default function MusicScreen() {
             </div>
           )}
           {page && !loading && term && !page.lyrics && (
-            <a className={s.more} href={playerSearchUrl(player, term, country)} target="_blank" rel="noreferrer">
+            <a className={s.more} href={playerSearchUrl(player, term, linkCountry)} target="_blank" rel="noreferrer">
               찾는 곡이 없나요? {playerLabel}에서 “{term}” 검색 ↗
             </a>
           )}
@@ -782,10 +793,15 @@ export default function MusicScreen() {
                   </button>
                 ))}
               </div>
-              {player === "apple" && (
-                <p className={s.muted}>
-                  ▶를 눌렀는데 “항목을 사용할 수 없음”이 뜨면 Apple Music (검색)을 선택하세요. 한국 카탈로그에서 같은 곡을 검색해 엽니다.
-                </p>
+              {isApple && (
+                <>
+                  <p className={s.muted}>
+                    Apple Music 계정 국가 — ▶에서 “항목을 사용할 수 없음 · 국가 또는 지역”이 뜨면 계정 국가와 다른 것입니다. 아이폰 설정 › 내 이름 › 미디어 및 구입 항목 › 계정 보기 › 국가/지역에서 확인하세요.
+                  </p>
+                  <div className={s.chips}>
+                    {(Object.keys(COUNTRY_LABEL) as Country[]).map((c) => chip(`sf-${c}`, storefront === c, () => chooseStorefront(c), COUNTRY_LABEL[c]))}
+                  </div>
+                </>
               )}
               {player !== "apple" && (
                 <p className={s.muted}>
