@@ -91,3 +91,29 @@ export function mockGoogleSearch(q: string, lat = 35.6895, lng = 139.6917): Plac
       };
     });
 }
+
+/** MATZIP_MOCK=1 지역 검색 샘플 (리뷰 적은 곳·다른 지역 섞어서 거르기 확인용) */
+export function mockRegionSearch(region: string, q: string): PlaceCandidate[] {
+  const word = q || "맛집";
+  const rows: [string, string, number, number, number, number][] = [
+    [`샘플 ${word} 본점`, `대한민국 경기도 ${region} 수택동 1`, 4.6, 320, 37.5943, 127.1296],
+    [`샘플 손${word}`, `대한민국 경기도 ${region} 인창동 2`, 4.2, 85, 37.6035, 127.1418],
+    [`샘플 ${word} 리뷰적음`, `대한민국 경기도 ${region} 교문동 3`, 5.0, 3, 37.5986, 127.1355],
+    [`샘플 ${word} 옆동네`, "대한민국 경기도 남양주시 다산동 5", 4.8, 900, 37.6123, 127.1556],
+    [`샘플 ${word} 갈매점`, `대한민국 경기도 ${region} 갈매동 6`, 4.4, 140, 37.6347, 127.1146],
+  ];
+  return rows.map(([name, address, rating, ratingCount, lat, lng], i) => ({
+    kakaoId: `g:mock-r${i + 1}`,
+    name,
+    category: q || "음식점",
+    categoryPath: q || "음식점",
+    address,
+    roadAddress: address.replace("대한민국 ", ""),
+    phone: "",
+    lat,
+    lng,
+    kakaoUrl: "https://maps.google.com/",
+    source: "google" as const,
+    info: { ...mockInfo(""), googleName: name, rating, ratingCount, reviews: undefined },
+  }));
+}

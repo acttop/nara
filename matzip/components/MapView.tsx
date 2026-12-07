@@ -100,9 +100,12 @@ export function MapView({
   pins,
   selectedId,
   onSelect,
+  focus = "here",
 }: {
   here: Coords | null;
   radius?: number;
+  /** 처음 화면 맞춤 기준. here: 내 위치 가운데 / pins: 모든 핀이 보이게 (지역 검색) */
+  focus?: "here" | "pins";
   pins: MapPin[];
   selectedId?: string | null;
   onSelect: (id: string) => void;
@@ -116,7 +119,7 @@ export function MapView({
   onSelectRef.current = onSelect;
   // 버튼은 지도 만들 때 한 번 붙이므로, 항상 최신 위치·핀으로 맞추도록 참조로 호출
   const fitRef = useRef(() => {});
-  fitRef.current = () => fitView();
+  fitRef.current = () => fitView("here");
 
   // 지도 생성 (브라우저에서만 Leaflet 로드)
   useEffect(() => {
@@ -180,10 +183,10 @@ export function MapView({
         .addTo(g);
     }
     // 결과가 바뀔 때만 화면 맞춤 (선택만 바뀌면 그대로)
-    const key = pins.map((p) => p.id).join(",") + (here ? `@${here.lat},${here.lng}` : "") + `r${radius ?? ""}`;
+    const key = pins.map((p) => p.id).join(",") + (here ? `@${here.lat},${here.lng}` : "") + `r${radius ?? ""}${focus}`;
     if (key !== fitKey.current) {
       fitKey.current = key;
-      fitView();
+      fitView(focus);
     }
   }
 
@@ -191,13 +194,13 @@ export function MapView({
    * 화면 맞춤. 내 위치를 알면 항상 내 위치를 가운데에 둔다.
    * - 검색 반경이 있으면 반경 원이 꼭 맞게 (예: 500m → 지름 1km 범위)
    * - 반경이 없으면(내 맛집) 가까운 맛집 5곳이 보이는 만큼, 최소 600m·최대 4km 범위
-   * - 내 위치를 모르면 모든 핀이 보이게
+   * - 내 위치를 모르거나 지역 검색(mode pins)이면 모든 핀이 보이게 (◎ 버튼은 항상 내 위치로)
    */
-  function fitView() {
+  function fitView(mode: "here" | "pins") {
     const mod = L.current;
     const m = map.current;
     if (!mod || !m) return;
-    if (here) {
+    if (here && (mode === "here" || pins.length === 0)) {
       const c = mod.latLng(here.lat, here.lng);
       let span: number;
       if (radius) span = radius * 2;

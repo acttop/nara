@@ -177,6 +177,14 @@ function toInfo(g: GPlace): PlaceInfo {
 }
 
 async function googlePost(path: string, fieldMask: string, body: unknown): Promise<GPlace[]> {
+  return (await googlePostRaw(path, fieldMask, body)).places ?? [];
+}
+
+async function googlePostRaw(
+  path: string,
+  fieldMask: string,
+  body: unknown,
+): Promise<{ places?: GPlace[]; nextPageToken?: string }> {
   const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
   if (!key) throw new UpstreamError("google", 500, "GOOGLE_PLACES_API_KEY 미설정");
   const res = await fetch(`https://places.googleapis.com/v1/${path}`, {
@@ -192,7 +200,7 @@ async function googlePost(path: string, fieldMask: string, body: unknown): Promi
     err.hint = googleErrorHint(res.status, text);
     throw err;
   }
-  return ((await res.json()) as { places?: GPlace[] }).places ?? [];
+  return (await res.json()) as { places?: GPlace[]; nextPageToken?: string };
 }
 
 /** Google 장소 → 앱 공통 후보 형식 (kakaoId = "g:<placeId>") */
@@ -255,6 +263,34 @@ export async function googleSearch(opts: {
   }
   const items = places.filter((g) => g.location).map((g) => toCandidate(g, from));
   return from ? items.sort((a, b) => (a.distanceM ?? 0) - (b.distanceM ?? 0)) : items;
+}
+
+/**
+ * 지역 + 음식 종류 검색 (거리 제한 없음). Google Text Search 1회, 최대 20곳.
+ * 예) region "구리시", query "칼국수", minRating 4 → "구리시 칼국수" 중 ★4.0 이상
+ * - pageToken: 이전 응답의 nextPageToken으로 다음 20곳 (Google 최대 60곳)
+ * - from: 내 위치(거리 표시용, 검색 범위에는 영향 없음)
+ */
+export async function googleRegionSearch(opts: {
+  region: string;
+  query: string;
+  type: "restaurant" | "cafe";
+  minRating: number;
+  pageToken?: string;
+  from?: { lat: number; lng: number };
+}): Promise<{ items: PlaceCandidate[]; nextPageToken?: string }> {
+  const word = opts.query || (opts.type === "cafe" ? "카페" : "맛집");
+  const r = await googlePostRaw("places:searchText", `${SEARCH_FIELDS},nextPageToken`, {
+    textQuery: `${opts.region} ${word}`,
+    languageCode: "ko",
+    regionCode: "KR",
+    pageSize: 20,
+    includedType: opts.type,
+    ...(opts.minRating > 0 ? { minRating: opts.minRating } : {}),
+    ...(opts.pageToken ? { pageToken: opts.pageToken } : {}),
+  });
+  const items = (r.places ?? []).filter((g) => g.location).map((g) => toCandidate(g, opts.from));
+  return { items, nextPageToken: r.nextPageToken };
 }
 
 /** 저장된 Google 장소의 영업정보 갱신 (장소 ID로 직접 조회, 리뷰 포함) */

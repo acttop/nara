@@ -16,6 +16,9 @@ const RADII = [500, 1000, 2000, 5000];
 const MIN_RATINGS = [0, 4.0, 4.3, 4.5];
 /** 평점 필터·정렬 시 자동으로 Google 평점을 확인할 개수 (한 번에) */
 const CHECK_STEP = 15;
+const RECENT_KEY = "matzip.recentRegions.v1";
+
+type RegionResult = { items: PlaceCandidate[]; source: string; nextPageToken?: string; dropped: number };
 
 export function NearbyTab({
   loc,
@@ -41,6 +44,22 @@ export function NearbyTab({
   const quota = useQuota();
   const [mode, setMode] = useState<"list" | "map">("list");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // 검색 범위: 내 주변(거리 반경) / 지역(거리 제한 없음, Google 평점 기준)
+  const [scope, setScope] = useState<"near" | "region">("near");
+  const [region, setRegion] = useState("");
+  const [recentRegions, setRecentRegions] = useState<string[]>([]);
+  const [nextToken, setNextToken] = useState<string | undefined>();
+  const [dropped, setDropped] = useState(0);
+  const [searchedRegion, setSearchedRegion] = useState("");
+  const [moreLoading, setMoreLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      setRecentRegions(JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"));
+    } catch {
+      /* 무시 */
+    }
+  }, []);
 
   const abroad = loc.coords != null && !isInKorea(loc.coords);
 
@@ -65,11 +84,97 @@ export function NearbyTab({
         : `위치를 갱신했습니다 · ${formatDistance(moved)} 이동`,
     );
     setTimeout(() => setToast(""), 2500);
-    if (items) void search();
+    if (items && scope === "near") void search();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.loading, loc.updatedAt]);
 
+  /** 지역 검색 요청. 예) /api/region-search?region=구리시&q=칼국수&minRating=4 */
+  const regionUrl = (r: string, rating: number, pageToken?: string) => {
+    const sp = new URLSearchParams({ region: r, q: q.trim(), minRating: String(rating), type });
+    if (loc.coords) {
+      sp.set("lat", String(loc.coords.lat));
+      sp.set("lng", String(loc.coords.lng));
+    }
+    if (pageToken) sp.set("pageToken", pageToken);
+    return `/api/region-search?${sp}`;
+  };
+
+  const searchRegion = async (rating = minRating) => {
+    const r = region.trim();
+    if (!r) {
+      setError("지역을 입력해 주세요. 예) 구리시, 강남역, 성수동");
+      return;
+    }
+    if (remaining(quota) <= 0) {
+      setError("오늘 Google 호출 한도를 모두 썼습니다. 내일 다시 시도하거나 설정에서 한도를 늘려 주세요.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api<RegionResult>(regionUrl(r, rating));
+      setItems(res.items);
+      setSource("google");
+      setNextToken(res.nextPageToken);
+      setDropped(res.dropped);
+      setSearchedRegion(r);
+      setSelectedId(null);
+      setSortBy("rating");
+      const recent = [r, ...recentRegions.filter((x) => x !== r)].slice(0, 6);
+      setRecentRegions(recent);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadMoreRegion = async () => {
+    if (!nextToken || remaining(quota) <= 0) return;
+    setMoreLoading(true);
+    try {
+      const res = await api<RegionResult>(regionUrl(searchedRegion, minRating, nextToken));
+      setItems((prev) => {
+        const seen = new Set((prev ?? []).map((c) => c.kakaoId));
+        return [...(prev ?? []), ...res.items.filter((c) => !seen.has(c.kakaoId))];
+      });
+      setNextToken(res.nextPageToken);
+      setDropped((n) => n + res.dropped);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setMoreLoading(false);
+    }
+  };
+
+  const switchScope = (s: "near" | "region") => {
+    if (s === scope) return;
+    setScope(s);
+    setItems(null);
+    setError("");
+    setNextToken(undefined);
+    setSelectedId(null);
+    // 지역 검색은 기본 ★4.0 이상
+    if (s === "region") {
+      if (minRating === 0) setMinRating(4.0);
+      setSortBy("rating");
+    } else setSortBy("distance");
+  };
+
+  // 지역 검색 중 평점 기준을 바꾸면 그 기준으로 다시 검색 (Google이 기준 이상만 돌려줌)
+  const firstRating = useRef(true);
+  useEffect(() => {
+    if (firstRating.current) {
+      firstRating.current = false;
+      return;
+    }
+    if (scope === "region" && items && searchedRegion) void searchRegion(minRating);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [minRating]);
+
   const search = async () => {
+    if (scope === "region") return searchRegion();
     if (!loc.coords && !q.trim()) {
       setError("현재 위치를 가져오는 중입니다. 위치 권한을 허용하거나 검색어를 입력해 주세요.");
       return;
@@ -178,6 +283,15 @@ export function NearbyTab({
         </button>
       </div>
 
+      <div className="segmented scope-toggle" role="group" aria-label="검색 범위">
+        <button type="button" className={scope === "near" ? "on" : ""} onClick={() => switchScope("near")}>
+          📍 내 주변
+        </button>
+        <button type="button" className={scope === "region" ? "on" : ""} onClick={() => switchScope("region")}>
+          🗺️ 지역 검색
+        </button>
+      </div>
+
       <form
         className="search-form"
         onSubmit={(e) => {
@@ -185,11 +299,22 @@ export function NearbyTab({
           void search();
         }}
       >
+        {scope === "region" && (
+          <input
+            className="region-input"
+            value={region}
+            enterKeyHint="search"
+            aria-label="지역"
+            placeholder="지역 (예: 구리시)"
+            onChange={(e) => setRegion(e.target.value)}
+          />
+        )}
         <input
           type="search"
           value={q}
           enterKeyHint="search"
-          placeholder="국밥, 파스타… (비우면 주변 전체)"
+          aria-label="음식 종류"
+          placeholder={scope === "region" ? "음식 (예: 칼국수, 비우면 전체)" : "국밥, 파스타… (비우면 주변 전체)"}
           onChange={(e) => setQ(e.target.value)}
         />
         <button type="submit" className="btn primary" disabled={loading}>{loading ? "검색 중" : "검색"}</button>
@@ -202,6 +327,7 @@ export function NearbyTab({
             </button>
           ))}
         </div>
+        {scope === "near" && (
         <div className="segmented small">
           {RADII.map((r) => (
             <button key={r} type="button" className={radius === r ? "on" : ""} onClick={() => setRadius(r)}>
@@ -209,7 +335,17 @@ export function NearbyTab({
             </button>
           ))}
         </div>
+        )}
       </div>
+      {scope === "region" && recentRegions.length > 0 && (
+        <div className="chips scroll recent-regions" aria-label="최근 지역">
+          {recentRegions.map((r) => (
+            <button key={r} type="button" className={region === r ? "chip on" : "chip"} onClick={() => setRegion(r)}>
+              {r}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="filters">
         <div className="segmented small" role="group" aria-label="Google 평점 필터">
@@ -231,7 +367,8 @@ export function NearbyTab({
         <div className="list-head">
           <span className="muted small">
             {minRating > 0 ? `${view?.length ?? 0}/${items.length}곳` : `${items.length}곳`} ·{" "}
-            {sortBy === "rating" ? "평점순" : "거리순"} · 출처 {source === "google" ? "Google Places" : "카카오 로컬"}
+            {sortBy === "rating" ? "평점순" : "거리순"} ·{" "}
+            {scope === "region" ? `${searchedRegion} · 리뷰 10개 이상` : `출처 ${source === "google" ? "Google Places" : "카카오 로컬"}`}
           </span>
           <span className="row" style={{ gap: 6 }}>
             {mode === "list" && items.length > 0 && source !== "google" && !ratingMode && (
@@ -263,7 +400,13 @@ export function NearbyTab({
           {remaining(quota) <= 0 && <span className="error-text"> · 오늘 Google 호출 한도 소진</span>}
         </div>
       )}
-      {items?.length === 0 && <Empty>조건에 맞는 식당이 없습니다. 반경을 넓혀 보세요.</Empty>}
+      {items?.length === 0 && (
+        <Empty>
+          {scope === "region"
+            ? `${searchedRegion}에서 조건에 맞는 곳이 없습니다. 평점 기준을 낮추거나 지역을 넓혀 보세요.${dropped ? ` (리뷰 10개 미만·다른 지역 ${dropped}곳 제외)` : ""}`
+            : "조건에 맞는 식당이 없습니다. 반경을 넓혀 보세요."}
+        </Empty>
+      )}
       {items && items.length > 0 && view?.length === 0 && pending === 0 && (
         <Empty>
           Google 평점 ★{minRating.toFixed(1)} 이상인 곳이 없습니다.
@@ -272,14 +415,23 @@ export function NearbyTab({
       )}
       {!items && !loading && (
         <Empty>
-          검색어 없이 <b>검색</b>을 누르면 지금 위치 주변 식당을 거리순으로 보여드립니다.
+          {scope === "region" ? (
+            <>
+              <b>지역</b>과 <b>음식</b>을 넣고 검색하면 거리와 상관없이 Google 평점 높은 순으로 보여드립니다. 예) 구리시 + 칼국수
+            </>
+          ) : (
+            <>
+              검색어 없이 <b>검색</b>을 누르면 지금 위치 주변 식당을 거리순으로 보여드립니다.
+            </>
+          )}
         </Empty>
       )}
       {mode === "map" && view && view.length > 0 && (
         <>
           <MapView
             here={loc.coords}
-            radius={q.trim() ? undefined : radius}
+            radius={scope === "region" || q.trim() ? undefined : radius}
+            focus={scope === "region" ? "pins" : "here"}
             pins={view.map((c, i) => {
               const r = ratingOf(c);
               return {
@@ -333,6 +485,11 @@ export function NearbyTab({
           />
         ))}
       </ul>
+      {scope === "region" && items && nextToken && (
+        <button type="button" className="btn ghost more-btn" onClick={loadMoreRegion} disabled={moreLoading || remaining(quota) <= 0}>
+          {moreLoading ? "불러오는 중…" : "20곳 더 보기 (Google 1회)"}
+        </button>
+      )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
