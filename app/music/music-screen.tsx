@@ -777,11 +777,16 @@ export default function MusicScreen() {
                 {PLAYER_KEYS.map((k) => (
                   <button key={k} role="radio" aria-checked={player === k} className={player === k ? s.playerOn : undefined} onClick={() => choosePlayer(k)}>
                     <span>{PLAYERS[k].label}</span>
-                    <small>{k === "apple" ? "곡으로 바로 열기" : PLAYERS[k].app ? "앱에서 검색 결과 열기" : "웹에서 검색 결과 열기"}</small>
+                    <small>{k === "apple" ? "곡으로 바로 열기" : k === "appleSearch" ? "“사용할 수 없음”이 뜰 때: 검색 결과로 열기" : PLAYERS[k].app ? "앱에서 검색 결과 열기" : "웹에서 검색 결과 열기"}</small>
                     {player === k && <Icon d={I.check} size={18} />}
                   </button>
                 ))}
               </div>
+              {player === "apple" && (
+                <p className={s.muted}>
+                  ▶를 눌렀는데 “항목을 사용할 수 없음”이 뜨면 Apple Music (검색)을 선택하세요. 한국 카탈로그에서 같은 곡을 검색해 엽니다.
+                </p>
+              )}
               {player !== "apple" && (
                 <p className={s.muted}>
                   {playerLabel}에서는 곡 번호 연동이 없어 “제목 + 아티스트”로 검색한 화면이 열립니다. 첫 번째 결과를 눌러 재생하세요.

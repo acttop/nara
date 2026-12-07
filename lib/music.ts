@@ -26,6 +26,7 @@ export interface MusicItem {
   trackCount?: number;
   explicit?: boolean;
   unavailable?: boolean; // 선택한 국가의 Apple Music에서 제공되지 않음
+  unverified?: boolean; // 현지 카탈로그 확인 실패: 곡 링크 대신 검색으로 연다
   lyricsUrl?: string; // 가사 검색으로 찾은 경우 Genius 가사 페이지
 }
 
@@ -139,6 +140,8 @@ interface PlayerDef {
 }
 export const PLAYERS = {
   apple: { label: "Apple Music", app: true, search: (q: string, c: string) => `https://music.apple.com/${c}/search?term=${q}` },
+  // 곡 ID 링크가 "항목을 사용할 수 없음"으로 막힐 때: 같은 곡을 한국 카탈로그 검색으로 찾는다
+  appleSearch: { label: "Apple Music (검색)", app: true, search: (q: string, c: string) => `https://music.apple.com/${c}/search?term=${q}` },
   youtube: { label: "YouTube Music", app: true, search: (q: string) => `https://music.youtube.com/search?q=${q}` },
   spotify: { label: "Spotify", app: true, search: (q: string) => `https://open.spotify.com/search/${q}` },
   melon: { label: "멜론", app: true, search: (q: string) => `https://m.app.melon.com/search/searchMcom.htm?s=${q}` },
@@ -159,7 +162,11 @@ export function searchTerm(it: Pick<MusicItem, "title" | "artist" | "type">): st
 
 /** 선택한 앱에서 이 곡을 여는 링크. Apple Music에 없는 곡(unavailable)도 다른 앱에서는 검색으로 연다 */
 export function playerUrl(player: Player, it: MusicItem, country: string): string | undefined {
-  if (player === "apple") return it.unavailable ? undefined : appleMusicAppUrl(it.url);
+  if (player === "apple") {
+    if (it.unavailable) return undefined;
+    if (it.unverified || !it.url) return PLAYER_DEFS.apple.search(encodeURIComponent(searchTerm(it)), country);
+    return appleMusicAppUrl(it.url);
+  }
   return PLAYER_DEFS[player].search(encodeURIComponent(searchTerm(it)), country);
 }
 

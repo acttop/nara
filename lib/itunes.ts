@@ -28,15 +28,21 @@ export async function localize(items: MusicItem[], country: Country): Promise<Mu
   const local = new Map<number, MusicItem>();
   for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) {
     const q = new URLSearchParams({ id: ids.slice(i, i + LOOKUP_CHUNK).join(","), country });
-    try {
-      for (const x of await itunes("/lookup", q)) {
-        const id = idOf(x);
-        if (id) local.set(id, x);
+    let found: MusicItem[] | null = null;
+    for (let attempt = 0; attempt < 2 && !found; attempt++) {
+      try {
+        found = await itunes("/lookup", q);
+      } catch (e) {
+        console.error(`[music] localize lookup failed (attempt ${attempt + 1}):`, e);
       }
-    } catch (e) {
-      // 현지화 실패 시 us 결과라도 보여준다
-      console.error("[music] localize lookup failed:", e);
-      return items.map((x) => ({ ...x, url: localizeUrl(x.url, country) }));
+    }
+    if (!found) {
+      // 현지 제공 여부를 확인하지 못함: 목록은 보여주되 ▶는 곡 링크 대신 검색으로 연다
+      return items.map((x) => ({ ...x, url: localizeUrl(x.url, country), unverified: true }));
+    }
+    for (const x of found) {
+      const id = idOf(x);
+      if (id) local.set(id, x);
     }
   }
   const out = items.map((x) => {
