@@ -164,11 +164,11 @@ export function searchTerm(it: Pick<MusicItem, "title" | "artist" | "type">): st
 /**
  * storefront: 사용자의 Apple Music 계정 국가. 계정 국가와 링크 국가(/kr/ 등)가 다르면
  * Apple Music 앱이 "항목을 사용할 수 없음 · 국가 또는 지역에서 사용할 수 없습니다"를 띄운다(2026-12 확인).
- * unavailable은 country 카탈로그 기준이므로 계정 국가가 다르면 숨기지 않는다.
+ * unavailable은 서버가 계정 국가 카탈로그 기준으로 표시한다(storefront 쿼리).
  */
 export function playerUrl(player: Player, it: MusicItem, country: string, storefront: string = country): string | undefined {
   if (player === "apple") {
-    if (it.unavailable && storefront === country) return undefined;
+    if (it.unavailable) return undefined;
     if (it.unverified || !it.url) return PLAYER_DEFS.apple.search(encodeURIComponent(searchTerm(it)), storefront);
     return appleMusicAppUrl(localizeUrl(it.url, storefront));
   }

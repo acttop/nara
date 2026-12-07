@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { COUNTRIES, catalogCountry, type Country, type MusicItem } from "@/lib/music";
-import { itunes, localize } from "@/lib/itunes";
+import { checkStorefront, itunes, localize, parseStorefront } from "@/lib/itunes";
 import { retryQueries } from "@/lib/lyrics";
 
 // 가사 한 구절로 곡 찾기
@@ -115,7 +115,8 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const key = `${country}:${q}`;
+  const storefront = parseStorefront(p.get("storefront"), country);
+  const key = `${country}:${storefront ?? ""}:${q}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return NextResponse.json(hit.body, { headers: { "x-cache": "hit" } });
 
@@ -146,7 +147,8 @@ export async function GET(request: NextRequest) {
         missing.push(c);
       }
     });
-    const items = store !== country && found.length ? await localize(found, country) : found;
+    let items = store !== country && found.length ? await localize(found, country) : found;
+    if (storefront && items.length) items = await checkStorefront(items, storefront);
     console.log(`[lyrics] -> genius ${candidates.length}, apple ${items.length}${retriedWith ? " (재검색으로 찾음)" : ""}`);
     const out = { items, missing, retriedWith };
     if (candidates.length) cache.set(key, { expires: Date.now() + TTL_MS, body: out });

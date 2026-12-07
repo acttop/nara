@@ -261,7 +261,8 @@ export default function MusicScreen() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(`${api}?${new URLSearchParams({ country, ...params })}`);
+      const sf: Record<string, string> = (player === "apple" || player === "appleSearch") && storefront !== country ? { storefront } : {};
+      const res = await fetch(`${api}?${new URLSearchParams({ country, ...sf, ...params })}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body?.message ?? "검색에 실패했습니다.");
       setHistory((h) => (drill && page ? [...h, page] : []));
@@ -447,7 +448,7 @@ export default function MusicScreen() {
   const playerLabel = PLAYERS[player].label;
   const isApple = player === "apple" || player === "appleSearch";
   const linkCountry = isApple ? storefront : country;
-  const appleOnlyMissing = (it: MusicItem) => player === "apple" && !!it.unavailable && storefront === country;
+  const appleOnlyMissing = (it: MusicItem) => player === "apple" && !!it.unavailable;
   const playInApp = (it: MusicItem) => {
     const href = playerUrl(player, it, country, storefront);
     return href ? (
@@ -641,7 +642,7 @@ export default function MusicScreen() {
                         {it.explicit && <span className={s.badge}>19</span>}
                       </div>
                       <div className={s.sub}>
-                        {appleOnlyMissing(it) ? "한국 Apple Music 미제공" : metaLine(it) || it.genre}
+                        {appleOnlyMissing(it) ? `${STOREFRONT_LABEL[storefront] ?? ""} Apple Music 미제공` : metaLine(it) || it.genre}
                       </div>
                     </div>
                     <div className={s.actions}>

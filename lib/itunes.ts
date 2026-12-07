@@ -60,3 +60,39 @@ export async function localize(items: MusicItem[], country: Country): Promise<Mu
   // 현지에서 들을 수 없는 항목은 뒤로
   return [...out.filter((x) => !x.unavailable), ...out.filter((x) => x.unavailable)];
 }
+
+/**
+ * Apple Music 계정 국가(storefront)가 검색 국가와 다를 때, 그 국가 카탈로그에 실제로 있는지 다시 확인한다.
+ * 예: 인도 계정에서 IU 곡 30개 중 6개만 인도 카탈로그에 있음(2026-12 확인) → 나머지는 unavailable.
+ * 제목은 검색 국가(한국어) 그대로 두고 링크만 계정 국가로 바꾼다.
+ */
+export async function checkStorefront(items: MusicItem[], storefront: string): Promise<MusicItem[]> {
+  const ids = [...new Set(items.map(idOf).filter(Boolean))] as number[];
+  const there = new Map<number, MusicItem>();
+  for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) {
+    const q = new URLSearchParams({ id: ids.slice(i, i + LOOKUP_CHUNK).join(","), country: storefront });
+    let found: MusicItem[] | null = null;
+    for (let attempt = 0; attempt < 2 && !found; attempt++) {
+      try {
+        found = await itunes("/lookup", q);
+      } catch (e) {
+        console.error(`[music] storefront lookup failed (attempt ${attempt + 1}):`, e);
+      }
+    }
+    if (!found) return items.map((x) => ({ ...x, url: localizeUrl(x.url, storefront), unavailable: false, unverified: true }));
+    for (const x of found) {
+      const id = idOf(x);
+      if (id) there.set(id, x);
+    }
+  }
+  const out = items.map((x) => {
+    const k = there.get(idOf(x)!);
+    return k ? { ...x, url: k.url ?? localizeUrl(x.url, storefront), unavailable: false } : { ...x, url: localizeUrl(x.url, storefront), unavailable: true };
+  });
+  return [...out.filter((x) => !x.unavailable), ...out.filter((x) => x.unavailable)];
+}
+
+/** storefront 쿼리값 검증: 두 글자 국가 코드만, 검색 국가와 같으면 null */
+export function parseStorefront(v: string | null, country: string): string | null {
+  return v && /^[a-z]{2}$/.test(v) && v !== country ? v : null;
+}

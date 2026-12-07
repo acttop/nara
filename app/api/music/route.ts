@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { COUNTRIES, ENTITIES, catalogCountry, type Country, type Entity, type MusicItem } from "@/lib/music";
-import { UpstreamError, itunes, localize } from "@/lib/itunes";
+import { UpstreamError, checkStorefront, itunes, localize, parseStorefront } from "@/lib/itunes";
 
 // 브라우저에서 itunes.apple.com을 직접 호출하면 iOS Safari에서 차단되므로 서버에서 중계한다.
 // GET /api/music?mode=search&term=아이유&entity=song&country=kr&limit=50
@@ -55,7 +55,8 @@ export async function GET(request: NextRequest) {
     return bad("mode는 search 또는 lookup이어야 합니다.");
   }
 
-  const key = `${country}:${path}?${q}`;
+  const storefront = parseStorefront(p.get("storefront"), country);
+  const key = `${country}:${storefront ?? ""}:${path}?${q}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) {
     return NextResponse.json({ items: hit.items }, { headers: { "x-cache": "hit" } });
@@ -68,6 +69,7 @@ export async function GET(request: NextRequest) {
     if (q.get("country") !== country && items.length) {
       items = await localize(items, country);
     }
+    if (storefront && items.length) items = await checkStorefront(items, storefront);
     console.log(`[music] ${path} ${q.get("term") ?? q.get("id")} (${country}) -> ${items.length}`);
     if (items.length) cache.set(key, { expires: Date.now() + TTL_MS, items }); // 빈 결과는 캐시하지 않음
     if (cache.size > 300) {
