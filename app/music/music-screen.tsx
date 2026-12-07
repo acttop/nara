@@ -38,6 +38,8 @@ const ENTITY_TABS: { value: Tab; label: string }[] = [
   { value: "lyrics", label: "가사" },
 ];
 const COUNTRY_LABEL: Record<Country, string> = { kr: "한국", us: "미국", jp: "일본", gb: "영국" };
+// Apple Music 계정 국가(링크의 국가 경로). 검색 카탈로그 국가와 별개라 더 많은 국가를 둔다
+const STOREFRONT_LABEL: Record<string, string> = { ...COUNTRY_LABEL, in: "인도" };
 const SORT_LABEL: Record<Sort, string> = { relevance: "관련도순", newest: "최신순", oldest: "오래된 순", title: "제목순" };
 const PRESETS = ["아이유", "NewJeans", "비 오는 날", "드라이브", "재즈 피아노", "90년대 발라드"];
 
@@ -98,7 +100,7 @@ export default function MusicScreen() {
   // 검색
   const [term, setTerm] = useState("");
   const [entity, setEntity] = useState<Tab>("song");
-  const [country, setCountry] = useState<Country>("kr");
+  const [country, setCountry] = useState<string>("kr");
   const [page, setPage] = useState<Page | null>(null);
   const [history, setHistory] = useState<Page[]>([]);
   const [loading, setLoading] = useState(false);
@@ -117,7 +119,7 @@ export default function MusicScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const [player, setPlayer] = useState<Player>("apple");
-  const [storefront, setStorefront] = useState<Country>("kr");
+  const [storefront, setStorefront] = useState<string>("kr");
   const [toast, setToast] = useState("");
   // 미리듣기
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -139,7 +141,7 @@ export default function MusicScreen() {
     const savedPlayer = load<string>(LS_PLAYER, "apple");
     if (savedPlayer in PLAYERS) setPlayer(savedPlayer as Player);
     const savedStorefront = load<string>(LS_STOREFRONT, "kr");
-    if (savedStorefront in COUNTRY_LABEL) setStorefront(savedStorefront as Country);
+    if (savedStorefront in STOREFRONT_LABEL) setStorefront(savedStorefront);
     setDeleted(load<Record<string, number>>(LS_DELETED, {}));
     setSyncCode(load<string>(LS_SYNC, ""));
     loadedRef.current = true;
@@ -459,10 +461,10 @@ export default function MusicScreen() {
     save(LS_PLAYER, p);
     flash(`재생 앱: ${PLAYERS[p].label}`);
   }
-  function chooseStorefront(c: Country) {
+  function chooseStorefront(c: string) {
     setStorefront(c);
     save(LS_STOREFRONT, c);
-    flash(`Apple Music 계정 국가: ${COUNTRY_LABEL[c]}`);
+    flash(`Apple Music 계정 국가: ${STOREFRONT_LABEL[c]}`);
   }
   const chip = (key: string, on: boolean, onClick: () => void, children: ReactNode) => (
     <button key={key} className={on ? `${s.chip} ${s.chipOn}` : s.chip} onClick={onClick}>{children}</button>
@@ -799,7 +801,7 @@ export default function MusicScreen() {
                     Apple Music 계정 국가 — ▶에서 “항목을 사용할 수 없음 · 국가 또는 지역”이 뜨면 계정 국가와 다른 것입니다. 아이폰 설정 › 내 이름 › 미디어 및 구입 항목 › 계정 보기 › 국가/지역에서 확인하세요.
                   </p>
                   <div className={s.chips}>
-                    {(Object.keys(COUNTRY_LABEL) as Country[]).map((c) => chip(`sf-${c}`, storefront === c, () => chooseStorefront(c), COUNTRY_LABEL[c]))}
+                    {Object.keys(STOREFRONT_LABEL).map((c) => chip(`sf-${c}`, storefront === c, () => chooseStorefront(c), STOREFRONT_LABEL[c]))}
                   </div>
                 </>
               )}
