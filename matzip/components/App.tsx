@@ -10,10 +10,12 @@ import { MyListTab } from "./MyListTab";
 import { NearbyTab } from "./NearbyTab";
 import { PlaceSheet } from "./PlaceSheet";
 import { SettingsTab } from "./SettingsTab";
+import { VisitsTab } from "./VisitsTab";
 
-type Tab = "mine" | "nearby" | "link" | "settings";
+type Tab = "mine" | "visits" | "nearby" | "link" | "settings";
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "mine", label: "내 맛집", icon: "⭐" },
+  { key: "visits", label: "방문기록", icon: "📒" },
   { key: "nearby", label: "주변", icon: "📍" },
   { key: "link", label: "링크", icon: "🔗" },
   { key: "settings", label: "설정", icon: "⚙️" },
@@ -21,6 +23,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
 
 const TITLES: Record<Tab, string> = {
   mine: "나의 맛집",
+  visits: "방문 기록",
   nearby: "내 주변 맛집",
   link: "링크로 추가",
   settings: "설정",
@@ -89,6 +92,7 @@ export function App() {
       </header>
       <main>
         {tab === "mine" && <MyListTab here={loc.coords} openSheet={openSheet} />}
+        {tab === "visits" && <VisitsTab openSheet={openSheet} />}
         {tab === "nearby" && <NearbyTab loc={loc} openSheet={openSheet} />}
         {tab === "link" && <AddLinkTab here={loc.coords} initialText={shared} openSheet={openSheet} />}
         {tab === "settings" && <SettingsTab />}

@@ -4,7 +4,7 @@ import { api } from "@/lib/client";
 import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { todayWeekdayTextIndex } from "@/lib/hours";
 import { sharePlaces } from "@/lib/share";
-import { patchPlace, removePlace, upsertPlace, usePlaces } from "@/lib/store";
+import { patchInfo, removePlace, upsertPlace, usePlaces } from "@/lib/store";
 import { COMMON_KINDS, kindOf } from "@/lib/kind";
 import type { PlaceInfo, SavedPlace } from "@/lib/types";
 import { PhotoPicker, PhotoThumb, PhotoViewer } from "./Photos";
@@ -142,7 +142,7 @@ export function PlaceSheet({
     try {
       const info = await fetchPlaceInfo(d);
       setD((x) => ({ ...x, info }));
-      if (!isNew) patchPlace(d.id, { info });
+      if (!isNew) patchInfo(d.id, info);
       setInfoState("idle");
     } catch (e) {
       setInfoError((e as Error).message);
@@ -156,19 +156,26 @@ export function PlaceSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** 방문 기록 입력칸에 쓰다 만 내용(메모·사진, 또는 오늘이 아닌 날짜)이 있는지 */
+  const visitPending = visitNote.trim() !== "" || visitPhotos.length > 0 || visitDate !== today();
+
+  const withVisit = (x: SavedPlace): SavedPlace => {
+    const newVisit = { date: visitDate, note: visitNote.trim(), photos: visitPhotos };
+    const visits = [newVisit, ...x.visits].sort((a, b) => b.date.localeCompare(a.date));
+    return { ...x, visits, status: "visited" };
+  };
+
+  // [방문 기록 추가]를 누르지 않고 [저장]만 눌러도 입력한 방문 기록이 빠지지 않게 함께 저장
   const save = () => {
-    upsertPlace(d);
+    upsertPlace(visitPending ? withVisit(d) : d);
     onClose();
   };
 
   const addVisit = () => {
-    const newVisit = { date: visitDate, note: visitNote.trim(), photos: visitPhotos };
-    const visits = [newVisit, ...d.visits].sort((a, b) =>
-      b.date.localeCompare(a.date),
-    );
-    setD((x) => ({ ...x, visits, status: "visited" }));
+    setD(withVisit);
     setVisitNote("");
     setVisitPhotos([]);
+    setVisitDate(today());
   };
 
   /** i번째 방문 기록의 사진 목록 변경 (저장 버튼을 눌러야 확정) */
@@ -361,6 +368,9 @@ export function PlaceSheet({
                 </li>
               ))}
             </ul>
+            {visitPending && (
+              <p className="muted tiny">입력한 방문 기록은 [저장]을 누르면 함께 저장됩니다.</p>
+            )}
             {d.visits.some((v) => v.photos?.length) && (
               <p className="muted tiny">사진 추가·삭제 후 상단 [저장]을 눌러야 반영됩니다.</p>
             )}

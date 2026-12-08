@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { openStatus } from "@/lib/hours";
 import { sharePlaces } from "@/lib/share";
-import { patchPlace, usePlaces } from "@/lib/store";
+import { patchInfo, usePlaces } from "@/lib/store";
 import { remaining, useQuota } from "@/lib/quota";
 import { fetchPlaceInfo } from "./PlaceSheet";
 import { Directions } from "./Directions";
@@ -61,7 +61,7 @@ export function MyListTab({
       targets.map(async (p) => {
         try {
           const info = await fetchPlaceInfo(p);
-          if (info) patchPlace(p.id, { info });
+          if (info) patchInfo(p.id, info);
         } catch {
           /* 개별 실패는 무시 (상세 화면에서 다시 조회 가능) */
         } finally {

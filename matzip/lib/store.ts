@@ -152,6 +152,14 @@ export function patchPlace(id: string, patch: Partial<SavedPlace>) {
   markDirty([id]);
 }
 
+/**
+ * Google 영업정보·평점만 갱신. 언제든 다시 받을 수 있는 정보라 수정 시각을 바꾸지 않고 백업 대상으로도 표시하지 않는다.
+ * (예전에는 수정 시각을 바꿔서, 다른 기기에서 평점만 새로 받아도 그 기기의 옛 기록이 클라우드의 새 방문 기록을 덮어쓸 수 있었음)
+ */
+export function patchInfo(id: string, info: SavedPlace["info"]) {
+  write(read().map((x) => (x.id === id ? { ...x, info } : x)));
+}
+
 export function removePlace(id: string) {
   write(read().filter((p) => p.id !== id));
   markDirty([id], true);
