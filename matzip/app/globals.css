@@ -338,3 +338,13 @@ ol { padding-left: 20px; margin: 4px 0; }
 .btn.danger-btn { width: 100%; margin-top: 12px; color: #e5484d; }
 .visit-date-input { flex: none; width: 140px; padding: 6px 8px; font-size: 14px; }
 .visit-note-input { min-width: 0; padding: 6px 8px; font-size: 14px; }
+/* 방문기록 카드: 사진은 카드 아래쪽에 가로 꽉 차게 */
+.visit-card { flex-wrap: wrap; }
+.visit-card .card-main { flex: 1; min-width: 0; }
+.gallery { flex-basis: 100%; display: grid; gap: 4px; margin-top: 4px; border-radius: 12px; overflow: hidden; }
+.gallery.one { grid-template-columns: 1fr; }
+.gallery.one .gallery-tile { aspect-ratio: 4 / 3; }
+.gallery.two { grid-template-columns: 1fr 1fr; }
+.gallery.many { grid-template-columns: repeat(3, 1fr); }
+.gallery-tile { position: relative; aspect-ratio: 1; border: 0; padding: 0; cursor: pointer; background: var(--border) center / cover no-repeat; }
+.gallery-more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); color: #fff; font: 700 20px/1 -apple-system, sans-serif; }

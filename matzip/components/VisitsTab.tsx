@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { usePlaces } from "@/lib/store";
 import { VisitSheet } from "./VisitSheet";
 import type { SavedPlace, Visit } from "@/lib/types";
-import { PhotoThumb, PhotoViewer } from "./Photos";
+import { PhotoGallery, PhotoViewer } from "./Photos";
 import { Empty, Stars } from "./ui";
 
 type Entry = { p: SavedPlace; v: Visit; i: number };
@@ -184,21 +184,14 @@ export function VisitsTab({
                         ) : (
                           <div className="muted small">메모 없음 · 눌러서 기록하기</div>
                         )}
-                        {(v.photos?.length ?? 0) > 0 && (
-                          <div className="thumbs" onClick={(e) => e.stopPropagation()}>
-                            {v.photos!.map((id, k) => (
-                              <PhotoThumb
-                                key={id}
-                                id={id}
-                                size={64}
-                                onClick={() =>
-                                  setViewer({ ids: v.photos!, start: k, caption: `${p.name} · ${v.date}` })
-                                }
-                              />
-                            ))}
-                          </div>
-                        )}
+
                       </div>
+                      {(v.photos?.length ?? 0) > 0 && (
+                        <PhotoGallery
+                          ids={v.photos!}
+                          onOpen={(k) => setViewer({ ids: v.photos!, start: k, caption: `${p.name} · ${v.date}` })}
+                        />
+                      )}
                     </li>
                   ))}
                 </ul>

@@ -18,6 +18,48 @@ export function PhotoThumb({ id, onClick, size = 64 }: { id: string; onClick?: (
   );
 }
 
+/**
+ * 카드 안 큰 사진 묶음. 장수에 따라 배치가 바뀜
+ * 예) 1장 → 가로 꽉 찬 4:3 한 장 / 2장 → 반반 / 3장 이상 → 3칸 격자, 6장 넘으면 마지막 칸에 "+N"
+ */
+export function PhotoGallery({ ids, onOpen }: { ids: string[]; onOpen: (index: number) => void }) {
+  const shown = ids.slice(0, 6);
+  const extra = ids.length - shown.length;
+  const cls = ids.length === 1 ? "one" : ids.length === 2 ? "two" : "many";
+  return (
+    <div className={`gallery ${cls}`}>
+      {shown.map((id, k) => (
+        <GalleryTile
+          key={id}
+          id={id}
+          // 1~2장은 크게 보이므로 원본 화질, 3장 이상은 미리보기 화질
+          kind={ids.length <= 2 ? "full" : "thumb"}
+          more={k === shown.length - 1 && extra > 0 ? extra : 0}
+          onClick={() => onOpen(k)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function GalleryTile({ id, kind, more, onClick }: { id: string; kind: "thumb" | "full"; more: number; onClick: () => void }) {
+  const url = usePhotoUrl(id, kind);
+  return (
+    <button
+      type="button"
+      className="gallery-tile"
+      style={{ backgroundImage: url ? `url(${url})` : undefined }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      aria-label={more ? `사진 ${more}장 더 보기` : "사진 크게 보기"}
+    >
+      {more > 0 && <span className="gallery-more">+{more}</span>}
+    </button>
+  );
+}
+
 /** 사진 선택 버튼. 아이폰에서는 [사진 보관함 / 사진 찍기 / 파일 선택] 메뉴가 뜬다. */
 export function PhotoPicker({ onAdd, label = "📷 사진" }: { onAdd: (ids: string[]) => void; label?: string }) {
   const input = useRef<HTMLInputElement>(null);
