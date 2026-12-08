@@ -6,7 +6,8 @@ import { todayWeekdayTextIndex } from "@/lib/hours";
 import { sharePlaces } from "@/lib/share";
 import { patchInfo, removePlace, upsertPlace, usePlaces } from "@/lib/store";
 import { COMMON_KINDS, kindOf } from "@/lib/kind";
-import type { PlaceInfo, SavedPlace } from "@/lib/types";
+import type { PlaceInfo, SavedPlace, Visit } from "@/lib/types";
+import { sortVisits } from "./VisitSheet";
 import { PhotoPicker, PhotoThumb, PhotoViewer } from "./Photos";
 import { GoogleRating, MenuLinks, OpenBadge, PriceTag, Stars } from "./ui";
 
@@ -167,7 +168,8 @@ export function PlaceSheet({
 
   // [방문 기록 추가]를 누르지 않고 [저장]만 눌러도 입력한 방문 기록이 빠지지 않게 함께 저장
   const save = () => {
-    upsertPlace(visitPending ? withVisit(d) : d);
+    const next = visitPending ? withVisit(d) : d;
+    upsertPlace({ ...next, visits: sortVisits(next.visits.map((v) => ({ ...v, note: v.note.trim() }))) });
     onClose();
   };
 
@@ -177,6 +179,10 @@ export function PlaceSheet({
     setVisitPhotos([]);
     setVisitDate(today());
   };
+
+  /** i번째 방문 기록 날짜·메모 수정 (저장 버튼을 눌러야 확정, 저장할 때 날짜순 정렬) */
+  const setVisit = (i: number, patch: Partial<Visit>) =>
+    setD((x) => ({ ...x, visits: x.visits.map((v, j) => (j === i ? { ...v, ...patch } : v)) }));
 
   /** i번째 방문 기록의 사진 목록 변경 (저장 버튼을 눌러야 확정) */
   const setVisitPhotoIds = (i: number, photos: string[]) =>
@@ -346,8 +352,20 @@ export function PlaceSheet({
               {d.visits.map((v, i) => (
                 <li key={`${v.date}-${i}`}>
                   <div className="visit-head">
-                    <span className="visit-date">{v.date}</span>
-                    <span className="grow">{v.note}</span>
+                    <input
+                      type="date"
+                      className="visit-date-input"
+                      aria-label="방문 날짜 수정"
+                      value={v.date}
+                      onChange={(e) => e.target.value && setVisit(i, { date: e.target.value })}
+                    />
+                    <input
+                      className="grow visit-note-input"
+                      aria-label="방문 메모 수정"
+                      value={v.note}
+                      placeholder="메모"
+                      onChange={(e) => setVisit(i, { note: e.target.value })}
+                    />
                     <button
                       type="button"
                       className="link-btn danger"
@@ -371,8 +389,8 @@ export function PlaceSheet({
             {visitPending && (
               <p className="muted tiny">입력한 방문 기록은 [저장]을 누르면 함께 저장됩니다.</p>
             )}
-            {d.visits.some((v) => v.photos?.length) && (
-              <p className="muted tiny">사진 추가·삭제 후 상단 [저장]을 눌러야 반영됩니다.</p>
+            {d.visits.length > 0 && (
+              <p className="muted tiny">기존 방문 기록의 날짜·메모·사진을 고친 뒤 상단 [저장]을 눌러야 반영됩니다.</p>
             )}
           </section>
 

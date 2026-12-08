@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { kindOf } from "@/lib/kind";
 import { usePlaces } from "@/lib/store";
+import { VisitSheet } from "./VisitSheet";
 import type { SavedPlace, Visit } from "@/lib/types";
 import { PhotoThumb, PhotoViewer } from "./Photos";
 import { Empty, Stars } from "./ui";
@@ -17,7 +17,9 @@ const dayLabel = (date: string) => {
 };
 
 /**
- * 방문 기록 탭: 방문 기록이 있는 맛집만, 방문한 날짜 최신순. 연도 → 월로 묶고, 최근 달만 펼쳐 둠
+ * 방문 기록 탭: 방문한 날짜 최신순. 연도 → 월로 묶고, 최근 달만 펼쳐 둠
+ * - 카드는 방문 내용(날짜·메모·사진) 중심, 맛집은 이름·내 평점만
+ * - 누르면 그 방문 기록 수정 화면
  * 예) 2026년 12월 → 12.8 (월) 면가명가 · 칼국수 맛있음 [사진]
  */
 export function VisitsTab({
@@ -32,6 +34,9 @@ export function VisitsTab({
     start: number;
     caption: string;
   } | null>(null);
+  // 수정 중인 방문 기록 (맛집 id + 몇 번째 방문)
+  const [editing, setEditing] = useState<{ id: string; i: number } | null>(null);
+  const editPlace = editing ? places.find((p) => p.id === editing.id) : undefined;
 
   const visited = places.filter((p) => p.visits.length > 0);
   const entries = useMemo(() => {
@@ -41,7 +46,7 @@ export function VisitsTab({
       .filter(
         ({ p, v }) =>
           !t ||
-          [p.name, v.note, kindOf(p), p.address]
+          [p.name, v.note]
             .join(" ")
             .toLowerCase()
             .includes(t),
@@ -102,7 +107,7 @@ export function VisitsTab({
       <input
         type="search"
         value={text}
-        placeholder="맛집 이름·메모 검색"
+        placeholder="맛집 이름·방문 메모 검색"
         aria-label="방문 기록 검색"
         onChange={(e) => setText(e.target.value)}
         style={{ margin: "10px 0" }}
@@ -166,41 +171,28 @@ export function VisitsTab({
                     <li
                       key={`${p.id}-${i}`}
                       className="place-card visit-card"
-                      onClick={() => openSheet(p, false)}
+                      onClick={() => setEditing({ id: p.id, i })}
                     >
                       <div className="visit-date-badge">{dayLabel(v.date)}</div>
                       <div className="card-main">
-                        <div className="title-row">
-                          <strong>{p.name}</strong>
-                          {p.myRating > 0 && (
-                            <Stars value={p.myRating} size={13} />
-                          )}
+                        <div className="visit-card-head">
+                          <span className="visit-place">{p.name}</span>
+                          {p.myRating > 0 && <Stars value={p.myRating} size={11} />}
                         </div>
-                        <div className="muted small">
-                          {kindOf(p) && (
-                            <span className="kind">{kindOf(p)}</span>
-                          )}
-                          {p.category}
-                          {p.visits.length > 1 &&
-                            ` · 총 ${p.visits.length}회 방문`}
-                        </div>
-                        {v.note && <div className="visit-note">{v.note}</div>}
+                        {v.note ? (
+                          <div className="visit-note">{v.note}</div>
+                        ) : (
+                          <div className="muted small">메모 없음 · 눌러서 기록하기</div>
+                        )}
                         {(v.photos?.length ?? 0) > 0 && (
-                          <div
-                            className="thumbs"
-                            onClick={(e) => e.stopPropagation()}
-                          >
+                          <div className="thumbs" onClick={(e) => e.stopPropagation()}>
                             {v.photos!.map((id, k) => (
                               <PhotoThumb
                                 key={id}
                                 id={id}
-                                size={56}
+                                size={64}
                                 onClick={() =>
-                                  setViewer({
-                                    ids: v.photos!,
-                                    start: k,
-                                    caption: `${p.name} · ${v.date}`,
-                                  })
+                                  setViewer({ ids: v.photos!, start: k, caption: `${p.name} · ${v.date}` })
                                 }
                               />
                             ))}
@@ -216,6 +208,18 @@ export function VisitsTab({
         </section>
       ))}
 
+      {editPlace && editing && (
+        <VisitSheet
+          key={`${editing.id}-${editing.i}`}
+          place={editPlace}
+          index={editing.i}
+          onClose={() => setEditing(null)}
+          onOpenPlace={() => {
+            setEditing(null);
+            openSheet(editPlace, false);
+          }}
+        />
+      )}
       {viewer && (
         <PhotoViewer
           ids={viewer.ids}
