@@ -100,7 +100,7 @@ export default function MusicScreen() {
   // 검색
   const [term, setTerm] = useState("");
   const [entity, setEntity] = useState<Tab>("song");
-  const [country, setCountry] = useState<string>("kr");
+  const country: string = "kr"; // 검색 카탈로그는 한국으로 고정 (한글 제목). 재생 링크 국가는 storefront 설정
   const [page, setPage] = useState<Page | null>(null);
   const [history, setHistory] = useState<Page[]>([]);
   const [loading, setLoading] = useState(false);
@@ -306,7 +306,7 @@ export default function MusicScreen() {
     return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
   }, [items]);
   const activeFilters =
-    (sort !== "relevance" ? 1 : 0) + (fromYear || toYear ? 1 : 0) + (genre ? 1 : 0) + (hideExplicit ? 1 : 0) + (country !== "kr" ? 1 : 0);
+    (sort !== "relevance" ? 1 : 0) + (fromYear || toYear ? 1 : 0) + (genre ? 1 : 0) + (hideExplicit ? 1 : 0);
 
   const visible = useMemo(() => {
     const list = items.filter((i) => {
@@ -332,7 +332,6 @@ export default function MusicScreen() {
     setToYear("");
     setHideExplicit(false);
     setSort("relevance");
-    setCountry("kr");
   }
 
   /* ── 미리듣기 ───────────────────────────────── */
@@ -602,14 +601,6 @@ export default function MusicScreen() {
                   <input id="f-from" inputMode="numeric" value={fromYear} onChange={(e) => setFromYear(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="부터" aria-label="시작 연도" />
                   <span>–</span>
                   <input id="f-to" inputMode="numeric" value={toYear} onChange={(e) => setToYear(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="까지" aria-label="끝 연도" />
-                </div>
-              </div>
-              <div className={s.fRow}>
-                <span className={s.fLabel}>스토어</span>
-                <div className={s.chips}>
-                  {(Object.keys(COUNTRY_LABEL) as Country[]).map((c) => (
-                    chip(c, country === c, () => setCountry(c), COUNTRY_LABEL[c])
-                  ))}
                 </div>
               </div>
               <div className={s.fFoot}>
