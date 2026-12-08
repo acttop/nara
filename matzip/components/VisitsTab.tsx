@@ -8,8 +8,8 @@ import { Empty, Stars } from "./ui";
 
 type Entry = { p: SavedPlace; v: Visit; i: number };
 
-/** "2026-12-08" → "2026년 12월" */
-const monthOf = (date: string) => `${date.slice(0, 4)}년 ${Number(date.slice(5, 7))}월`;
+/** "2026-12-08" → "2026-12" (월 묶음 키) */
+const monthKey = (date: string) => date.slice(0, 7);
 /** "2026-12-08" → "12.8 (화)" */
 const dayLabel = (date: string) => {
   const d = new Date(`${date}T00:00:00`);
@@ -17,31 +17,67 @@ const dayLabel = (date: string) => {
 };
 
 /**
- * 방문 기록 탭: 방문 기록이 있는 맛집만, 방문한 날짜 최신순 (월별로 묶음)
+ * 방문 기록 탭: 방문 기록이 있는 맛집만, 방문한 날짜 최신순. 연도 → 월로 묶고, 최근 달만 펼쳐 둠
  * 예) 2026년 12월 → 12.8 (월) 면가명가 · 칼국수 맛있음 [사진]
  */
-export function VisitsTab({ openSheet }: { openSheet: (p: SavedPlace, isNew: boolean) => void }) {
+export function VisitsTab({
+  openSheet,
+}: {
+  openSheet: (p: SavedPlace, isNew: boolean) => void;
+}) {
   const places = usePlaces();
   const [text, setText] = useState("");
-  const [viewer, setViewer] = useState<{ ids: string[]; start: number; caption: string } | null>(null);
+  const [viewer, setViewer] = useState<{
+    ids: string[];
+    start: number;
+    caption: string;
+  } | null>(null);
 
   const visited = places.filter((p) => p.visits.length > 0);
   const entries = useMemo(() => {
     const t = text.trim().toLowerCase();
     return places
       .flatMap((p) => p.visits.map((v, i) => ({ p, v, i })))
-      .filter(({ p, v }) => !t || [p.name, v.note, kindOf(p), p.address].join(" ").toLowerCase().includes(t))
+      .filter(
+        ({ p, v }) =>
+          !t ||
+          [p.name, v.note, kindOf(p), p.address]
+            .join(" ")
+            .toLowerCase()
+            .includes(t),
+      )
       .sort((a, b) => b.v.date.localeCompare(a.v.date));
   }, [places, text]);
 
-  const groups = useMemo(() => {
-    const m = new Map<string, Entry[]>();
+  /** 연도 → 월 → 방문. 예) [["2026", [["2026-12", [...]], ["2026-11", [...]]]], ["2025", ...]] */
+  const years = useMemo(() => {
+    const y = new Map<string, Map<string, Entry[]>>();
     for (const e of entries) {
-      const k = monthOf(e.v.date);
-      m.set(k, [...(m.get(k) ?? []), e]);
+      const yk = e.v.date.slice(0, 4);
+      const mk = monthKey(e.v.date);
+      if (!y.has(yk)) y.set(yk, new Map());
+      const months = y.get(yk)!;
+      months.set(mk, [...(months.get(mk) ?? []), e]);
     }
-    return [...m.entries()];
+    return [...y.entries()].map(
+      ([yk, months]) => [yk, [...months.entries()]] as const,
+    );
   }, [entries]);
+
+  // 펼친 달 (기본: 가장 최근 달만). 검색 중에는 모두 펼침
+  const [open, setOpen] = useState<Set<string> | null>(null);
+  const latest = entries[0] ? monthKey(entries[0].v.date) : "";
+  const isOpen = (mk: string) =>
+    text.trim() !== "" || (open ? open.has(mk) : mk === latest);
+  const toggle = (mk: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev ?? (latest ? [latest] : []));
+      if (next.has(mk)) next.delete(mk);
+      else next.add(mk);
+      return next;
+    });
+  const allMonths = years.flatMap(([, months]) => months.map(([mk]) => mk));
+  const allOpen = allMonths.length > 0 && allMonths.every(isOpen);
 
   return (
     <div className="tab">
@@ -53,7 +89,14 @@ export function VisitsTab({ openSheet }: { openSheet: (p: SavedPlace, isNew: boo
           <b>{places.reduce((n, p) => n + p.visits.length, 0)}</b> 회 방문
         </div>
         <div>
-          <b>{places.reduce((n, p) => n + p.visits.reduce((k, v) => k + (v.photos?.length ?? 0), 0), 0)}</b> 장 사진
+          <b>
+            {places.reduce(
+              (n, p) =>
+                n + p.visits.reduce((k, v) => k + (v.photos?.length ?? 0), 0),
+              0,
+            )}
+          </b>{" "}
+          장 사진
         </div>
       </div>
       <input
@@ -67,51 +110,120 @@ export function VisitsTab({ openSheet }: { openSheet: (p: SavedPlace, isNew: boo
 
       {visited.length === 0 && (
         <Empty>
-          아직 방문 기록이 없습니다. 맛집 상세 화면의 <b>방문 기록</b>에서 날짜·메모·사진을 넣고 저장해 보세요.
+          아직 방문 기록이 없습니다. 맛집 상세 화면의 <b>방문 기록</b>에서
+          날짜·메모·사진을 넣고 저장해 보세요.
         </Empty>
       )}
-      {visited.length > 0 && entries.length === 0 && <Empty>‘{text}’에 맞는 방문 기록이 없습니다.</Empty>}
+      {visited.length > 0 && entries.length === 0 && (
+        <Empty>‘{text}’에 맞는 방문 기록이 없습니다.</Empty>
+      )}
 
-      {groups.map(([month, list]) => (
-        <section key={month} className="visit-month">
-          <div className="section-title">
-            {month} <span className="muted small">{list.length}회</span>
-          </div>
-          <ul className="list">
-            {list.map(({ p, v, i }) => (
-              <li key={`${p.id}-${i}`} className="place-card visit-card" onClick={() => openSheet(p, false)}>
-                <div className="visit-date-badge">{dayLabel(v.date)}</div>
-                <div className="card-main">
-                  <div className="title-row">
-                    <strong>{p.name}</strong>
-                    {p.myRating > 0 && <Stars value={p.myRating} size={13} />}
-                  </div>
-                  <div className="muted small">
-                    {kindOf(p) && <span className="kind">{kindOf(p)}</span>}
-                    {p.category}
-                    {p.visits.length > 1 && ` · 총 ${p.visits.length}회 방문`}
-                  </div>
-                  {v.note && <div className="visit-note">{v.note}</div>}
-                  {(v.photos?.length ?? 0) > 0 && (
-                    <div className="thumbs" onClick={(e) => e.stopPropagation()}>
-                      {v.photos!.map((id, k) => (
-                        <PhotoThumb
-                          key={id}
-                          id={id}
-                          size={56}
-                          onClick={() => setViewer({ ids: v.photos!, start: k, caption: `${p.name} · ${v.date}` })}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+      {allMonths.length > 1 && !text.trim() && (
+        <div className="visit-tools">
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => setOpen(allOpen ? new Set() : new Set(allMonths))}
+          >
+            {allOpen ? "모두 접기" : "모두 펼치기"}
+          </button>
+        </div>
+      )}
+
+      {years.map(([year, months]) => (
+        <section key={year} className="visit-year">
+          <h2 className="visit-year-title">
+            {year}년{" "}
+            <span className="muted small">
+              {months.reduce((n, [, l]) => n + l.length, 0)}회 ·{" "}
+              {new Set(months.flatMap(([, l]) => l.map((e) => e.p.id))).size}곳
+            </span>
+          </h2>
+          {months.map(([mk, list]) => (
+            <div key={mk} className="visit-month">
+              <button
+                type="button"
+                className="visit-month-head"
+                aria-expanded={isOpen(mk)}
+                onClick={() => toggle(mk)}
+              >
+                <span className="chev">{isOpen(mk) ? "▾" : "▸"}</span>
+                <b>{Number(mk.slice(5, 7))}월</b>
+                <span className="muted small">
+                  {list.length}회 · {new Set(list.map((e) => e.p.id)).size}곳
+                </span>
+                {!isOpen(mk) && (
+                  <span className="muted small month-names">
+                    {[...new Set(list.map((e) => e.p.name))]
+                      .slice(0, 3)
+                      .join(", ")}
+                  </span>
+                )}
+              </button>
+              {isOpen(mk) && (
+                <ul className="list">
+                  {list.map(({ p, v, i }) => (
+                    <li
+                      key={`${p.id}-${i}`}
+                      className="place-card visit-card"
+                      onClick={() => openSheet(p, false)}
+                    >
+                      <div className="visit-date-badge">{dayLabel(v.date)}</div>
+                      <div className="card-main">
+                        <div className="title-row">
+                          <strong>{p.name}</strong>
+                          {p.myRating > 0 && (
+                            <Stars value={p.myRating} size={13} />
+                          )}
+                        </div>
+                        <div className="muted small">
+                          {kindOf(p) && (
+                            <span className="kind">{kindOf(p)}</span>
+                          )}
+                          {p.category}
+                          {p.visits.length > 1 &&
+                            ` · 총 ${p.visits.length}회 방문`}
+                        </div>
+                        {v.note && <div className="visit-note">{v.note}</div>}
+                        {(v.photos?.length ?? 0) > 0 && (
+                          <div
+                            className="thumbs"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {v.photos!.map((id, k) => (
+                              <PhotoThumb
+                                key={id}
+                                id={id}
+                                size={56}
+                                onClick={() =>
+                                  setViewer({
+                                    ids: v.photos!,
+                                    start: k,
+                                    caption: `${p.name} · ${v.date}`,
+                                  })
+                                }
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
         </section>
       ))}
 
-      {viewer && <PhotoViewer ids={viewer.ids} start={viewer.start} caption={viewer.caption} onClose={() => setViewer(null)} />}
+      {viewer && (
+        <PhotoViewer
+          ids={viewer.ids}
+          start={viewer.start}
+          caption={viewer.caption}
+          onClose={() => setViewer(null)}
+        />
+      )}
     </div>
   );
 }
