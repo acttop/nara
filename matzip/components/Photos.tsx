@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { savePhoto, usePhotoUrl } from "@/lib/photos";
 
 export function PhotoThumb({ id, onClick, size = 64 }: { id: string; onClick?: () => void; size?: number }) {
@@ -103,54 +103,94 @@ export function PhotoPicker({ onAdd, label = "📷 사진" }: { onAdd: (ids: str
 }
 
 /** 전체 화면 사진 보기 (좌우 넘기기, 삭제) */
+/**
+ * 전체 화면 사진 보기. 옆으로 밀어서 넘기기(아이폰 기본 스크롤처럼 손가락을 따라 움직임), ‹ › 버튼, 아래로 밀면 닫힘
+ * - captions: 사진마다 다른 설명. 예) ["면가명가 · 2026-12-07", "샘플 스시 · 2026-12-05"]
+ * - 사진을 한 번 누르면 위아래 막대 숨김/보임, 검은 바탕을 누르면 닫힘
+ */
 export function PhotoViewer({
   ids,
   start,
   caption,
+  captions,
   onClose,
   onDelete,
 }: {
   ids: string[];
   start: number;
   caption?: string;
+  captions?: string[];
   onClose: () => void;
   onDelete?: (id: string) => void;
 }) {
-  const [i, setI] = useState(start);
-  const id = ids[Math.min(i, ids.length - 1)];
-  const url = usePhotoUrl(id, "full");
-  const touchX = useRef<number | null>(null);
-  if (!id) return null;
-  const go = (d: number) => setI((x) => (x + d + ids.length) % ids.length);
+  const [i, setI] = useState(Math.min(start, Math.max(ids.length - 1, 0)));
+  const [chrome, setChrome] = useState(true);
+  const strip = useRef<HTMLDivElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const [dragY, setDragY] = useState(0);
+
+  // 처음 연 사진 위치로 이동 (애니메이션 없이)
+  useEffect(() => {
+    const el = strip.current;
+    if (el) el.scrollLeft = start * el.clientWidth;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // 키보드 ← → Esc (아이패드·PC)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") go(1);
+      if (e.key === "ArrowLeft") go(-1);
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  if (ids.length === 0) return null;
+  const cur = Math.min(i, ids.length - 1);
+  const go = (d: number) => {
+    const el = strip.current;
+    const next = Math.min(Math.max(cur + d, 0), ids.length - 1);
+    if (el) el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
+    setI(next);
+  };
+  const label = captions?.[cur] ?? caption;
 
   return (
     <div
-      className="viewer"
+      className={`viewer${chrome ? "" : " bare"}`}
       role="dialog"
       aria-label="사진 보기"
+      style={dragY ? { transform: `translateY(${dragY}px)`, opacity: Math.max(0.3, 1 - dragY / 400) } : undefined}
       onClick={(e) => {
         // 상세 시트 배경 클릭(시트 닫기)으로 전파되지 않게 막음
         e.stopPropagation();
         onClose();
       }}
-      onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
-      onTouchEnd={(e) => {
-        if (touchX.current == null) return;
-        const dx = e.changedTouches[0].clientX - touchX.current;
-        if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
-        touchX.current = null;
+      onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+      onTouchMove={(e) => {
+        if (!touch.current) return;
+        const dy = e.touches[0].clientY - touch.current.y;
+        const dx = e.touches[0].clientX - touch.current.x;
+        // 아래로 미는 동작(세로가 더 큼)만 따라 내려감
+        if (dy > 0 && dy > Math.abs(dx) * 1.5) setDragY(dy);
+      }}
+      onTouchEnd={() => {
+        if (dragY > 120) onClose();
+        setDragY(0);
+        touch.current = null;
       }}
     >
       <div className="viewer-top" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="viewer-btn" onClick={onClose}>닫기</button>
-        <span>{ids.length > 1 ? `${i + 1} / ${ids.length}` : caption}</span>
+        <span className="viewer-count">{ids.length > 1 ? `${cur + 1} / ${ids.length}` : ""}</span>
         {onDelete ? (
           <button
             type="button"
             className="viewer-btn danger"
             onClick={() => {
               if (!confirm("이 사진을 삭제할까요?")) return;
-              onDelete(id);
+              onDelete(ids[cur]);
               if (ids.length <= 1) onClose();
               else setI((x) => Math.min(x, ids.length - 2));
             }}
@@ -161,8 +201,64 @@ export function PhotoViewer({
           <span />
         )}
       </div>
-      {url && <img src={url} alt={caption ?? "방문 사진"} onClick={(e) => e.stopPropagation()} />}
-      {ids.length > 1 && caption && <div className="viewer-caption">{caption}</div>}
+      <div
+        ref={strip}
+        className="viewer-strip"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          const n = Math.round(el.scrollLeft / el.clientWidth);
+          if (n !== cur) setI(n);
+        }}
+      >
+        {ids.map((id, k) => (
+          <ViewerSlide
+            key={id}
+            id={id}
+            // 지금 사진과 양옆 사진만 원본을 불러옴 (많아도 빠르게)
+            load={Math.abs(k - cur) <= 1}
+            alt={captions?.[k] ?? caption ?? "방문 사진"}
+            onTap={() => setChrome((c) => !c)}
+          />
+        ))}
+      </div>
+      {ids.length > 1 && cur > 0 && (
+        <button type="button" className="viewer-nav prev" aria-label="이전 사진" onClick={(e) => (e.stopPropagation(), go(-1))}>‹</button>
+      )}
+      {ids.length > 1 && cur < ids.length - 1 && (
+        <button type="button" className="viewer-nav next" aria-label="다음 사진" onClick={(e) => (e.stopPropagation(), go(1))}>›</button>
+      )}
+      {(label || ids.length > 1) && (
+        <div className="viewer-bottom" onClick={(e) => e.stopPropagation()}>
+          {label && <div className="viewer-caption">{label}</div>}
+          {ids.length > 1 && ids.length <= 20 && (
+            <div className="viewer-dots">
+              {ids.map((id, k) => (
+                <span key={id} className={k === cur ? "on" : ""} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ViewerSlide({ id, load, alt, onTap }: { id: string; load: boolean; alt: string; onTap: () => void }) {
+  const full = usePhotoUrl(load ? id : undefined, "full");
+  const thumb = usePhotoUrl(id, "thumb");
+  const url = full ?? thumb;
+  return (
+    <div className="viewer-slide">
+      {url && (
+        <img
+          src={url}
+          alt={alt}
+          onClick={(e) => {
+            e.stopPropagation();
+            onTap();
+          }}
+        />
+      )}
     </div>
   );
 }

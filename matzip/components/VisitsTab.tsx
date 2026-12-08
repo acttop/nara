@@ -32,11 +32,29 @@ export function VisitsTab({
   const [viewer, setViewer] = useState<{
     ids: string[];
     start: number;
-    caption: string;
+    captions: string[];
   } | null>(null);
   // 수정 중인 방문 기록 (맛집 id + 몇 번째 방문)
   const [editing, setEditing] = useState<{ id: string; i: number } | null>(null);
   const editPlace = editing ? places.find((p) => p.id === editing.id) : undefined;
+
+  /**
+   * 사진 크게 보기: 지금 목록(검색 결과)의 모든 방문 사진을 최신순으로 이어서 넘겨볼 수 있게 함
+   * 예) 12.7 면가명가 사진 1장 → 12.5 샘플 스시 2장 → … 순서로 넘어감
+   */
+  const openPhotos = (placeId: string, visitIdx: number, k: number) => {
+    const ids: string[] = [];
+    const captions: string[] = [];
+    let start = 0;
+    for (const e of entries) {
+      if (e.p.id === placeId && e.i === visitIdx) start = ids.length + k;
+      for (const id of e.v.photos ?? []) {
+        ids.push(id);
+        captions.push(`${e.p.name} · ${e.v.date}${e.v.note ? ` · ${e.v.note.split("\n")[0]}` : ""}`);
+      }
+    }
+    setViewer({ ids, start, captions });
+  };
 
   const visited = places.filter((p) => p.visits.length > 0);
   const entries = useMemo(() => {
@@ -189,7 +207,7 @@ export function VisitsTab({
                       {(v.photos?.length ?? 0) > 0 && (
                         <PhotoGallery
                           ids={v.photos!}
-                          onOpen={(k) => setViewer({ ids: v.photos!, start: k, caption: `${p.name} · ${v.date}` })}
+                          onOpen={(k) => openPhotos(p.id, i, k)}
                         />
                       )}
                     </li>
@@ -217,7 +235,7 @@ export function VisitsTab({
         <PhotoViewer
           ids={viewer.ids}
           start={viewer.start}
-          caption={viewer.caption}
+          captions={viewer.captions}
           onClose={() => setViewer(null)}
         />
       )}
