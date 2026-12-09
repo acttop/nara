@@ -298,6 +298,11 @@ export default function App() {
   const sync = useSync(store, setRaw, ready);
   const [tab, setTab] = useState<Tab>("feed");
   const [player, setPlayer] = useState<{ list: Video[]; index: number } | null>(null);
+  // 영상을 누르기 전에 YouTube 플레이어 스크립트를 미리 받아 둠 → 누르자마자 바로 재생
+  useEffect(() => {
+    const t = setTimeout(() => void loadYT(), 1500);
+    return () => clearTimeout(t);
+  }, []);
   const [toast, setToast] = useState<string | null>(null);
 
   const favIds = useMemo(() => new Set(store.favorites.map((f) => f.id)), [store.favorites]);
@@ -1654,6 +1659,46 @@ function Player({
   const loadedId = useRef(v.id);
   const wasPlaying = useRef(false);
   const [fallback, setFallback] = useState(false);
+  const mainRef = useRef<HTMLDivElement>(null);
+  // 아이폰 등에서 소리 있는 자동 재생이 막히면 음소거로 재생 시작 → '소리 켜기' 버튼 표시
+  const [mutedStart, setMutedStart] = useState(false);
+  const kickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audibleOk = useRef(false); // 한 번이라도 소리 있게 재생됐으면 이후엔 음소거로 바꾸지 않음
+  function ensurePlaying() {
+    if (kickTimer.current) clearTimeout(kickTimer.current);
+    kickTimer.current = setTimeout(() => {
+      const p = playerRef.current;
+      try {
+        const st = p?.getPlayerState?.();
+        // -1: 시작 전, 5: 대기(썸네일) → 자동 재생이 막힌 상태
+        if (st === -1 || st === 5) {
+          p.playVideo?.();
+          // 소리 재생이 된 적 있으면 느린 네트워크일 수 있으니 더 기다린 뒤에만 음소거 재생
+          setTimeout(() => {
+            const st2 = playerRef.current?.getPlayerState?.();
+            if (st2 === -1 || st2 === 5) {
+              playerRef.current?.mute?.();
+              playerRef.current?.playVideo?.();
+              setMutedStart(true);
+            }
+          }, audibleOk.current ? 4000 : 1500);
+        }
+      } catch {
+        /* ignore */
+      }
+    }, 900);
+  }
+  function unmute() {
+    try {
+      playerRef.current?.unMute?.();
+      playerRef.current?.setVolume?.(100);
+      if (playerRef.current?.getPlayerState?.() !== YT_PLAYING) playerRef.current?.playVideo?.();
+    } catch {
+      /* ignore */
+    }
+    audibleOk.current = true;
+    setMutedStart(false);
+  }
   const [expanded, setExpanded] = useState(false);
   const [panel, setPanel] = useState<null | "bg" | "tv">(null);
   const [platform, setPlatform] = useState<"ios" | "android" | "desktop">("desktop");
@@ -1779,7 +1824,19 @@ function Player({
           ...(resumeAt(loadedId.current) ? { start: resumeAt(loadedId.current) } : {}),
         },
         events: {
+          onReady: () => {
+            try {
+              playerRef.current?.playVideo?.();
+            } catch {
+              /* ignore */
+            }
+            ensurePlaying();
+          },
           onStateChange: (e: { data: number }) => {
+            if (e.data === YT_PLAYING && !playerRef.current?.isMuted?.()) {
+              audibleOk.current = true;
+              setMutedStart(false);
+            }
             setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
             if (e.data === YT_PAUSED || e.data === YT_ENDED) savePos();
             // 전체화면 → 일반 화면으로 줄일 때 생기는 자동 일시정지는 다시 재생
@@ -1828,6 +1885,7 @@ function Player({
   useEffect(() => {
     setExpanded(false);
     scrollRef.current?.scrollTo({ top: 0 });
+    mainRef.current?.scrollTo({ top: 0 });
     nextRef.current?.scrollTo({ top: 0 });
     const start = resumeAt(v.id);
     setResumeFrom(start || null);
@@ -1836,10 +1894,11 @@ function Player({
     loadedId.current = v.id;
     try {
       playerRef.current?.loadVideoById?.({ videoId: v.id, startSeconds: start });
+      ensurePlaying();
     } catch {
       /* ignore */
     }
-  }, [v.id]);
+  }, [v.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 화면 크기·회전·전체화면 변화 시각 기록 (전체화면 종료 직후 자동 일시정지 판별용)
   const layoutChangedAt = useRef(0);
@@ -2019,7 +2078,7 @@ function Player({
       </div>
 
       <div className="pv-body">
-        <div className="pv-main">
+        <div className="pv-main" ref={mainRef}>
           <div className="pv-frame">
             {fallback ? (
               <iframe
@@ -2031,6 +2090,11 @@ function Player({
               />
             ) : (
               <div ref={wrapRef} className="pv-host" />
+            )}
+            {mutedStart && (
+              <button className="unmute-btn" onClick={unmute}>
+                🔇 눌러서 소리 켜기
+              </button>
             )}
           </div>
 

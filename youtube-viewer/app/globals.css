@@ -293,3 +293,7 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   .pv-frame { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important;
     aspect-ratio: auto !important; border-radius: 0 !important; z-index: 5 !important; }
 }
+
+/* 자동 재생이 음소거로만 허용될 때 영상 위 '소리 켜기' 버튼 */
+.unmute-btn { position: absolute; left: 10px; top: 10px; z-index: 4; padding: 8px 14px; border: 0; border-radius: 999px;
+  background: rgba(0, 0, 0, .75); color: #fff; font-size: 14px; font-weight: 700; }
