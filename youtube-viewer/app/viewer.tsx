@@ -1663,7 +1663,6 @@ function Player({
   // 아이폰 등에서 소리 있는 자동 재생이 막히면 음소거로 재생 시작 → '소리 켜기' 버튼 표시
   const [mutedStart, setMutedStart] = useState(false);
   const kickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const audibleOk = useRef(false); // 한 번이라도 소리 있게 재생됐으면 이후엔 음소거로 바꾸지 않음
   function ensurePlaying() {
     if (kickTimer.current) clearTimeout(kickTimer.current);
     kickTimer.current = setTimeout(() => {
@@ -1671,18 +1670,9 @@ function Player({
       try {
         const st = p?.getPlayerState?.();
         // -1: 시작 전, 5: 대기(썸네일) → 자동 재생이 막힌 상태
-        if (st === -1 || st === 5) {
-          p.playVideo?.();
-          // 소리 재생이 된 적 있으면 느린 네트워크일 수 있으니 더 기다린 뒤에만 음소거 재생
-          setTimeout(() => {
-            const st2 = playerRef.current?.getPlayerState?.();
-            if (st2 === -1 || st2 === 5) {
-              playerRef.current?.mute?.();
-              playerRef.current?.playVideo?.();
-              setMutedStart(true);
-            }
-          }, audibleOk.current ? 4000 : 1500);
-        }
+        // 재생 요청만 다시 보냄. 음소거 전환은 시간으로 추측하지 않고(느린 로딩을 '막힘'으로 오인해 소리가 꺼지던 문제)
+        // 브라우저가 실제로 막았을 때 YouTube가 보내는 onAutoplayBlocked 신호에서만 함
+        if (st === -1 || st === 5) p.playVideo?.();
       } catch {
         /* ignore */
       }
@@ -1696,7 +1686,6 @@ function Player({
     } catch {
       /* ignore */
     }
-    audibleOk.current = true;
     setMutedStart(false);
   }
   const [expanded, setExpanded] = useState(false);
@@ -1824,6 +1813,16 @@ function Player({
           ...(resumeAt(loadedId.current) ? { start: resumeAt(loadedId.current) } : {}),
         },
         events: {
+          // 브라우저(아이폰 등)가 소리 있는 자동 재생을 실제로 막았을 때만: 음소거로 재생 + '소리 켜기' 버튼
+          onAutoplayBlocked: () => {
+            try {
+              playerRef.current?.mute?.();
+              playerRef.current?.playVideo?.();
+            } catch {
+              /* ignore */
+            }
+            setMutedStart(true);
+          },
           onReady: () => {
             try {
               playerRef.current?.playVideo?.();
@@ -1833,10 +1832,7 @@ function Player({
             ensurePlaying();
           },
           onStateChange: (e: { data: number }) => {
-            if (e.data === YT_PLAYING && !playerRef.current?.isMuted?.()) {
-              audibleOk.current = true;
-              setMutedStart(false);
-            }
+            if (e.data === YT_PLAYING && !playerRef.current?.isMuted?.()) setMutedStart(false);
             setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
             if (e.data === YT_PAUSED || e.data === YT_ENDED) savePos();
             // 전체화면 → 일반 화면으로 줄일 때 생기는 자동 일시정지는 다시 재생
