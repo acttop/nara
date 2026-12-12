@@ -8,6 +8,7 @@ import { CandidateCard, type InfoSlot } from "./CandidateCard";
 import { fetchPlaceInfo } from "./PlaceSheet";
 import { Empty } from "./ui";
 import { Directions } from "./Directions";
+import { AddLinkTab } from "./AddLinkTab";
 import dynamic from "next/dynamic";
 const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), { ssr: false });
 import { remaining, useQuota } from "@/lib/quota";
@@ -22,9 +23,12 @@ type RegionResult = { items: PlaceCandidate[]; source: string; nextPageToken?: s
 
 export function NearbyTab({
   loc,
+  initialText,
   openSheet,
 }: {
   loc: LocationState;
+  /** iOS 단축어 ?add=<공유 텍스트> → 이름·링크 검색에서 바로 분석 */
+  initialText?: string;
   openSheet: (p: SavedPlace, isNew: boolean) => void;
 }) {
   const places = usePlaces();
@@ -44,8 +48,11 @@ export function NearbyTab({
   const quota = useQuota();
   const [mode, setMode] = useState<"list" | "map">("list");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // 검색 범위: 내 주변(거리 반경) / 지역(거리 제한 없음, Google 평점 기준)
-  const [scope, setScope] = useState<"near" | "region">("near");
+  // 검색 범위: 내 주변(거리 반경) / 지역(거리 제한 없음, Google 평점 기준) / 이름·링크(특정 가게, 제한 없음)
+  const [scope, setScope] = useState<"near" | "region" | "name">(initialText ? "name" : "near");
+  useEffect(() => {
+    if (initialText) setScope("name");
+  }, [initialText]);
   const [region, setRegion] = useState("");
   const [recentRegions, setRecentRegions] = useState<string[]>([]);
   const [nextToken, setNextToken] = useState<string | undefined>();
@@ -148,9 +155,13 @@ export function NearbyTab({
     }
   };
 
-  const switchScope = (s: "near" | "region") => {
+  // 이름·링크에 다녀와도 직전 주변/지역 검색 결과를 그대로 보여 주기 위한 기억
+  const lastScope = useRef<"near" | "region">("near");
+  const switchScope = (s: "near" | "region" | "name") => {
     if (s === scope) return;
     setScope(s);
+    if (s === "name" || s === lastScope.current) return; // 결과 유지
+    lastScope.current = s;
     setItems(null);
     setError("");
     setNextToken(undefined);
@@ -288,9 +299,20 @@ export function NearbyTab({
           📍 내 주변
         </button>
         <button type="button" className={scope === "region" ? "on" : ""} onClick={() => switchScope("region")}>
-          🗺️ 지역 검색
+          🗺️ 지역
+        </button>
+        <button type="button" className={scope === "name" ? "on" : ""} onClick={() => switchScope("name")}>
+          🔎 이름·링크
         </button>
       </div>
+
+      {/* 이름·링크 검색: 다른 범위로 갔다 와도 입력·결과가 남도록 숨김 처리 */}
+      <div style={scope === "name" ? undefined : { display: "none" }}>
+        <AddLinkTab here={loc.coords} initialText={initialText} openSheet={openSheet} embedded />
+      </div>
+
+      {scope !== "name" && (
+      <>
 
       <form
         className="search-form"
@@ -489,6 +511,8 @@ export function NearbyTab({
         <button type="button" className="btn ghost more-btn" onClick={loadMoreRegion} disabled={moreLoading || remaining(quota) <= 0}>
           {moreLoading ? "불러오는 중…" : "20곳 더 보기 (Google 1회)"}
         </button>
+      )}
+      </>
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>

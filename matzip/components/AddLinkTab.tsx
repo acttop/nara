@@ -15,10 +15,13 @@ export function AddLinkTab({
   here,
   initialText,
   openSheet,
+  embedded,
 }: {
   here: Coords | null;
   initialText?: string;
   openSheet: (p: SavedPlace, isNew: boolean) => void;
+  /** [찾기] 탭 안에 넣어 쓸 때 (탭 여백 없이) */
+  embedded?: boolean;
 }) {
   const places = usePlaces();
   const [text, setText] = useState(initialText ?? "");
@@ -108,6 +111,7 @@ export function AddLinkTab({
   useEffect(() => {
     if (initialText && !autoRan.current) {
       autoRan.current = true;
+      setText(initialText);
       void resolve(initialText);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,8 +158,8 @@ export function AddLinkTab({
   };
 
   return (
-    <div className="tab">
-      <p className="muted small">식당 이름(지역을 붙이면 더 정확)으로 검색해 바로 저장하세요.</p>
+    <div className={embedded ? "find-name" : "tab"}>
+      <p className="muted small">가게 이름으로 찾아 저장하세요. 평점·거리 제한 없이 찾습니다. (지역을 붙이면 더 정확)</p>
       <form
         className="row"
         onSubmit={(e) => {

@@ -64,8 +64,8 @@ export async function POST(req: NextRequest) {
     return say(
       200,
       result.candidates.length
-        ? `❓ 저장하지 않았습니다: ${reason}. (검색어 '${result.query}') 앱 [추가] 탭에서 이름으로 검색해 골라 주세요.`
-        : `❓ ${result.query ? `'${result.query}'을(를) 찾지 못했습니다.` : "링크에서 장소 이름을 찾지 못했습니다."} 앱 [추가] 탭에서 이름으로 검색해 주세요.`,
+        ? `❓ 저장하지 않았습니다: ${reason}. (검색어 '${result.query}') 앱 [찾기 → 이름·링크]에서 검색해 골라 주세요.`
+        : `❓ ${result.query ? `'${result.query}'을(를) 찾지 못했습니다.` : "링크에서 장소 이름을 찾지 못했습니다."} 앱 [찾기 → 이름·링크]에서 검색해 주세요.`,
     );
   }
 
