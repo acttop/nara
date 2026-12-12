@@ -60,3 +60,14 @@ test("남이섬(카카오 '여행 > 관광,명소 > 섬')은 맛집 저장 단�
   assert.equal(guessList(c("섬")), "spot");
   assert.equal(guessList(c("여행 > 관광,명소 > 유원지")), "spot");
 });
+
+test("카카오 분류가 음식점이 아니면 모두 가볼 곳: 용인대학교 (2026-12-12 아이폰 단축어 사례)", () => {
+  assert.equal(guessList(c("교육,학문 > 학교 > 대학교")), "spot");
+  assert.equal(guessList(c("교통,수송 > 기차,철도 > 기차역")), "spot");
+  assert.equal(guessList(c("음식점 > 술집 > 호프,요리주점")), "food");
+  // Google 한 줄 분류
+  assert.equal(guessList(c("대학교")), "spot");
+  assert.equal(guessList(c("기차역")), "spot");
+  assert.equal(guessList(c("한식당")), "food");
+  assert.equal(guessList(c("베이커리")), "food");
+});

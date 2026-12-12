@@ -58,16 +58,23 @@ export const spotKindOf = (p: Pick<SavedPlace, "kind" | "categoryPath" | "catego
 
 export const isSpot = (p: Pick<SavedPlace, "list">) => p.list === "spot";
 
+/** Google 한 줄 분류에서 음식점이 아닌 것으로 볼 말 (관광 규칙에 없는 곳). 예) "대학교", "기차역", "공항" */
+const NON_FOOD = /학교|대학|캠퍼스|교회|성당|사찰|병원|역$|공항|터미널|항구|선착장|빌딩|타워|센터|청사|관공서|도서관|경기장|체육관|스타디움|아파트|호수|산$/;
+
 /**
  * 목록을 정하지 않고 저장할 때(단축어 등) 맛집/가볼 곳 자동 구분.
- * - 카카오 "음식점 > …"(카페 포함)은 맛집
- * - 그 밖에 관광명소·공원·숙소 등으로 분류되면 가볼 곳
+ * - 카카오 분류("A > B > C")는 정확하므로: "음식점 > …"(카페 포함)만 맛집, 그 밖은 모두 가볼 곳
+ * - Google 한 줄 분류: 관광명소·공원·숙소 등으로 분류되거나 학교·역 같은 말이 있으면 가볼 곳
  * - 판단할 수 없으면 맛집 (기존 동작 유지)
- * 예) "음식점 > 한식 > 국밥" → food / "여행 > 관광,명소 > 궁" → spot / Google "박물관" → spot / Google "라멘 전문점" → food
+ * 예) "음식점 > 한식 > 국밥" → food / "교육,학문 > 학교 > 대학교"(용인대학교) → spot
+ *     Google "박물관" → spot / Google "대학교" → spot / Google "라멘 전문점" → food
  */
 export function guessList(c: Pick<PlaceCandidate, "categoryPath" | "category">): PlaceList {
-  const path = c.categoryPath || c.category || "";
+  const path = (c.categoryPath || c.category || "").trim();
+  if (!path) return "food";
   if (/^음식점/.test(path)) return "food";
+  if (path.includes(">")) return "spot";
+  if (NON_FOOD.test(path)) return "spot";
   const k = autoSpotKind(c);
   return k === "기타" || k === "카페" ? "food" : "spot";
 }
