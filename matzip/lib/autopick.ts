@@ -51,6 +51,14 @@ export function explainPick(r: PickInput): { pick: PlaceCandidate | null; reason
   if (key) {
     const sameAddr = cs.filter((c) => normalizeName(c.roadAddress ?? "").includes(key) && namesMatch(c.name, name));
     if (sameAddr.length === 1) return { pick: sameAddr[0], reason: "" };
+    // 주소가 같고 이름 첫 단어가 같으면 같은 곳 (구글·카카오가 이름을 다르게 붙인 경우)
+    // 예) "… 동천로448번길 37 예송원 간장게장" ↔ 후보 "예송원 카페"(동천로448번길 37)
+    const head = (s: string) => normalizeName(s.trim().split(/\s+/)[0] ?? "");
+    const h = head(name);
+    if (h.length >= 2) {
+      const sameHead = cs.filter((c) => normalizeName(c.roadAddress ?? "").includes(key) && head(c.name) === h);
+      if (sameHead.length === 1) return { pick: sameHead[0], reason: "" };
+    }
   }
 
   const exact = cs.filter((c) => normalizeName(c.name) === q);

@@ -113,3 +113,10 @@ test("해외 주소+이름 검색어: 이름이 통째로 들어 있는 후보 1
   });
   assert.equal(r.pick?.kakaoId, "g:1");
 });
+
+test("주소가 같고 이름 첫 단어가 같으면 저장: '예송원 간장게장' ↔ '예송원 카페'", () => {
+  const cand = { ...c("1", "예송원 카페", 37.36, 127.08), roadAddress: "경기 용인시 수지구 동천로448번길 37" };
+  const other = { ...c("2", "예송원 한정식", 37.5, 127.0), roadAddress: "서울 강남구 테헤란로 1" };
+  const r = explainPick({ query: "경기도 용인시 동천동 동천로448번길 37 예송원 간장게장", candidates: [cand, other] });
+  assert.equal(r.pick?.kakaoId, "1");
+});
