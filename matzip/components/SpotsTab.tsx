@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { distanceM, formatDistance, type Coords } from "@/lib/geo";
 import { areaOf, isSpot, regionOf, spotIcon, spotKindOf, type Region } from "@/lib/spot";
 import { usePlaces } from "@/lib/store";
+import { DupBanner } from "./DupBanner";
 import type { SavedPlace } from "@/lib/types";
 import { AddLinkTab } from "./AddLinkTab";
 import { Directions } from "./Directions";
@@ -140,6 +141,7 @@ export function SpotsTab({
 
   return (
     <div className="tab">
+      <DupBanner places={spots} />
       <div className="segmented region-toggle" role="group" aria-label="국내/해외">
         {(
           [

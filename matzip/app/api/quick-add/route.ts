@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { explainPick } from "@/lib/autopick";
 import { cloudConfigured, listRows, upsertRows } from "@/lib/cloud";
-import { newSavedPlace } from "@/lib/place";
+import { isSamePlace, newSavedPlace } from "@/lib/place";
 import { resolveShare } from "@/lib/resolve";
 import { guessList } from "@/lib/spot";
 import { checkSyncAccess } from "@/lib/server";
@@ -92,7 +92,10 @@ export async function POST(req: NextRequest) {
   try {
     const now = new Date().toISOString();
     const rows = await listRows();
-    const existing = rows.find((r) => !r.deleted && (r.data as SavedPlace | null)?.kakaoId === pick.kakaoId);
+    // 같은 카카오 id뿐 아니라 Google로 저장된 같은 가게(이름 같고 150m 안)도 이미 저장된 곳으로 봄
+    const existing =
+      rows.find((r) => !r.deleted && (r.data as SavedPlace | null)?.kakaoId === pick.kakaoId) ??
+      rows.find((r) => !r.deleted && r.data && (r.data as SavedPlace).name && isSamePlace(r.data as SavedPlace, pick));
     const where = pick.roadAddress || pick.address;
     if (existing) {
       const p = existing.data as SavedPlace;

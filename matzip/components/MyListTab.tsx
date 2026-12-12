@@ -14,6 +14,7 @@ import { PhotoThumb } from "./Photos";
 import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
 import { kindOf } from "@/lib/kind";
 import { isSpot } from "@/lib/spot";
+import { DupBanner } from "./DupBanner";
 
 /** 대표 사진: 가장 최근 방문 기록의 첫 사진 (방문 기록은 최신순 정렬) */
 const coverPhoto = (p: SavedPlace) => p.visits.find((v) => v.photos?.length)?.photos?.[0];
@@ -220,6 +221,7 @@ export function MyListTab({
 
   return (
     <div className="tab">
+      <DupBanner places={places} />
       {/* 숫자를 누르면 해당 상태로 필터 (다시 누르면 전체) */}
       <div className="stats" role="group" aria-label="상태별 보기">
         {(

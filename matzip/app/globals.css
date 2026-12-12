@@ -381,3 +381,9 @@ ol { padding-left: 20px; margin: 4px 0; }
 .spot-add { padding: 12px; }
 .spot-add .find-name { display: flex; flex-direction: column; gap: 10px; }
 .list-toggle { margin-bottom: 4px; }
+
+/* 중복 저장 안내 */
+.dup-banner { display: flex; align-items: center; gap: 10px; border: 1px solid rgba(255, 179, 64, 0.5); }
+.dup-banner .small { flex: 1; }
+.dup-banner .btn { flex: none; }
+.dup-done { margin: 0 0 8px; }

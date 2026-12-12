@@ -1,4 +1,5 @@
 "use client";
+import { findSame } from "@/lib/place";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import type { Coords } from "@/lib/geo";
@@ -43,7 +44,7 @@ export function AddLinkTab({
 
   /** 후보를 바로 저장. 이미 저장된 곳이면 링크만 추가 */
   const saveNow = (c: PlaceCandidate, url: string | null) => {
-    const saved = readPlaces().find((p) => p.kakaoId === c.kakaoId);
+    const saved = findSame(readPlaces(), c);
     if (saved) {
       const next = url && !saved.links.includes(url) ? { ...saved, links: [...saved.links, url] } : saved;
       if (next !== saved) upsertPlace(next);
@@ -90,7 +91,7 @@ export function AddLinkTab({
   };
 
   const pickFromName = (c: PlaceCandidate) => {
-    const saved = places.find((p) => p.kakaoId === c.kakaoId);
+    const saved = findSame(places, c);
     if (saved) return openSheet(saved, false);
     openSheet(newSavedPlace(c, undefined, list), true);
   };
@@ -162,7 +163,7 @@ export function AddLinkTab({
   };
 
   const pick = (c: PlaceCandidate) => {
-    const saved = places.find((p) => p.kakaoId === c.kakaoId);
+    const saved = findSame(places, c);
     if (saved) return openSheet(saved, false);
     saveNow(c, result?.url ?? null);
   };
@@ -220,7 +221,7 @@ export function AddLinkTab({
                   lat: c.lat,
                   lng: c.lng,
                   label: String(i + 1),
-                  saved: !!places.find((p) => p.kakaoId === c.kakaoId),
+                  saved: !!findSame(places, c),
                 }))}
                 selectedId={nameSel}
                 onSelect={setNameSel}
@@ -229,7 +230,7 @@ export function AddLinkTab({
                 const c = nameItems.find((x) => x.kakaoId === nameSel);
                 return c ? (
                   <ul className="list map-card">
-                    <CandidateCard c={c} saved={places.find((p) => p.kakaoId === c.kakaoId)} onSave={() => pickFromName(c)} spot={spot} />
+                    <CandidateCard c={c} saved={findSame(places, c)} onSave={() => pickFromName(c)} spot={spot} />
                   </ul>
                 ) : (
                   <p className="muted small" style={{ textAlign: "center" }}>핀을 누르면 정보와 저장 버튼이 나옵니다. (숫자 = 목록 순서, 초록 = 이미 저장)</p>
@@ -242,7 +243,7 @@ export function AddLinkTab({
               <CandidateCard
                 key={c.kakaoId}
                 c={c}
-                saved={places.find((p) => p.kakaoId === c.kakaoId)}
+                saved={findSame(places, c)}
                 onSave={() => pickFromName(c)}
                 spot={spot}
               />
@@ -330,7 +331,7 @@ export function AddLinkTab({
               <CandidateCard
                 key={c.kakaoId}
                 c={c}
-                saved={places.find((p) => p.kakaoId === c.kakaoId)}
+                saved={findSame(places, c)}
                 onSave={() => pick(c)}
                 spot={spot}
               />

@@ -1,4 +1,5 @@
 "use client";
+import { findDuplicates, mergePlaces } from "./place";
 import { useSyncExternalStore } from "react";
 import type { PlaceCandidate, SavedPlace } from "./types";
 
@@ -166,6 +167,25 @@ export function removePlace(id: string) {
 }
 
 export { newSavedPlace } from "./place";
+
+/** 중복 저장된 곳 합치기 (설정·내 맛집의 [중복 합치기]). 반환: 지운 기록 수 */
+export function mergeDuplicates(): number {
+  const list = read();
+  const groups = findDuplicates(list);
+  if (!groups.length) return 0;
+  const removed = new Set<string>();
+  const kept = new Map<string, SavedPlace>();
+  const now = new Date().toISOString();
+  for (const g of groups) {
+    const { keep, remove } = mergePlaces(g);
+    kept.set(keep.id, { ...keep, updatedAt: now });
+    remove.forEach((id) => removed.add(id));
+  }
+  write(list.filter((p) => !removed.has(p.id)).map((p) => kept.get(p.id) ?? p));
+  markDirty([...kept.keys()]);
+  markDirty([...removed], true);
+  return removed.size;
+}
 
 /** 백업 JSON 내보내기 */
 export function exportJson(): string {

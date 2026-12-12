@@ -1,4 +1,5 @@
 "use client";
+import { findSame } from "@/lib/place";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type LocationState } from "@/lib/client";
 import { newSavedPlace, usePlaces } from "@/lib/store";
@@ -264,7 +265,7 @@ export function NearbyTab({
   const loadTop = () => items?.slice(0, 10).filter((c) => infos[c.kakaoId] === undefined).forEach(loadInfo);
 
   const open = (c: PlaceCandidate) => {
-    const saved = places.find((p) => p.kakaoId === c.kakaoId);
+    const saved = findSame(places, c);
     if (saved) return openSheet(saved, false);
     const slot = infos[c.kakaoId];
     const draft = newSavedPlace(c);
@@ -462,7 +463,7 @@ export function NearbyTab({
                 lat: c.lat,
                 lng: c.lng,
                 label: typeof r === "number" ? `★${r.toFixed(1)}` : String(i + 1),
-                saved: places.some((p) => p.kakaoId === c.kakaoId),
+                saved: !!findSame(places, c),
               };
             })}
             selectedId={selectedId}
@@ -479,7 +480,7 @@ export function NearbyTab({
               <ul className="list map-card">
                 <CandidateCard
                   c={c}
-                  saved={places.find((p) => p.kakaoId === c.kakaoId)}
+                  saved={findSame(places, c)}
                   info={infos[c.kakaoId]}
                   onInfo={() => loadInfo(c)}
                   onSave={() => open(c)}
@@ -500,7 +501,7 @@ export function NearbyTab({
           <CandidateCard
             key={c.kakaoId}
             c={c}
-            saved={places.find((p) => p.kakaoId === c.kakaoId)}
+            saved={findSame(places, c)}
             info={infos[c.kakaoId]}
             onInfo={() => loadInfo(c)}
             onSave={() => open(c)}
