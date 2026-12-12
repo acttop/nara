@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pickConfident } from "./autopick.ts";
+import { explainPick, pickConfident } from "./autopick.ts";
 import type { PlaceCandidate } from "./types.ts";
 
 const c = (kakaoId: string, name: string, lat = 37.56, lng = 126.99) =>
@@ -38,4 +38,42 @@ test("이름이 일부만 맞고 후보가 여러 곳이면 고르지 않음", (
 test("후보가 없거나 검색어가 없으면 null", () => {
   assert.equal(pickConfident({ query: "만선호프", candidates: [] }), null);
   assert.equal(pickConfident({ query: "", candidates: [c("1", "만선호프")] }), null);
+});
+
+test("구글 공유: 주소가 앞에 붙은 검색어 + 후보 1곳 → 주소를 떼고 이름으로 저장", () => {
+  const cand = { ...c("1", "청담동꿀꽈배기 구리점", 37.6, 127.13), roadAddress: "경기 구리시 동구릉로85번길 11" };
+  const r = pickConfident({ query: "경기도 구리시 동구릉로85번길 11 청담동꿀꽈배기", candidates: [cand] });
+  assert.equal(r?.kakaoId, "1");
+});
+
+test("후보 1곳 + 이름 일치 + 링크 좌표가 200m~1km 사이여도 저장", () => {
+  const r = pickConfident({
+    query: "청담동꿀꽈배기",
+    coords: { lat: 37.6, lng: 127.135 }, // 약 440m
+    candidates: [c("1", "청담동꿀꽈배기", 37.6, 127.13)],
+  });
+  assert.equal(r?.kakaoId, "1");
+});
+
+test("후보 1곳이라도 링크 위치와 1km 넘게 떨어지면 이유와 함께 고르지 않음", () => {
+  const out = explainPick({
+    query: "청담동꿀꽈배기 구리",
+    coords: { lat: 37.6, lng: 127.13 },
+    candidates: [c("1", "청담동꿀꽈배기", 37.5, 127.0)],
+  });
+  assert.equal(out.pick, null);
+  assert.match(out.reason, /km 떨어져/);
+});
+
+test("도로명 주소가 같은 후보가 있으면 여러 지점 중에서도 그곳", () => {
+  const a = { ...c("1", "청담동꿀꽈배기 구리점"), roadAddress: "경기 구리시 동구릉로85번길 11" };
+  const b = { ...c("2", "청담동꿀꽈배기 남양주점"), roadAddress: "경기 남양주시 경춘로 1" };
+  const r = pickConfident({ query: "경기도 구리시 동구릉로85번길 11 청담동꿀꽈배기", candidates: [b, a] });
+  assert.equal(r?.kakaoId, "1");
+});
+
+test("이름이 전혀 다른 후보 1곳 → 고르지 않고 후보 이름을 이유로 알려 줌", () => {
+  const out = explainPick({ query: "청담동꿀꽈배기", candidates: [c("1", "구리 꽈배기나라")] });
+  assert.equal(out.pick, null);
+  assert.match(out.reason, /구리 꽈배기나라/);
 });

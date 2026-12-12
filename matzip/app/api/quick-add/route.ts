@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { pickConfident } from "@/lib/autopick";
+import { explainPick } from "@/lib/autopick";
 import { cloudConfigured, listRows, upsertRows } from "@/lib/cloud";
 import { newSavedPlace } from "@/lib/place";
 import { resolveShare } from "@/lib/resolve";
@@ -53,13 +53,18 @@ export async function POST(req: NextRequest) {
 
   const { result, error } = await resolveShare(text, undefined, undefined, undefined);
   if (error) return say(502, `⚠️ ${error}`);
-  const pick = pickConfident(result);
+  const { pick, reason } = explainPick(result);
   if (!pick) {
-    const n = result.candidates.length;
+    console.info("[quick-add] not saved", {
+      query: result.query,
+      coords: result.coords ?? null,
+      candidates: result.candidates.slice(0, 5).map((c) => `${c.name} | ${c.roadAddress || c.address}`),
+      reason,
+    });
     return say(
       200,
-      n
-        ? `❓ '${result.query}' 후보가 ${n}곳이라 저장하지 않았습니다. 앱 [추가] 탭에서 이름으로 검색해 골라 주세요.`
+      result.candidates.length
+        ? `❓ 저장하지 않았습니다: ${reason}. (검색어 '${result.query}') 앱 [추가] 탭에서 이름으로 검색해 골라 주세요.`
         : `❓ ${result.query ? `'${result.query}'을(를) 찾지 못했습니다.` : "링크에서 장소 이름을 찾지 못했습니다."} 앱 [추가] 탭에서 이름으로 검색해 주세요.`,
     );
   }

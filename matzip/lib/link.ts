@@ -102,6 +102,38 @@ export function normalizeName(s: string): string {
   return s.toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
 }
 
+/**
+ * 검색어 앞뒤에 붙은 한국 도로명/지번 주소를 떼어 이름과 주소로 나눈다.
+ * 구글 지도 앱 공유는 "?q=주소 이름" 형태로 오는 경우가 있다.
+ * 예) "경기도 구리시 동구릉로85번길 11 청담동꿀꽈배기"
+ *     → { name: "청담동꿀꽈배기", address: "경기도 구리시 동구릉로85번길 11" }
+ *     "만선호프" → { name: "만선호프", address: "" }
+ */
+const REGION_HEAD =
+  /^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|제주|충북|충남|전북|전남|경북|경남|충청[남북]|전라[남북]|경상[남북])(특별시|광역시|특별자치시|특별자치도|도|시)?$/;
+const ADDR_TAIL = /^(\d+(-\d+)?(번지)?|\S+(로|길|동|리|읍|면|가)(\d+(-\d+)?)?(번길|번지)?(\d+(-\d+)?)?)$/;
+export function splitAddressName(query: string): { name: string; address: string } {
+  const q = query.trim().replace(/\s+/g, " ");
+  const t = q.split(" ");
+  if (t.length < 2) return { name: q, address: "" };
+  // 주소가 앞에: 시·도로 시작 → 마지막 "번호" 토큰까지 주소
+  if (REGION_HEAD.test(t[0])) {
+    let last = -1;
+    for (let i = 1; i < t.length - 1; i++) if (/\d/.test(t[i]) && ADDR_TAIL.test(t[i])) last = i;
+    if (last > 0) return { name: t.slice(last + 1).join(" "), address: t.slice(0, last + 1).join(" ") };
+  }
+  // 주소가 뒤에: "이름 경기도 구리시 …"
+  const at = t.findIndex((w, i) => i > 0 && REGION_HEAD.test(w) && t.slice(i + 1).some((x) => /\d/.test(x)));
+  if (at > 0) return { name: t.slice(0, at).join(" "), address: t.slice(at).join(" ") };
+  return { name: q, address: "" };
+}
+
+/** 도로명 주소의 "도로+번호" 핵심. 예) "경기도 구리시 동구릉로85번길 11" → "동구릉로85번길11" */
+export function roadKey(address: string): string {
+  const m = address.replace(/\s+/g, " ").match(/(\S+(?:로|길)(?:\d+(?:번길|길))?)\s*(\d+(?:-\d+)?)/);
+  return m ? `${m[1]}${m[2]}` : "";
+}
+
 export function namesMatch(a: string, b: string): boolean {
   const x = normalizeName(a);
   const y = normalizeName(b);

@@ -7,6 +7,7 @@ import {
   extractShareText,
   parseGoogleMapsHtml,
   parseGoogleMapsUrl,
+  splitAddressName,
   trustedSource,
 } from "@/lib/link";
 import { mockGoogleSearch, mockSearch } from "@/lib/mock";
@@ -179,6 +180,11 @@ export async function resolveShare(
     });
     if (items.length === 0 && near) {
       items = await kakaoSearch({ query: result.query, category: "", size: 10 });
+    }
+    // "경기도 구리시 동구릉로85번길 11 청담동꿀꽈배기"처럼 주소가 붙은 검색어 → 이름만으로 다시
+    const bare = splitAddressName(result.query).name;
+    if (items.length === 0 && bare !== result.query) {
+      items = await kakaoSearch({ query: bare, lat: near?.lat, lng: near?.lng, radius: 20000, sort: "accuracy", category: "", size: 10 });
     }
     if (items.length === 0) return await viaGoogle();
     if (kakaoId) {

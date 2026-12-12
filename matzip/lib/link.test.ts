@@ -5,6 +5,8 @@ import {
   extractShareText,
   namesMatch,
   parseGoogleMapsUrl,
+  roadKey,
+  splitAddressName,
   trustedSource,
 } from "./link.ts";
 
@@ -74,4 +76,19 @@ test("구글 지도 HTML: ftid 뒤 이름, 지도 이미지 좌표", async () =>
 test("구글 지도 HTML: itemprop name 우선", async () => {
   const { parseGoogleMapsHtml } = await import("./link.ts");
   assert.equal(parseGoogleMapsHtml(`<meta content="방림메밀막국수 분점 · 강원 평창군" itemprop="name">`).name, "방림메밀막국수 분점");
+});
+
+test("검색어에서 앞/뒤 주소를 떼어 이름만 남김", () => {
+  assert.deepEqual(splitAddressName("경기도 구리시 동구릉로85번길 11 청담동꿀꽈배기"), {
+    name: "청담동꿀꽈배기",
+    address: "경기도 구리시 동구릉로85번길 11",
+  });
+  assert.deepEqual(splitAddressName("만선호프 서울 중구 을지로13길 19"), { name: "만선호프", address: "서울 중구 을지로13길 19" });
+  assert.deepEqual(splitAddressName("을지로 노가리골목 만선호프"), { name: "을지로 노가리골목 만선호프", address: "" });
+  assert.deepEqual(splitAddressName("서울 갈비"), { name: "서울 갈비", address: "" });
+  assert.equal(roadKey("경기도 구리시 동구릉로85번길 11"), "동구릉로85번길11");
+});
+
+test("시·도 이름으로 시작하는 가게 이름은 주소로 오인하지 않음", () => {
+  assert.deepEqual(splitAddressName("경기떡볶이 1호점"), { name: "경기떡볶이 1호점", address: "" });
 });
