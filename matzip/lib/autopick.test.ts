@@ -105,3 +105,11 @@ test("지역·도로가 앞에 붙은 검색어: '서울특별시 종로구 계�
   });
   assert.equal(r.pick?.kakaoId, "1");
 });
+
+test("해외 주소+이름 검색어: 이름이 통째로 들어 있는 후보 1곳 (Hội An Spa 사례)", () => {
+  const r = explainPick({
+    query: "베트남 Đà Nẵng, Ngũ Hành Sơn, 1 Lê Văn Hiến Hội An Spa",
+    candidates: [c("g:1", "Hội An Spa"), c("g:2", "Hoi An Massage"), c("g:3", "Da Nang Spa Center")],
+  });
+  assert.equal(r.pick?.kakaoId, "g:1");
+});

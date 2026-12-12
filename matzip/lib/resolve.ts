@@ -5,6 +5,7 @@ import { kakaoSearch } from "@/lib/kakao";
 import {
   cleanPageTitle,
   extractShareText,
+  looksLikeAddress,
   nameCandidates,
   parseGoogleMapsHtml,
   parseGoogleMapsUrl,
@@ -61,7 +62,7 @@ function pageTitle(html: string): string {
   return /^(네이버\s*지도|NAVER|카카오맵|Kakao\s*Map|Google\s*(지도|Maps))$/i.test(cleaned) ? "" : cleaned;
 }
 
-export type ResolveOutcome = { result: ResolveLinkResult; googleCalls: number; error?: string };
+export type ResolveOutcome = { result: ResolveLinkResult; googleCalls: number; error?: string; hops?: string[] };
 
 /**
  * 공유 텍스트(링크) → 식당명 추출 → 카카오(해외는 Google) 후보 목록.
@@ -73,6 +74,18 @@ export async function resolveShare(
   userLat: number | null | undefined,
   userLng: number | null | undefined,
   budget: number | undefined,
+): Promise<ResolveOutcome> {
+  const hopsBox: { hops: string[] } = { hops: [] };
+  const out = await resolveShareInner(text, userLat, userLng, budget, hopsBox);
+  return { ...out, hops: hopsBox.hops };
+}
+
+async function resolveShareInner(
+  text: string,
+  userLat: number | null | undefined,
+  userLng: number | null | undefined,
+  budget: number | undefined,
+  hopsBox: { hops: string[] },
 ): Promise<ResolveOutcome> {
   const { url, hints } = extractShareText(text);
   const source = url ? trustedSource(url) : null;
@@ -88,6 +101,7 @@ export async function resolveShare(
   if (url && source && !isMock()) {
     try {
       const { finalUrl, html, hops } = await followTrusted(url);
+      hopsBox.hops = hops.map((h) => h.slice(0, 300));
       // 리다이렉트 중간 주소에만 이름(?q=)이 있는 경우가 있어 거쳐 간 주소를 모두 본다 (마지막 주소 우선)
       for (const h of [...hops].reverse()) {
         const g = parseGoogleMapsUrl(h);
@@ -157,7 +171,9 @@ export async function resolveShare(
   }
 
   const near = result.coords ?? (userLat != null && userLng != null ? { lat: userLat, lng: userLng } : undefined);
-  const abroad = near != null && !isInKorea(near);
+  // 좌표가 없어도 검색어가 해외 주소("베트남 …")로 시작하면 해외로 보고 Google에서 찾음
+  const abroad =
+    (near != null && !isInKorea(near)) || (looksLikeAddress(result.query) && !/^대한민국/.test(result.query.trim()));
 
   // 해외 링크(또는 카카오에 없는 식당)는 Google에서 찾기. 오늘 한도가 남았을 때만.
   const viaGoogle = async () => {

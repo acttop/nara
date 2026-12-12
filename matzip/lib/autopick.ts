@@ -90,5 +90,12 @@ export function explainPick(r: PickInput): { pick: PlaceCandidate | null; reason
     const p = near(partial, 200);
     if (p) return { pick: p, reason: "" };
   }
+  // 검색어 안에 이름이 통째로 들어 있는 후보가 1곳뿐이면 그곳 (주소+이름 검색어)
+  // 예) "베트남 Đà Nẵng, Ngũ Hành Sơn, 1 Lê Văn Hiến Hội An Spa" → 후보 [Hội An Spa, Hoi An Massage] → Hội An Spa
+  const contained = partial.filter((c) => normalizeName(c.name).length >= 3 && q.includes(normalizeName(c.name)));
+  if (contained.length === 1) {
+    const d = dist(contained[0]);
+    if (d == null || d <= SINGLE_MAX_M) return { pick: contained[0], reason: "" };
+  }
   return { pick: null, reason: `이름이 비슷한 곳이 ${partial.length}곳이라 어느 곳인지 모릅니다` };
 }

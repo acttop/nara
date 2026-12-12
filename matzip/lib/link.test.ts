@@ -116,3 +116,11 @@ test("주소처럼 보이는 제목은 뒤로: '베트남 Đà Nẵng' 대신 'H
   assert.deepEqual(nameCandidates("United States", []), ["United States"]);
   assert.deepEqual(nameCandidates("만선호프", ["만선호프", "서울 중구 을지로13길 19"]), ["만선호프", "서울 중구 을지로13길 19"]);
 });
+
+test("구글 ?q=가 해외 주소부터 오면 전체를 검색어로", async () => {
+  const { parseGoogleMapsUrl } = await import("./link.ts");
+  const u = "https://maps.google.com/maps?q=" + encodeURIComponent("베트남 Đà Nẵng, Ngũ Hành Sơn, Hội An Spa") + "&ftid=0x1:0x2";
+  assert.equal(parseGoogleMapsUrl(u).name, "베트남 Đà Nẵng, Ngũ Hành Sơn, Hội An Spa");
+  const k = "https://maps.google.com/maps?q=" + encodeURIComponent("만선호프, 서울 중구 을지로13길 19");
+  assert.equal(parseGoogleMapsUrl(k).name, "만선호프");
+});

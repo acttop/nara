@@ -95,7 +95,11 @@ export function parseGoogleMapsUrl(url: string): {
       const v = dec(q);
       const ll = v.match(latLng);
       if (ll) out.coords = { lat: Number(ll[1]), lng: Number(ll[2]) };
-      else if (!/^place_id:/i.test(v)) out.name = v.split(/,\s*/)[0].trim();
+      else if (!/^place_id:/i.test(v)) {
+        // 해외 장소는 한국어 주소 순서로 "베트남 Đà Nẵng, …, Hội An Spa"처럼 나라가 먼저 옴 → 전체를 검색어로 (Google이 주소+이름으로 찾음)
+        const first = v.split(/,\s*/)[0].trim();
+        out.name = looksLikeAddress(first) && !/^대한민국/.test(first) ? v : first;
+      }
     }
   }
   if (out.name && latLng.test(out.name)) {

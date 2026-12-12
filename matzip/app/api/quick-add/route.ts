@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
   if (!cloudConfigured()) return say(503, "⚠️ 클라우드 백업(Supabase)이 설정되지 않아 단축어로 저장할 수 없습니다.");
   if (!text.trim()) return say(400, "⚠️ 공유된 내용이 없습니다. 지도 앱의 공유 버튼에서 단축어를 실행해 주세요.");
 
-  const { result, error } = await resolveShare(text, undefined, undefined, undefined);
+  const { result, error, hops } = await resolveShare(text, undefined, undefined, undefined);
   if (error) return say(502, `⚠️ ${error}`);
   const first = explainPick(result);
   const reason = first.reason;
@@ -75,6 +75,7 @@ export async function POST(req: NextRequest) {
     console.info("[quick-add] not saved", {
       text: text.slice(0, 300),
       alts: result.alts ?? [],
+      hops: hops ?? [],
       query: result.query,
       coords: result.coords ?? null,
       candidates: result.candidates.slice(0, 5).map((c) => `${c.name} | ${c.roadAddress || c.address}`),
