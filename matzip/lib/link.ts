@@ -136,10 +136,14 @@ export function splitAddressName(query: string): { name: string; address: string
 export function splitRegionName(query: string): { name: string; region: string } {
   const t = query.trim().replace(/\s+/g, " ").split(" ");
   let region = "";
+  let stripped = false;
   while (t.length > 1 && (REGION_HEAD.test(t[0]) || /^[가-힣]{1,4}(시|군|구)$/.test(t[0]))) {
     const w = t.shift()!;
+    stripped = true;
     if (!REGION_HEAD.test(w)) region = w.replace(/(시|군|구)$/, "");
   }
+  // 지역 뒤에 이어지는 도로·동·번지도 뗌. 예) "서울특별시 종로구 계동길 북촌 한옥마을" → "북촌 한옥마을"
+  while (stripped && t.length > 1 && ADDR_TAIL.test(t[0])) t.shift();
   return { name: t.join(" "), region };
 }
 

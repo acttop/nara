@@ -8,6 +8,7 @@ import {
   parseGoogleMapsHtml,
   parseGoogleMapsUrl,
   splitAddressName,
+  splitRegionName,
   trustedSource,
 } from "@/lib/link";
 import { mockGoogleSearch, mockSearch } from "@/lib/mock";
@@ -185,6 +186,14 @@ export async function resolveShare(
     const bare = splitAddressName(result.query).name;
     if (items.length === 0 && bare !== result.query) {
       items = await kakaoSearch({ query: bare, lat: near?.lat, lng: near?.lng, radius: 20000, sort: "accuracy", category: "", size: 10 });
+    }
+    // "서울특별시 종로구 계동길 북촌 한옥마을"처럼 지역·도로가 앞에 붙으면, 전체로 찾은 결과가 엉뚱할 수 있어
+    // 이름만으로도 찾아 앞에 둔다 (예: 전체 → 북촌문화센터…, 이름 "북촌 한옥마을" → 북촌한옥마을)
+    const nameOnly = splitRegionName(bare).name;
+    if (nameOnly !== bare && nameOnly !== result.query) {
+      const more = await kakaoSearch({ query: nameOnly, lat: near?.lat, lng: near?.lng, radius: 20000, sort: "accuracy", category: "", size: 10 });
+      const seen = new Set(more.map((c) => c.kakaoId));
+      items = [...more, ...items.filter((c) => !seen.has(c.kakaoId))];
     }
     if (items.length === 0) return await viaGoogle();
     if (kakaoId) {

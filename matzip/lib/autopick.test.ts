@@ -96,3 +96,12 @@ test("같은 이름이 여러 지역에 있으면 검색어의 지역으로 고�
 test("한 단어 이름의 '구·시'는 지역으로 떼지 않음", () => {
   assert.equal(pickConfident({ query: "강남구청", candidates: [c("1", "강남구청"), c("2", "강남구청역")] })?.kakaoId, "1");
 });
+
+test("지역·도로가 앞에 붙은 검색어: '서울특별시 종로구 계동길 북촌 한옥마을' → 북촌한옥마을 (2026-12-12 사례)", () => {
+  const hanok = { ...c("1", "북촌한옥마을"), address: "서울 종로구 계동 105" };
+  const r = explainPick({
+    query: "서울특별시 종로구 계동길 북촌 한옥마을",
+    candidates: [hanok, c("2", "북촌문화센터"), c("3", "차차티클럽 북촌라운지")],
+  });
+  assert.equal(r.pick?.kakaoId, "1");
+});

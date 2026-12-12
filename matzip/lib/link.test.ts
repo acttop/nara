@@ -92,3 +92,11 @@ test("검색어에서 앞/뒤 주소를 떼어 이름만 남김", () => {
 test("시·도 이름으로 시작하는 가게 이름은 주소로 오인하지 않음", () => {
   assert.deepEqual(splitAddressName("경기떡볶이 1호점"), { name: "경기떡볶이 1호점", address: "" });
 });
+
+test("splitRegionName: 지역 뒤 도로·동도 떼기", async () => {
+  const { splitRegionName } = await import("./link.ts");
+  assert.deepEqual(splitRegionName("서울특별시 종로구 계동길 북촌 한옥마을"), { name: "북촌 한옥마을", region: "종로" });
+  assert.deepEqual(splitRegionName("춘천시 남이섬"), { name: "남이섬", region: "춘천" });
+  // 지역이 없으면 '을지로' 같은 말도 그대로 (가게 이름일 수 있음)
+  assert.deepEqual(splitRegionName("을지로 만선호프"), { name: "을지로 만선호프", region: "" });
+});
