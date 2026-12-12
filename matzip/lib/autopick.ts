@@ -1,5 +1,5 @@
 import { distanceM } from "./geo.ts";
-import { namesMatch, normalizeName, roadKey, splitAddressName } from "./link.ts";
+import { namesMatch, normalizeName, roadKey, splitAddressName, splitRegionName } from "./link.ts";
 import type { PlaceCandidate, ResolveLinkResult } from "./types.ts";
 
 type PickInput = Pick<ResolveLinkResult, "query" | "coords" | "candidates" | "matchedId">;
@@ -58,6 +58,21 @@ export function explainPick(r: PickInput): { pick: PlaceCandidate | null; reason
   if (exact.length > 1) {
     const p = near(exact, 500);
     return { pick: p, reason: p ? "" : `같은 이름이 ${exact.length}곳이라 어느 지점인지 모릅니다` };
+  }
+
+  // "춘천시 남이섬"처럼 지역이 앞에 붙은 검색어: 지역을 떼고 이름이 똑같은 곳 (주소에 그 지역이 있는 곳 우선)
+  // 예) 후보 [남이섬(강원 춘천시), 남이섬선착장, 남이섬 관광안내소] → 남이섬
+  const { name: bare, region } = splitRegionName(name);
+  if (bare !== name) {
+    const qb = normalizeName(bare);
+    const bareExact = cs.filter((c) => normalizeName(c.name) === qb);
+    const inRegion = region ? bareExact.filter((c) => `${c.address} ${c.roadAddress}`.includes(region)) : bareExact;
+    const pool = inRegion.length ? inRegion : bareExact;
+    if (pool.length === 1) return { pick: pool[0], reason: "" };
+    if (pool.length > 1) {
+      const p = near(pool, 500);
+      if (p) return { pick: p, reason: "" };
+    }
   }
 
   const partial = cs.filter((c) => namesMatch(c.name, name));

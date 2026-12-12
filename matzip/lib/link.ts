@@ -128,6 +128,21 @@ export function splitAddressName(query: string): { name: string; address: string
   return { name: q, address: "" };
 }
 
+/**
+ * 검색어 앞의 지역 이름(시·도, 시·군·구) 떼기. 구글 지도 공유는 "지역 이름"으로 오는 경우가 있음.
+ * 예) "춘천시 남이섬" → { name: "남이섬", region: "춘천" } / "강원 춘천시 남이섬" → { name: "남이섬", region: "춘천" }
+ *     "만선호프" → { name: "만선호프", region: "" } (지역 없음) / "강남구청" → 그대로 (한 단어)
+ */
+export function splitRegionName(query: string): { name: string; region: string } {
+  const t = query.trim().replace(/\s+/g, " ").split(" ");
+  let region = "";
+  while (t.length > 1 && (REGION_HEAD.test(t[0]) || /^[가-힣]{1,4}(시|군|구)$/.test(t[0]))) {
+    const w = t.shift()!;
+    if (!REGION_HEAD.test(w)) region = w.replace(/(시|군|구)$/, "");
+  }
+  return { name: t.join(" "), region };
+}
+
 /** 도로명 주소의 "도로+번호" 핵심. 예) "경기도 구리시 동구릉로85번길 11" → "동구릉로85번길11" */
 export function roadKey(address: string): string {
   const m = address.replace(/\s+/g, " ").match(/(\S+(?:로|길)(?:\d+(?:번길|길))?)\s*(\d+(?:-\d+)?)/);

@@ -77,3 +77,22 @@ test("이름이 전혀 다른 후보 1곳 → 고르지 않고 후보 이름을 
   assert.equal(out.pick, null);
   assert.match(out.reason, /구리 꽈배기나라/);
 });
+
+test("지역이 앞에 붙은 검색어: '춘천시 남이섬' → 남이섬 (2026-12-12 아이폰 단축어 사례)", () => {
+  const nami = { ...c("1", "남이섬"), address: "강원특별자치도 춘천시 남산면 방하리 198", categoryPath: "여행 > 관광,명소 > 섬" };
+  const r = explainPick({
+    query: "춘천시 남이섬",
+    candidates: [nami, c("2", "남이섬선착장"), c("3", "남이섬 관광안내소")],
+  });
+  assert.equal(r.pick?.kakaoId, "1");
+});
+
+test("같은 이름이 여러 지역에 있으면 검색어의 지역으로 고름", () => {
+  const a = { ...c("1", "중앙시장"), address: "강원특별자치도 춘천시 중앙로 1" };
+  const b = { ...c("2", "중앙시장"), address: "경기도 안성시 중앙로 2" };
+  assert.equal(pickConfident({ query: "안성시 중앙시장", candidates: [a, b] })?.kakaoId, "2");
+});
+
+test("한 단어 이름의 '구·시'는 지역으로 떼지 않음", () => {
+  assert.equal(pickConfident({ query: "강남구청", candidates: [c("1", "강남구청"), c("2", "강남구청역")] })?.kakaoId, "1");
+});

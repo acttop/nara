@@ -54,3 +54,9 @@ test("국내/해외와 지역 묶음", () => {
   assert.equal(areaOf({ lat: 41.0, lng: 28.9, address: "Sultan Ahmet, 34122 Fatih/İstanbul, 튀르키예", roadAddress: "" }), "튀르키예");
   assert.equal(areaOf({ lat: 1, lng: 1, address: "somewhere", roadAddress: "" }), "해외");
 });
+
+test("남이섬(카카오 '여행 > 관광,명소 > 섬')은 맛집 저장 단축어로도 가볼 곳", () => {
+  assert.equal(guessList(c("여행 > 관광,명소 > 섬")), "spot");
+  assert.equal(guessList(c("섬")), "spot");
+  assert.equal(guessList(c("여행 > 관광,명소 > 유원지")), "spot");
+});
