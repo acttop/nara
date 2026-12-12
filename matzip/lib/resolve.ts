@@ -21,10 +21,12 @@ const MAX_HOPS = 5;
 const MAX_HTML = 512 * 1024;
 
 /** 신뢰 출처 도메인 안에서만 리다이렉트를 따라간다 (임의 URL 요청 방지) */
-async function followTrusted(url: string): Promise<{ finalUrl: string; html: string }> {
+async function followTrusted(url: string): Promise<{ finalUrl: string; html: string; hops: string[] }> {
   let current = url;
+  const hops: string[] = [];
   for (let i = 0; i <= MAX_HOPS; i++) {
-    if (!trustedSource(current)) return { finalUrl: current, html: "" };
+    hops.push(current);
+    if (!trustedSource(current)) return { finalUrl: current, html: "", hops };
     const res = await fetch(current, {
       redirect: "manual",
       headers: { "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9" },
@@ -37,12 +39,12 @@ async function followTrusted(url: string): Promise<{ finalUrl: string; html: str
       continue;
     }
     if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) {
-      return { finalUrl: current, html: "" };
+      return { finalUrl: current, html: "", hops };
     }
     const html = (await res.text()).slice(0, MAX_HTML);
-    return { finalUrl: current, html };
+    return { finalUrl: current, html, hops };
   }
-  return { finalUrl: current, html: "" };
+  return { finalUrl: current, html: "", hops };
 }
 
 function pageTitle(html: string): string {
@@ -81,13 +83,32 @@ export async function resolveShare(
   let title = "";
   if (url && source && !isMock()) {
     try {
-      const { finalUrl, html } = await followTrusted(url);
-      const g = parseGoogleMapsUrl(finalUrl);
-      if (g.name) title = g.name;
-      if (g.coords) result.coords = g.coords;
+      const { finalUrl, html, hops } = await followTrusted(url);
+      // 리다이렉트 중간 주소에만 이름(?q=)이 있는 경우가 있어 거쳐 간 주소를 모두 본다 (마지막 주소 우선)
+      for (const h of [...hops].reverse()) {
+        const g = parseGoogleMapsUrl(h);
+        if (!title && g.name) title = g.name;
+        if (!result.coords && g.coords) result.coords = g.coords;
+      }
       kakaoId = finalUrl.match(/place\.map\.kakao\.com\/(?:m\/)?(\d+)/)?.[1];
       const naverId = finalUrl.match(/place\/(\d+)/)?.[1];
       if (!title && html) title = pageTitle(html);
+      // 구글 지도 중간 페이지: 본문 안의 장소 주소(/maps/place/이름 또는 ?q=이름)에서 찾기
+      if (!title && html && source === "구글 지도") {
+        const inner = html
+          .replace(/\\u0026/g, "&")
+          .replace(/&amp;/g, "&")
+          .match(/https?:\/\/(?:www\.|maps\.)?google\.[a-z.]+\/maps(?:\/place\/[^"'\s<>]+|[^"'\s<>]*[?&]q=[^"'\s<>]+)/);
+        if (inner) {
+          const g = parseGoogleMapsUrl(inner[0]);
+          if (g.name) title = g.name;
+          if (!result.coords && g.coords) result.coords = g.coords;
+        }
+      }
+      if (!title) {
+        // 진단용: 이름을 못 찾은 링크가 어디로 이어졌는지 (쿼리는 앞부분만)
+        console.info("[resolve] no title", hops.map((h) => h.slice(0, 160)), html ? `html ${html.length}B` : "no html");
+      }
       if (!title && naverId && /naver/.test(finalUrl)) {
         const { html: placeHtml } = await followTrusted(`https://m.place.naver.com/place/${naverId}/home`);
         title = pageTitle(placeHtml);

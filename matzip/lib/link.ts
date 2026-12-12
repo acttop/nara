@@ -52,8 +52,35 @@ export function parseGoogleMapsUrl(url: string): {
   coords?: { lat: number; lng: number };
 } {
   const out: { name?: string; coords?: { lat: number; lng: number } } = {};
-  const nm = url.match(/\/maps\/place\/([^/@?]+)/);
-  if (nm) out.name = decodeURIComponent(nm[1].replace(/\+/g, " ")).trim();
+  const dec = (v: string) => {
+    try {
+      return decodeURIComponent(v.replace(/\+/g, " ")).trim();
+    } catch {
+      return v.trim();
+    }
+  };
+  const latLng = /^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/;
+
+  const nm = url.match(/\/maps\/(?:place|search)\/([^/@?]+)/);
+  if (nm) out.name = dec(nm[1]);
+
+  // 앱 공유 링크(maps.app.goo.gl)는 ?q=이름, 주소 형태로 열리는 경우가 많음
+  // 예) https://maps.google.com/maps?q=방림메밀막국수 분점, 강원특별자치도 평창군 …&ftid=0x…
+  if (!out.name) {
+    const q = url.match(/[?&](?:q|query|destination)=([^&#]+)/)?.[1];
+    if (q) {
+      const v = dec(q);
+      const ll = v.match(latLng);
+      if (ll) out.coords = { lat: Number(ll[1]), lng: Number(ll[2]) };
+      else if (!/^place_id:/i.test(v)) out.name = v.split(/,\s*/)[0].trim();
+    }
+  }
+  if (out.name && latLng.test(out.name)) {
+    const ll = out.name.match(latLng)!;
+    out.coords ??= { lat: Number(ll[1]), lng: Number(ll[2]) };
+    out.name = undefined;
+  }
+
   const c = url.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ?? url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
   if (c) out.coords = { lat: Number(c[1]), lng: Number(c[2]) };
   return out;
@@ -65,6 +92,7 @@ export function cleanPageTitle(title: string): string {
     .replace(/&amp;/g, "&")
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
+    .replace(/\s+·\s+.*$/, "") // 구글 지도: "이름 · 주소"
     .replace(/\s*[:|\-–]\s*(네이버\s*(지도|플레이스)?|NAVER.*|카카오맵|Kakao\s*Map|Google\s*(지도|Maps)).*$/i, "")
     .trim();
 }

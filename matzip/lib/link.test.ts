@@ -39,3 +39,23 @@ test("페이지 제목 정리와 이름 매칭", () => {
   assert.ok(namesMatch("만선호프 을지로점", "만선 호프"));
   assert.ok(!namesMatch("우래옥", "평양면옥"));
 });
+
+test("구글 지도 앱 공유 링크(?q=이름, 주소)에서 이름 추출", () => {
+  const r = parseGoogleMapsUrl(
+    "https://maps.google.com/maps?q=%EB%B0%A9%EB%A6%BC%EB%A9%94%EB%B0%80%EB%A7%89%EA%B5%AD%EC%88%98+%EB%B6%84%EC%A0%90,+%EA%B0%95%EC%9B%90%ED%8A%B9%EB%B3%84%EC%9E%90%EC%B9%98%EB%8F%84+%ED%8F%89%EC%B0%BD%EA%B5%B0&ftid=0x3561:0x9f&entry=gps&g_st=ic",
+  );
+  assert.equal(r.name, "방림메밀막국수 분점");
+});
+
+test("구글 지도 search 경로·좌표만 있는 q·place_id", () => {
+  assert.equal(parseGoogleMapsUrl("https://www.google.com/maps/search/%EC%9A%B0%EB%9E%98%EC%98%A5/@37.5,127.0,17z").name, "우래옥");
+  const ll = parseGoogleMapsUrl("https://maps.google.com/?q=37.6705,128.7068");
+  assert.equal(ll.name, undefined);
+  assert.deepEqual(ll.coords, { lat: 37.6705, lng: 128.7068 });
+  assert.equal(parseGoogleMapsUrl("https://www.google.com/maps/search/?api=1&query=place_id:ChIJ123").name, undefined);
+});
+
+test("구글 지도 페이지 제목 '이름 · 주소'에서 이름만", () => {
+  assert.equal(cleanPageTitle("방림메밀막국수 분점 · 강원특별자치도 평창군 봉평면"), "방림메밀막국수 분점");
+  assert.equal(cleanPageTitle("우래옥 - Google 지도"), "우래옥");
+});
