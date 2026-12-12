@@ -8,13 +8,36 @@
 export function extractShareText(raw: string): { url: string | null; hints: string[] } {
   const text = raw.trim();
   const m = text.match(/https?:\/\/[^\s<>"']+/);
-  const url = m ? m[0].replace(/[),.]+$/, "") : null;
+  // iOS 단축어가 붙이는 ?g_st=com.apple.shortcuts.Run-Workflow.(null) 꼬리는 떼어야 구글이 링크를 연다
+  const url = m
+    ? m[0]
+        .replace(/[?&]g_st=[^&#]*/, "")
+        .replace(/^([^?]*)&/, "$1?")
+        .replace(/[),.]+$/, "")
+    : null;
   const hints = text
     .replace(/https?:\/\/[^\s<>"']+/g, "\n")
     .split(/\n+/)
     .map((l) => l.replace(/^\[[^\]]*\]\s*/, "").trim())
     .filter((l) => l.length >= 2 && l.length <= 60);
   return { url, hints };
+}
+
+/** 나라 이름으로 시작하는 줄은 장소 이름이 아니라 주소로 본다. 예) "베트남 Đà Nẵng", "United States", "일본 〒530-0001 …" */
+const COUNTRY_HEAD =
+  /^(대한민국|일본|중국|대만|홍콩|마카오|베트남|태국|필리핀|싱가포르|말레이시아|인도네시아|캄보디아|라오스|미국|캐나다|멕시코|영국|프랑스|독일|이탈리아|스페인|포르투갈|스위스|체코|오스트리아|튀르키예|호주|뉴질랜드|괌|사이판|United States|USA|Japan|China|Taiwan|Hong Kong|Vietnam|Viet Nam|Thailand|Philippines|Singapore|Malaysia|Indonesia|France|Italy|Spain|Germany|United Kingdom|Australia)(\s|,|$)/i;
+export function looksLikeAddress(s: string): boolean {
+  const t = s.trim();
+  return COUNTRY_HEAD.test(t) || /〒/.test(t);
+}
+
+/**
+ * 장소 이름 후보: 링크에서 찾은 제목 + 공유 텍스트 줄. 주소처럼 보이는 줄은 뒤로 미룬다.
+ * 예) 제목 "베트남 Đà Nẵng", 텍스트 줄 ["Hội An Spa"] → ["Hội An Spa", "베트남 Đà Nẵng"]
+ */
+export function nameCandidates(title: string, hints: string[]): string[] {
+  const all = [...new Set([title, ...hints].map((s) => s.trim()).filter(Boolean))];
+  return [...all.filter((s) => !looksLikeAddress(s)), ...all.filter(looksLikeAddress)];
 }
 
 /** 링크를 열어볼 수 있는 신뢰 출처 (서버가 이 도메인만 요청한다) */

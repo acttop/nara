@@ -100,3 +100,19 @@ test("splitRegionName: 지역 뒤 도로·동도 떼기", async () => {
   // 지역이 없으면 '을지로' 같은 말도 그대로 (가게 이름일 수 있음)
   assert.deepEqual(splitRegionName("을지로 만선호프"), { name: "을지로 만선호프", region: "" });
 });
+
+test("단축어가 붙인 g_st 꼬리 떼기 (구글 링크가 '(null'에서 잘리던 문제)", async () => {
+  const { extractShareText } = await import("./link.ts");
+  assert.equal(
+    extractShareText("https://maps.app.goo.gl/CyASxVvH4xynxpQR7?g_st=com.apple.shortcuts.Run-Workflow.(null)").url,
+    "https://maps.app.goo.gl/CyASxVvH4xynxpQR7",
+  );
+  assert.equal(extractShareText("https://maps.app.goo.gl/abc?x=1&g_st=ic").url, "https://maps.app.goo.gl/abc?x=1");
+});
+
+test("주소처럼 보이는 제목은 뒤로: '베트남 Đà Nẵng' 대신 'Hội An Spa'", async () => {
+  const { nameCandidates } = await import("./link.ts");
+  assert.deepEqual(nameCandidates("베트남 Đà Nẵng", ["Hội An Spa"]), ["Hội An Spa", "베트남 Đà Nẵng"]);
+  assert.deepEqual(nameCandidates("United States", []), ["United States"]);
+  assert.deepEqual(nameCandidates("만선호프", ["만선호프", "서울 중구 을지로13길 19"]), ["만선호프", "서울 중구 을지로13길 19"]);
+});

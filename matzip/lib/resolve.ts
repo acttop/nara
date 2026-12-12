@@ -5,6 +5,7 @@ import { kakaoSearch } from "@/lib/kakao";
 import {
   cleanPageTitle,
   extractShareText,
+  nameCandidates,
   parseGoogleMapsHtml,
   parseGoogleMapsUrl,
   splitAddressName,
@@ -93,7 +94,10 @@ export async function resolveShare(
         if (!title && g.name) title = g.name;
         if (!result.coords && g.coords) result.coords = g.coords;
       }
-      kakaoId = finalUrl.match(/place\.map\.kakao\.com\/(?:m\/)?(\d+)/)?.[1];
+      kakaoId =
+        finalUrl.match(/place\.map\.kakao\.com\/(?:m\/)?(\d+)/)?.[1] ??
+        // 카카오맵 앱 공유: https://applink.map.kakao.com/place?id=8074770 (이 페이지에는 장소 이름이 없음)
+        hops.map((h) => h.match(/map\.kakao\.com\/[^?#]*place[^?#]*\?(?:[^#]*&)?id=(\d+)/)?.[1]).find(Boolean);
       const naverId = finalUrl.match(/place\/(\d+)/)?.[1];
       if (!title && html) title = pageTitle(html);
       // 구글 지도 중간 페이지: 본문 안의 장소 주소(/maps/place/이름 또는 ?q=이름)에서 찾기
@@ -127,6 +131,10 @@ export async function resolveShare(
           `<title>${html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? ""}`,
         );
       }
+      if (!title && kakaoId && !/place\.map\.kakao\.com/.test(finalUrl)) {
+        const { html: placeHtml } = await followTrusted(`https://place.map.kakao.com/${kakaoId}`);
+        title = pageTitle(placeHtml);
+      }
       if (!title && naverId && /naver/.test(finalUrl)) {
         const { html: placeHtml } = await followTrusted(`https://m.place.naver.com/place/${naverId}/home`);
         title = pageTitle(placeHtml);
@@ -139,7 +147,10 @@ export async function resolveShare(
   }
   if (url && source && isMock()) title = parseGoogleMapsUrl(url).name ?? "";
 
-  result.query = title || hints[0] || "";
+  // 제목이 주소("베트남 Đà Nẵng")로 나오면 공유 텍스트의 가게 이름을 먼저 쓰고, 나머지는 다시 찾기용으로 둠
+  const names = nameCandidates(title, hints);
+  result.query = names[0] ?? "";
+  result.alts = names.slice(1, 3);
   if (!result.query) {
     result.note = "링크에서 식당 이름을 찾지 못했습니다. 아래에 식당 이름을 직접 입력해 주세요.";
     return { result, googleCalls: 0 };

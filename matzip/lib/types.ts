@@ -100,4 +100,6 @@ export type ResolveLinkResult = {
   /** 카카오맵 링크의 장소 id와 일치한 후보 */
   matchedId?: string;
   note?: string;
+  /** 첫 검색어로 못 고를 때 다시 찾아볼 이름 후보 (단축어 저장용) */
+  alts?: string[];
 };

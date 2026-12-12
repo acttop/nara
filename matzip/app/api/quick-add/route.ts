@@ -58,9 +58,23 @@ export async function POST(req: NextRequest) {
 
   const { result, error } = await resolveShare(text, undefined, undefined, undefined);
   if (error) return say(502, `⚠️ ${error}`);
-  const { pick, reason } = explainPick(result);
+  const first = explainPick(result);
+  const reason = first.reason;
+  let pick = first.pick;
+  // 첫 이름으로 못 고르면 공유 텍스트의 다른 줄로 다시 (예: 제목이 "베트남 Đà Nẵng" → 텍스트 줄 "Hội An Spa")
+  for (const alt of pick ? [] : (result.alts ?? [])) {
+    const again = await resolveShare(alt, result.coords?.lat, result.coords?.lng, undefined);
+    if (again.error) continue;
+    const r2 = explainPick({ ...again.result, coords: result.coords });
+    if (r2.pick) {
+      pick = r2.pick;
+      break;
+    }
+  }
   if (!pick) {
     console.info("[quick-add] not saved", {
+      text: text.slice(0, 300),
+      alts: result.alts ?? [],
       query: result.query,
       coords: result.coords ?? null,
       candidates: result.candidates.slice(0, 5).map((c) => `${c.name} | ${c.roadAddress || c.address}`),
