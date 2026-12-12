@@ -165,24 +165,7 @@ export function removePlace(id: string) {
   markDirty([id], true);
 }
 
-export function newSavedPlace(c: PlaceCandidate, link?: string): SavedPlace {
-  const now = new Date().toISOString();
-  const { distanceM: _d, ...base } = c;
-  return {
-    ...base,
-    id: `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-    status: "want",
-    myRating: 0,
-    menus: [],
-    tags: [],
-    memo: "",
-    visits: [],
-    links: link ? [link] : [],
-    info: c.info ?? null,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
+export { newSavedPlace } from "./place";
 
 /** 백업 JSON 내보내기 */
 export function exportJson(): string {

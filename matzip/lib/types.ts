@@ -79,6 +79,8 @@ export type SavedPlace = PlaceCandidate & {
   /** 처음 찾았던 링크(네이버 지도, 인스타, 블로그 등) */
   links: string[];
   info?: PlaceInfo | null;
+  /** 단축어(서버)로 저장돼 아직 Google 영업정보를 받지 않음 → 앱을 열면 자동으로 받음 */
+  needsInfo?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -90,5 +92,7 @@ export type ResolveLinkResult = {
   query: string;
   coords?: { lat: number; lng: number };
   candidates: PlaceCandidate[];
+  /** 카카오맵 링크의 장소 id와 일치한 후보 */
+  matchedId?: string;
   note?: string;
 };

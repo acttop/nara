@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import type { Coords } from "@/lib/geo";
-import { newSavedPlace, usePlaces } from "@/lib/store";
+import { pickConfident } from "@/lib/autopick";
+import { newSavedPlace, readPlaces, removePlace, upsertPlace, usePlaces } from "@/lib/store";
+import { fetchPlaceInfo } from "./PlaceSheet";
 import type { PlaceCandidate, ResolveLinkResult, SavedPlace } from "@/lib/types";
 import { CandidateCard } from "./CandidateCard";
 import { Empty } from "./ui";
@@ -23,6 +25,27 @@ export function AddLinkTab({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const autoRan = useRef(false);
+  // 링크 분석 결과가 확실하면 바로 저장하고 알림 (취소 가능)
+  const [done, setDone] = useState<{ place: SavedPlace; isNew: boolean } | null>(null);
+
+  /** 후보를 바로 저장. 이미 저장된 곳이면 링크만 추가 */
+  const saveNow = (c: PlaceCandidate, url: string | null) => {
+    const saved = readPlaces().find((p) => p.kakaoId === c.kakaoId);
+    if (saved) {
+      const next = url && !saved.links.includes(url) ? { ...saved, links: [...saved.links, url] } : saved;
+      if (next !== saved) upsertPlace(next);
+      setDone({ place: next, isNew: false });
+      return;
+    }
+    const p = newSavedPlace(c, url ?? undefined);
+    upsertPlace(p);
+    setDone({ place: p, isNew: true });
+    if (!p.info) {
+      void fetchPlaceInfo(p)
+        .then((info) => info && upsertPlace({ ...(readPlaces().find((x) => x.id === p.id) ?? p), info }))
+        .catch(() => {});
+    }
+  };
   // 이름으로 바로 검색 (링크 복사 없이)
   const [nameQ, setNameQ] = useState("");
   const [nameItems, setNameItems] = useState<PlaceCandidate[] | null>(null);
@@ -66,6 +89,9 @@ export function AddLinkTab({
       });
       setResult(r);
       setManual(r.query);
+      setDone(null);
+      const pick = pickConfident(r);
+      if (pick) saveNow(pick, r.url);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -118,11 +144,8 @@ export function AddLinkTab({
 
   const pick = (c: PlaceCandidate) => {
     const saved = places.find((p) => p.kakaoId === c.kakaoId);
-    if (saved) {
-      const links = result?.url && !saved.links.includes(result.url) ? [...saved.links, result.url] : saved.links;
-      return openSheet({ ...saved, links }, false);
-    }
-    openSheet(newSavedPlace(c, result?.url ?? undefined), true);
+    if (saved) return openSheet(saved, false);
+    saveNow(c, result?.url ?? null);
   };
 
   return (
@@ -187,7 +210,42 @@ export function AddLinkTab({
 
       {error && <p className="error-text">{error}</p>}
 
-      {result && (
+      {done && (
+        <div className="card saved-banner" role="status">
+          <div>
+            <b>✅ {done.place.name}</b> {done.isNew ? "저장됨" : "— 이미 저장된 곳"}
+            <div className="muted tiny">{done.place.roadAddress || done.place.address}</div>
+          </div>
+          <div className="row">
+            <button
+              type="button"
+              className="btn small primary"
+              onClick={() => openSheet(readPlaces().find((p) => p.id === done.place.id) ?? done.place, false)}
+            >
+              열기
+            </button>
+            {done.isNew && (
+              <button
+                type="button"
+                className="btn small ghost"
+                onClick={() => {
+                  removePlace(done.place.id);
+                  setDone(null);
+                }}
+              >
+                취소
+              </button>
+            )}
+            {!done.isNew && (
+              <button type="button" className="btn small ghost" onClick={() => setDone(null)}>
+                다른 곳
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {result && !done && (
         <>
           <div className="card resolve-info">
             <div className="small">

@@ -1,0 +1,86 @@
+import { NextRequest, NextResponse } from "next/server";
+import { pickConfident } from "@/lib/autopick";
+import { cloudConfigured, listRows, upsertRows } from "@/lib/cloud";
+import { newSavedPlace } from "@/lib/place";
+import { resolveShare } from "@/lib/resolve";
+import { checkSyncAccess } from "@/lib/server";
+import type { SavedPlace } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+/** 단축어 '알림 보기'에 그대로 보여 줄 짧은 문장으로 응답 */
+const say = (status: number, text: string) =>
+  new NextResponse(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
+
+/**
+ * POST /api/quick-add — iOS 단축어(공유 시트)에서 지도 앱 공유 텍스트를 받아 바로 저장
+ * 본문: JSON { text, token? } · 양식(text=…&token=…) · 그냥 텍스트  /  토큰은 x-app-token 헤더로도 가능
+ * - 확실한 후보 1곳이면 클라우드에 저장 → 앱을 열면 동기화로 들어옴
+ * - 애매하면 저장하지 않고 앱에서 고르도록 안내
+ * 예) "[네이버 지도] 만선호프 https://naver.me/xxxx" → "✅ 만선호프 저장됨 · 서울 중구 을지로13길 19"
+ */
+export async function POST(req: NextRequest) {
+  let text = "";
+  let token = "";
+  const type = req.headers.get("content-type") ?? "";
+  try {
+    if (type.includes("application/json")) {
+      const b = (await req.json()) as { text?: unknown; token?: unknown };
+      text = String(b.text ?? "");
+      token = String(b.token ?? "");
+    } else if (type.includes("form")) {
+      const f = await req.formData();
+      text = String(f.get("text") ?? "");
+      token = String(f.get("token") ?? "");
+    } else {
+      text = await req.text();
+    }
+  } catch {
+    return say(400, "⚠️ 공유 내용을 읽지 못했습니다.");
+  }
+  text = text.slice(0, 2000);
+
+  // 단축어에서는 헤더 대신 본문에 토큰을 넣을 수 있게 함
+  const headers = new Headers(req.headers);
+  if (token && !headers.get("x-app-token")) headers.set("x-app-token", encodeURIComponent(token));
+  const denied = checkSyncAccess(new NextRequest(req.url, { headers }));
+  if (denied) {
+    const { message } = (await denied.json().catch(() => ({}))) as { message?: string };
+    return say(denied.status, `⚠️ ${message ?? "접근 토큰을 확인해 주세요."} (단축어의 토큰 값을 확인)`);
+  }
+  if (!cloudConfigured()) return say(503, "⚠️ 클라우드 백업(Supabase)이 설정되지 않아 단축어로 저장할 수 없습니다.");
+  if (!text.trim()) return say(400, "⚠️ 공유된 내용이 없습니다. 지도 앱의 공유 버튼에서 단축어를 실행해 주세요.");
+
+  const { result, error } = await resolveShare(text, undefined, undefined, undefined);
+  if (error) return say(502, `⚠️ ${error}`);
+  const pick = pickConfident(result);
+  if (!pick) {
+    const n = result.candidates.length;
+    return say(
+      200,
+      n
+        ? `❓ '${result.query}' 후보가 ${n}곳이라 저장하지 않았습니다. 앱 [추가] 탭에서 이름으로 검색해 골라 주세요.`
+        : `❓ ${result.query ? `'${result.query}'을(를) 찾지 못했습니다.` : "링크에서 장소 이름을 찾지 못했습니다."} 앱 [추가] 탭에서 이름으로 검색해 주세요.`,
+    );
+  }
+
+  try {
+    const now = new Date().toISOString();
+    const rows = await listRows();
+    const existing = rows.find((r) => !r.deleted && (r.data as SavedPlace | null)?.kakaoId === pick.kakaoId);
+    const where = pick.roadAddress || pick.address;
+    if (existing) {
+      const p = existing.data as SavedPlace;
+      if (result.url && !p.links.includes(result.url)) {
+        await upsertRows([{ ...existing, data: { ...p, links: [...p.links, result.url], updatedAt: now }, updated_at: now }]);
+      }
+      return say(200, `☑️ ${p.name} — 이미 저장된 곳입니다.`);
+    }
+    const place: SavedPlace = { ...newSavedPlace(pick, result.url ?? undefined), needsInfo: !pick.info };
+    await upsertRows([{ id: place.id, data: place, updated_at: now, deleted: false }]);
+    return say(200, `✅ ${place.name} 저장됨${where ? ` · ${where}` : ""}`);
+  } catch (e) {
+    console.error("[quick-add]", e);
+    return say(502, "⚠️ 클라우드에 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+  }
+}

@@ -12,8 +12,9 @@ const SAMPLES: Omit<PlaceCandidate, "kakaoId" | "lat" | "lng" | "kakaoUrl" | "di
 ];
 
 export function mockSearch(q: string, lat = 37.5665, lng = 126.978): PlaceCandidate[] {
-  return SAMPLES.filter((s) => !q || s.name.includes(q) || s.categoryPath.includes(q) || q === "맛집")
-    .map((s, i) => {
+  return SAMPLES.map((s, i) => ({ s, i }))
+    .filter(({ s }) => !q || s.name.includes(q) || s.categoryPath.includes(q) || q === "맛집")
+    .map(({ s, i }) => {
       const pLat = lat + (i + 1) * 0.0012;
       const pLng = lng + (i % 2 ? 1 : -1) * (i + 1) * 0.0009;
       return {

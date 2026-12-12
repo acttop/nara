@@ -372,3 +372,4 @@ ol { padding-left: 20px; margin: 4px 0; }
 .gallery.many { grid-template-columns: repeat(3, 1fr); }
 .gallery-tile { position: relative; aspect-ratio: 1; border: 0; padding: 0; cursor: pointer; background: var(--border) center / cover no-repeat; }
 .gallery-more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); color: #fff; font: 700 20px/1 -apple-system, sans-serif; }
+.saved-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--accent); }

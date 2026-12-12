@@ -2,13 +2,14 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "@/lib/client";
 import { allPhotoIds, gcPhotos } from "@/lib/photos";
-import { onLocalChange, readPlaces } from "@/lib/store";
+import { onLocalChange, patchPlace, readPlaces, usePlaces } from "@/lib/store";
+import { remaining } from "@/lib/quota";
 import { scheduleSync, syncNow, useSyncStatus } from "@/lib/sync";
 import type { SavedPlace } from "@/lib/types";
 import { AddLinkTab } from "./AddLinkTab";
 import { MyListTab } from "./MyListTab";
 import { NearbyTab } from "./NearbyTab";
-import { PlaceSheet } from "./PlaceSheet";
+import { PlaceSheet, fetchPlaceInfo } from "./PlaceSheet";
 import { SettingsTab } from "./SettingsTab";
 import { VisitsTab } from "./VisitsTab";
 
@@ -66,6 +67,20 @@ export function App() {
     };
   }, []);
   const sync = useSyncStatus();
+
+  // 단축어로 저장된 곳(needsInfo)은 앱을 열었을 때 Google 영업시간·평점을 한 번 받아 채움
+  const places = usePlaces();
+  const [infoTried] = useState(() => new Set<string>());
+  useEffect(() => {
+    for (const p of places) {
+      if (!p.needsInfo || infoTried.has(p.id)) continue;
+      if (remaining() <= 0) break;
+      infoTried.add(p.id);
+      void fetchPlaceInfo(p)
+        .then((info) => patchPlace(p.id, { info, needsInfo: undefined }))
+        .catch(() => {});
+    }
+  }, [places, infoTried]);
 
   const openSheet = (place: SavedPlace, isNew: boolean) => setSheet({ place, isNew });
 

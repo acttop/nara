@@ -6,7 +6,10 @@ import type { CloudRow } from "./supabase";
 export type { CloudRow };
 
 /** MATZIP_MOCK=1 이고 Supabase 미설정이면 메모리 저장소로 동작 (화면 테스트용) */
-const mem = { rows: new Map<string, CloudRow>(), photos: new Map<string, ArrayBuffer>() };
+// 개발 서버는 API 경로마다 모듈을 따로 읽으므로 globalThis에 한 벌만 둔다
+type Mem = { rows: Map<string, CloudRow>; photos: Map<string, ArrayBuffer> };
+const g = globalThis as { __matzipMem?: Mem };
+const mem: Mem = (g.__matzipMem ??= { rows: new Map(), photos: new Map() });
 const useMem = () => isMock() && !real.cloudConfigured();
 
 export const cloudConfigured = () => useMem() || real.cloudConfigured();

@@ -108,6 +108,8 @@ export function SettingsTab() {
         </p>
       </section>
 
+      <QuickAddGuide />
+
       <section className="card">
         <div className="section-title">파일 백업 · 복원</div>
         <p className="muted small">
@@ -205,5 +207,59 @@ export function SettingsTab() {
         </ol>
       </section>
     </div>
+  );
+}
+
+/** 지도 앱 공유 → iOS 단축어 → /api/quick-add 로 바로 저장하는 설정 안내 */
+function QuickAddGuide() {
+  const [origin, setOrigin] = useState("");
+  const [copied, setCopied] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  const url = `${origin}/api/quick-add`;
+  const copy = async (label: string, v: string) => {
+    try {
+      await navigator.clipboard.writeText(v);
+      setCopied(label);
+      setTimeout(() => setCopied(""), 2000);
+    } catch {
+      setCopied("복사하지 못했습니다. 길게 눌러 복사해 주세요.");
+    }
+  };
+  return (
+    <section className="card">
+      <div className="section-title">지도 앱에서 공유로 바로 저장 <span className="src">iOS 단축어</span></div>
+      <p className="small" style={{ margin: "0 0 6px" }}>
+        네이버 지도·카카오맵·구글 지도에서 <b>공유 → 맛집 저장</b>을 누르면 앱을 열지 않고 저장됩니다. 처음 한 번만
+        단축어를 만들어 두세요.
+      </p>
+      <ol className="small">
+        <li>단축어 앱 → 오른쪽 위 <b>＋</b> → 이름을 <b>맛집 저장</b>으로</li>
+        <li>아래 <b>ⓘ</b> → <b>공유 시트에서 보기</b> 켜기</li>
+        <li>
+          동작 <b>URL 내용 가져오기</b> 추가 → URL에 아래 주소 붙여넣기
+        </li>
+        <li>
+          그 동작을 펼쳐 <b>방법: POST</b>, <b>요청 본문: JSON</b> → 필드 2개 추가
+          <br />· 텍스트 <code>text</code> = <b>단축어 입력</b>(변수)
+          <br />· 텍스트 <code>token</code> = 접근 토큰
+        </li>
+        <li>
+          동작 <b>알림 보기</b> 추가 → 내용에 <b>URL의 내용</b>(변수)
+        </li>
+      </ol>
+      <div className="row">
+        <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+        <button type="button" className="btn small" onClick={() => void copy("주소 복사됨", url)}>주소 복사</button>
+      </div>
+      <button type="button" className="btn ghost block" style={{ marginTop: 8 }} onClick={() => void copy("토큰 복사됨", getToken())} disabled={!getToken()}>
+        접근 토큰 복사
+      </button>
+      {copied && <p className="muted small">{copied}</p>}
+      <p className="muted tiny">
+        저장되면 “✅ 만선호프 저장됨” 알림이 뜨고, 앱을 열면 목록에 들어와 영업시간·평점이 자동으로 채워집니다. 같은 이름
+        지점이 여러 곳처럼 애매하면 저장하지 않고 알려 드리니, [추가] 탭에서 이름으로 검색해 주세요. 클라우드 백업이 켜져
+        있어야 합니다.
+      </p>
+    </section>
   );
 }
