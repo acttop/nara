@@ -6,6 +6,7 @@ import { todayWeekdayTextIndex } from "@/lib/hours";
 import { sharePlaces } from "@/lib/share";
 import { patchInfo, removePlace, upsertPlace, usePlaces } from "@/lib/store";
 import { COMMON_KINDS, kindOf } from "@/lib/kind";
+import { SPOT_KINDS, areaOf, autoSpotKind, isSpot, regionOf, spotIcon, spotKindOf } from "@/lib/spot";
 import type { PlaceInfo, SavedPlace, Visit } from "@/lib/types";
 import { sortVisits } from "./VisitSheet";
 import { PhotoPicker, PhotoThumb, PhotoViewer } from "./Photos";
@@ -29,10 +30,15 @@ export async function fetchPlaceInfo(p: { name: string; lat: number; lng: number
 function KindPicker({ d, onChange }: { d: SavedPlace; onChange: (kind: string | undefined) => void }) {
   const places = usePlaces();
   const [text, setText] = useState("");
-  const auto = kindOf({ ...d, kind: undefined });
-  const current = kindOf(d);
-  // 기본 종류 + 내 맛집에서 이미 쓰는 종류 (중복 제거)
-  const options = [...new Set([...COMMON_KINDS, ...places.map((p) => kindOf(p)).filter(Boolean)])];
+  // 가볼 곳은 가볼 곳 종류(관광명소·자연·공원…), 맛집은 음식 종류(한식·일식…)
+  const spot = isSpot(d);
+  const of = spot ? spotKindOf : kindOf;
+  const auto = spot ? autoSpotKind(d) : kindOf({ ...d, kind: undefined });
+  const current = of(d);
+  // 기본 종류 + 같은 목록에서 이미 쓰는 종류(직접 만든 종류 포함, 중복 제거)
+  const options = [
+    ...new Set([...(spot ? SPOT_KINDS : COMMON_KINDS), ...places.filter((p) => isSpot(p) === spot).map((p) => of(p)).filter(Boolean)]),
+  ];
   const pick = (k: string) => onChange(k === auto ? undefined : k);
   const addCustom = () => {
     const k = text.trim();
@@ -50,14 +56,14 @@ function KindPicker({ d, onChange }: { d: SavedPlace; onChange: (kind: string | 
           .filter((k) => k !== auto)
           .map((k) => (
             <button key={k} type="button" className={d.kind && current === k ? "chip on" : "chip"} onClick={() => pick(k)}>
-              {k}
+              {spot ? `${spotIcon(k)} ${k}` : k}
             </button>
           ))}
       </div>
       <div className="row">
         <input
           value={text}
-          placeholder="목록에 없으면 직접 입력 (예: 국밥)"
+          placeholder={spot ? "목록에 없으면 직접 만들기 (예: 야경, 벚꽃)" : "목록에 없으면 직접 입력 (예: 국밥)"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -190,7 +196,9 @@ export function PlaceSheet({
   const setVisitPhotoIds = (i: number, photos: string[]) =>
     setD((x) => ({ ...x, visits: x.visits.map((v, j) => (j === i ? { ...v, photos } : v)) }));
 
-  const dist = here ? formatDistance(distanceM(here, d)) : "";
+  const spot = isSpot(d);
+  const abroad = regionOf(d) === "overseas";
+  const dist = here && !(spot && abroad) ? formatDistance(distanceM(here, d)) : "";
   const todayIdx = todayWeekdayTextIndex(undefined, d.info?.utcOffsetMinutes);
   const isGoogle = d.kakaoId.startsWith("g:");
   const naverUrl = `https://map.naver.com/p/search/${encodeURIComponent(`${d.name} ${d.roadAddress || d.address}`)}`;
@@ -203,13 +211,14 @@ export function PlaceSheet({
       <div className="sheet" role="dialog" aria-label={`${d.name} 상세`} onClick={(e) => e.stopPropagation()}>
         <div className="sheet-head">
           <button type="button" className="link-btn" onClick={onClose}>닫기</button>
-          <strong>{isNew ? "맛집 저장" : "맛집 정보"}</strong>
+          <strong>{spot ? (isNew ? "가볼 곳 저장" : "가볼 곳 정보") : isNew ? "맛집 저장" : "맛집 정보"}</strong>
           <button type="button" className="link-btn strong" onClick={save}>저장</button>
         </div>
 
         <div className="sheet-body">
           <h2 className="place-title">{d.name}</h2>
           <div className="muted">
+            {spot && `${abroad ? "✈️ 해외" : "🇰🇷 국내"} · ${areaOf(d)} · `}
             {d.categoryPath || d.category}
             {dist && ` · ${dist}`}
           </div>
@@ -242,6 +251,7 @@ export function PlaceSheet({
             </button>
           </div>
 
+          {!spot && (
           <section className="card">
             <div className="section-title">
               메뉴 보기 <span className="src">공식 지도 페이지</span>
@@ -251,6 +261,7 @@ export function PlaceSheet({
             </p>
             <MenuLinks p={d} />
           </section>
+          )}
 
           <section className="card">
             <div className="section-title">
@@ -303,12 +314,33 @@ export function PlaceSheet({
               </>
             ) : (
               infoState !== "loading" && (
-                <p className="muted small">Google에서 이 식당을 찾지 못했습니다. 카카오맵·네이버지도 링크에서 확인해 주세요.</p>
+                <p className="muted small">Google에서 이 {spot ? "장소" : "식당"}를 찾지 못했습니다. 카카오맵·네이버지도 링크에서 확인해 주세요.</p>
               )
             )}
           </section>
 
           <section className="card">
+            <div className="field">
+              <label>저장 목록</label>
+              <div className="segmented list-toggle" role="group" aria-label="저장 목록">
+                {(
+                  [
+                    [false, "🍽️ 맛집"],
+                    [true, "📍 가볼 곳"],
+                  ] as const
+                ).map(([s, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={spot === s ? "on" : ""}
+                    // 목록을 옮기면 종류 체계가 달라지므로 직접 고른 종류는 자동으로 되돌림
+                    onClick={() => spot !== s && setD((x) => ({ ...x, list: s ? "spot" : undefined, kind: undefined }))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="segmented">
               {(["want", "visited"] as const).map((s) => (
                 <button key={s} type="button" className={d.status === s ? "on" : ""} onClick={() => set("status", s)}>
@@ -321,11 +353,23 @@ export function PlaceSheet({
               <label>내 평점</label>
               <Stars value={d.myRating} onChange={(v) => set("myRating", v)} />
             </div>
-            <ChipInput label="메뉴" values={d.menus} placeholder="예: 순대국, 수육 (쉼표로 여러 개)" onChange={(v) => set("menus", v)} />
-            <ChipInput label="태그" values={d.tags} placeholder="예: 회식, 혼밥, 데이트" onChange={(v) => set("tags", v)} />
+            {!spot && (
+              <ChipInput label="메뉴" values={d.menus} placeholder="예: 순대국, 수육 (쉼표로 여러 개)" onChange={(v) => set("menus", v)} />
+            )}
+            <ChipInput
+              label="태그"
+              values={d.tags}
+              placeholder={spot ? "예: 가족여행, 벚꽃, 야경" : "예: 회식, 혼밥, 데이트"}
+              onChange={(v) => set("tags", v)}
+            />
             <div className="field">
               <label>메모</label>
-              <textarea rows={3} value={d.memo} placeholder="웨이팅, 주차, 추천 조합 등" onChange={(e) => set("memo", e.target.value)} />
+              <textarea
+                rows={3}
+                value={d.memo}
+                placeholder={spot ? "가는 법, 입장료, 좋은 계절, 같이 갈 사람 등" : "웨이팅, 주차, 추천 조합 등"}
+                onChange={(e) => set("memo", e.target.value)}
+              />
             </div>
           </section>
 
@@ -431,7 +475,9 @@ export function PlaceSheet({
             </button>
           )}
           <p className="muted tiny center">
-            {isGoogle ? "식당 정보·영업시간/평점: Google Places (영업 여부는 식당 현지 시간 기준)" : "식당 기본정보: 카카오 로컬 · 영업시간/평점: Google Places"}
+            {isGoogle
+              ? `${spot ? "장소" : "식당"} 정보·영업시간/평점: Google Places (영업 여부는 현지 시간 기준)`
+              : `${spot ? "장소" : "식당"} 기본정보: 카카오 로컬 · 영업시간/평점: Google Places`}
           </p>
         </div>
       </div>

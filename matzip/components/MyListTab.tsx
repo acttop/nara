@@ -13,6 +13,7 @@ import type { SavedPlace } from "@/lib/types";
 import { PhotoThumb } from "./Photos";
 import { Empty, GoogleRating, OpenBadge, PriceTag, Stars } from "./ui";
 import { kindOf } from "@/lib/kind";
+import { isSpot } from "@/lib/spot";
 
 /** 대표 사진: 가장 최근 방문 기록의 첫 사진 (방문 기록은 최신순 정렬) */
 const coverPhoto = (p: SavedPlace) => p.visits.find((v) => v.photos?.length)?.photos?.[0];
@@ -32,7 +33,9 @@ export function MyListTab({
   here: Coords | null;
   openSheet: (p: SavedPlace, isNew: boolean) => void;
 }) {
-  const places = usePlaces();
+  const all = usePlaces();
+  // [가볼 곳]에 저장한 장소는 맛집 목록에서 뺌
+  const places = useMemo(() => all.filter((p) => !isSpot(p)), [all]);
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("distance");
   const [openOnly, setOpenOnly] = useState(false);

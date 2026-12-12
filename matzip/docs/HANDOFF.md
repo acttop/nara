@@ -12,17 +12,19 @@
 | 데이터 | 기기 localStorage `matzip.places.v1` + 사진 IndexedDB + Supabase 클라우드 백업(선택) |
 | 외부 API | 카카오 로컬(검색, 무료) · Google Places New(영업시간·평점·지역 검색, 하루 100회 기본 한도) · OpenFreeMap(지도) |
 
-## 2. 화면(하단 탭 4개)
+## 2. 화면(하단 탭 5개)
 
 | 탭 | 파일 | 내용 |
 | --- | --- | --- |
 | ⭐ 내 맛집 | `components/MyListTab.tsx` | 저장 목록·지도, 음식 종류 필터(`lib/kind.ts`의 `kindOf`, 정확히 일치), 정렬 |
+| 📍 가볼 곳 | `components/SpotsTab.tsx` (+ `AddLinkTab`을 `list="spot"`으로 넣어 씀) | 맛집이 아닌 가고 싶은 장소. 🇰🇷국내/✈️해외 전환, 지역 칩(국내 시·도, 해외 나라), 종류 칩(기본 8가지+직접 만든 종류), 목록·지도. 해외 이름 검색은 Google(`/api/search?src=google`) |
 | 📒 방문기록 | `components/VisitsTab.tsx`, `VisitSheet.tsx` | 방문 단위 카드, 연·월 접기, 큰 사진(`PhotoGallery`) → 전체화면 넘겨보기(`PhotoViewer`), 방문 수정·삭제 |
 | 🔍 찾기 | `components/NearbyTab.tsx` (+ `AddLinkTab.tsx`를 안에 넣어 씀) | 범위 3개: 📍내 주변(반경) / 🗺️지역(예: 구리시+칼국수, ★4.0↑·리뷰 10개↑) / 🔎이름·링크(가게 이름 검색, 지도 앱 링크 분석) |
 | ⚙️ 설정 | `components/SettingsTab.tsx` | 접근 토큰, 클라우드 백업, Google 한도, iOS 단축어 안내, 백업 파일 |
 
 - 맛집 상세: `components/PlaceSheet.tsx` (종류 변경 `KindPicker`, 방문 기록 입력·수정, 미니 지도, 길찾기)
 - 지도: `components/MapView.tsx` (Leaflet + MapLibre, OpenFreeMap bright 스타일, 한글 이름만, 도로 방패 숨김, ◎ 내 위치 버튼)
+- 가볼 곳 규칙(`lib/spot.ts`, 테스트 `lib/spot.test.ts`): `SavedPlace.list === "spot"`이면 가볼 곳, 없으면 맛집(기존 기록 전부). 국내/해외는 좌표(`isInKorea`)로 자동. 종류는 `kind`를 같이 쓰되 가볼 곳은 `spotKindOf`(관광명소·자연·공원·카페·전시·문화·쇼핑·숙소·액티비티·기타). 상세 화면 [저장 목록]에서 맛집↔가볼 곳 이동, 방문기록 탭에는 📍가 붙어 함께 나옴
 - 2026-12-12에 예전 [추가] 탭을 [찾기 → 이름·링크]로 합쳤습니다. `?add=<공유 텍스트>`로 열면 이 화면에서 자동 분석합니다.
 
 ## 3. iOS 단축어 "맛집 저장" (앱을 열지 않고 저장)
@@ -31,6 +33,7 @@
 - "확실한 1곳" 판단: `lib/autopick.ts`의 `explainPick` (테스트 `lib/autopick.test.ts`)
   - 카카오 장소 id 일치 → 도로명 주소+이름 일치 → 이름 완전 일치 1곳 → 같은 이름 여러 곳이면 링크 좌표 500m 안 → 후보 1곳·이름 일부 일치면 1km 안
   - 검색어 앞뒤 주소는 `lib/link.ts`의 `splitAddressName`으로 뗌. 예) `경기도 구리시 동구릉로85번길 11 청담동꿀꽈배기` → `청담동꿀꽈배기`
+  - 저장 목록: 본문 `list`(spot/food)가 있으면 그대로, 없으면 `guessList`로 자동(음식점→맛집, 관광명소·공원·숙소 등→가볼 곳). 알림 예) `✅ 경복궁 → [가볼 곳] 저장됨`
   - 저장하지 않으면 알림에 이유가 나옴. 예) `❓ 저장하지 않았습니다: 같은 이름이 3곳이라 어느 지점인지 모릅니다.` 서버 로그 `[quick-add] not saved`에 검색어·후보가 남음
 - 안내: 그림 `docs/shortcut-guide.png`(원본 소스 없음, 아래 "알아 두기" 칸만 2026-12-12에 새로 그려 붙임) · 설정 탭 · README
 
@@ -46,10 +49,11 @@
 
 ```bash
 cd matzip && npm install
-npm test                                   # 단위 테스트 (현재 43개, import는 .ts 확장자 필수)
+npm test                                   # 단위 테스트 (현재 47개, import는 .ts 확장자 필수)
 npm run build
 MATZIP_MOCK=1 npx next start -p 3100       # 키 없이 샘플 데이터 서버 (build 후)
-node tools/e2e-smoke.cjs                   # iPhone 13 화면 시험: 탭 4개, 찾기 범위 전환, ?add= 진입
+node tools/e2e-smoke.cjs                   # iPhone 13 화면 시험: 탭, 찾기 범위 전환, ?add= 진입
+node tools/e2e-spots.cjs                   # 가볼 곳: 국내·해외 추가, 지역·종류 칩, 맛집 분리·이동, ?add=&list=spot
 ```
 
 - **주의**: 시험 서버를 다시 띄우기 전에 `pkill -f next-server; pkill -f "next start"`로 이전 서버를 꼭 끄세요. 남아 있으면 옛 JS 조각을 받아 화면이 동작하지 않는(hydration 실패) 것처럼 보입니다.
@@ -72,5 +76,8 @@ node tools/e2e-smoke.cjs                   # iPhone 13 화면 시험: 탭 4개, 
 | `AddLinkTab.tsx` 이름 | 이제 독립 탭이 아니라 [찾기] 안의 화면. 필요하면 `FindByName` 등으로 이름 정리 |
 
 ## 8. 최근 변경 이력 (2026-12-12 세션)
+
+- (추가) 📍 가볼 곳 탭: 국내/해외 구분, 시·도/나라 묶음, 종류(기본+직접 만들기), 단축어 자동 구분, `/api/export`에 `list`·`region`·`area` 추가
+
 
 밝은 지도·가게 이름 핀 → 음식 종류 필터 수정·상세에서 변경 → 한식당→한식 → 지도 내 위치 중심·◎ 버튼 → 지역 검색(리뷰 10개 미만 제외) → 방문기록 저장 누락 수정·방문기록 탭 → 연·월 그룹 → 방문기록 수정·방문 중심 화면 → 큰 사진·전체화면 넘겨보기 → 단축어 자동 저장 개선 → [추가] 탭을 [찾기]로 합침 → 단축어 안내 수정

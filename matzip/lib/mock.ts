@@ -11,7 +11,31 @@ const SAMPLES: Omit<PlaceCandidate, "kakaoId" | "lat" | "lng" | "kakaoUrl" | "di
   { name: "샘플 커피로스터스", category: "커피전문점", categoryPath: "카페 > 커피전문점", address: "서울 중구 샘플동 5", roadAddress: "서울 중구 샘플로 5", phone: "" },
 ];
 
+/** 가볼 곳 샘플 (검색어가 있을 때만 나옴 → 주변 맛집 목록에는 섞이지 않음) */
+const SPOT_SAMPLES: typeof SAMPLES = [
+  { name: "샘플 고궁", category: "궁", categoryPath: "여행 > 관광,명소 > 문화유적 > 궁", address: "서울 종로구 샘플동 10", roadAddress: "서울 종로구 샘플로 10", phone: "" },
+  { name: "샘플 숲공원", category: "도시근린공원", categoryPath: "여행 > 공원 > 도시근린공원", address: "경기 가평군 샘플면 11", roadAddress: "경기 가평군 샘플로 11", phone: "" },
+  { name: "샘플 미술관", category: "미술관", categoryPath: "문화,예술 > 문화시설 > 미술관", address: "제주특별자치도 제주시 샘플동 12", roadAddress: "제주특별자치도 제주시 샘플로 12", phone: "" },
+];
+const SPOT_COORDS: [number, number][] = [[37.5796, 126.977], [37.8315, 127.5105], [33.4996, 126.5312]];
+
 export function mockSearch(q: string, lat = 37.5665, lng = 126.978): PlaceCandidate[] {
+  const spots = q
+    ? SPOT_SAMPLES.map((s, i) => ({ s, i }))
+        .filter(({ s }) => s.name.includes(q) || s.categoryPath.includes(q) || q === "가볼곳")
+        .map(({ s, i }) => ({
+          ...s,
+          kakaoId: `mock-s${i + 1}`,
+          lat: SPOT_COORDS[i][0],
+          lng: SPOT_COORDS[i][1],
+          kakaoUrl: "https://place.map.kakao.com/",
+          distanceM: Math.round(distanceM({ lat, lng }, { lat: SPOT_COORDS[i][0], lng: SPOT_COORDS[i][1] })),
+        }))
+    : [];
+  return [...spots, ...mockFood(q, lat, lng)];
+}
+
+function mockFood(q: string, lat: number, lng: number): PlaceCandidate[] {
   return SAMPLES.map((s, i) => ({ s, i }))
     .filter(({ s }) => !q || s.name.includes(q) || s.categoryPath.includes(q) || q === "맛집")
     .map(({ s, i }) => {
@@ -65,6 +89,35 @@ export function mockInfo(name: string): PlaceInfo {
 
 /** 해외 샘플 (MATZIP_MOCK=1, 한국 밖 좌표일 때) — Google 검색 결과 형식 */
 export function mockGoogleSearch(q: string, lat = 35.6895, lng = 139.6917): PlaceCandidate[] {
+  // 해외 가볼 곳 샘플 (검색어가 맞을 때만): [이름, 분류, 주소, 위도, 경도]
+  const spots: [string, string, string, number, number][] = [
+    ["샘플 성 전망대", "관광 명소", "일본 〒540-0002 오사카부 오사카시 샘플구 1-1", 34.6873, 135.5262],
+    ["샘플 타워", "관광 명소", "Av. Sample, 75007 Paris, 프랑스", 48.8584, 2.2945],
+    ["샘플 해변", "해변", "Sample Beach Rd, 다낭, 베트남", 16.0544, 108.2472],
+  ];
+  const spotItems: PlaceCandidate[] = q
+    ? spots
+        .map((row, i) => ({ row, i }))
+        .filter(({ row: [n, c] }) => n.includes(q) || c.includes(q) || q === "가볼곳")
+        .map(({ row: [name, category, address, sLat, sLng], i }) => ({
+          kakaoId: `g:mock-s${i + 1}`,
+          name,
+          category,
+          categoryPath: category,
+          address,
+          roadAddress: address,
+          phone: "",
+          lat: sLat,
+          lng: sLng,
+          kakaoUrl: "https://maps.google.com/",
+          source: "google" as const,
+          info: { ...mockInfo(""), googleName: name, utcOffsetMinutes: 540, reviews: undefined },
+        }))
+    : [];
+  return [...spotItems, ...mockGoogleFood(q, lat, lng)];
+}
+
+function mockGoogleFood(q: string, lat: number, lng: number): PlaceCandidate[] {
   const names = [
     ["샘플 라멘", "라멘 전문점"],
     ["샘플 스시 바", "스시 레스토랑"],

@@ -113,7 +113,7 @@ export function SettingsTab() {
       <section className="card">
         <div className="section-title">파일 백업 · 복원</div>
         <p className="muted small">
-          맛집 {places.length}곳, 방문 사진 {photoCount}장이 이 아이폰 Safari에만 저장되어 있습니다. 백업 파일에는 사진도 함께 담깁니다. Safari 방문 기록·웹사이트 데이터를 지우면 함께 삭제되니
+          맛집·가볼 곳 {places.length}곳, 방문 사진 {photoCount}장이 이 아이폰 Safari에만 저장되어 있습니다. 백업 파일에는 사진도 함께 담깁니다. Safari 방문 기록·웹사이트 데이터를 지우면 함께 삭제되니
           가끔 백업해 두세요.
         </p>
         <div className="row">
@@ -260,6 +260,11 @@ function QuickAddGuide() {
         지점이 여러 곳처럼 애매하면 “❓ 저장하지 않았습니다: 이유” 알림이 뜨니, 앱 <b>[찾기 → 이름·링크]</b>에서 검색해
         주세요. 앱 안에서도 그곳에 지도 앱 링크를 붙여 넣으면 같은 방식으로 저장됩니다. 클라우드 백업이 켜져
         있어야 합니다.
+      </p>
+      <p className="muted tiny">
+        <b>📍 가볼 곳</b>: 같은 단축어로 공유해도 관광명소·공원·전시·숙소처럼 음식점이 아닌 곳은 자동으로 <b>[가볼 곳]</b>에
+        저장됩니다. 항상 [가볼 곳]에 넣고 싶으면 단축어를 복제해 이름을 <b>가볼 곳 저장</b>으로 바꾸고, JSON 필드에 텍스트{" "}
+        <code>list</code> = <code>spot</code>을 하나 더 추가하세요.
       </p>
     </section>
   );

@@ -3,6 +3,7 @@ import { explainPick } from "@/lib/autopick";
 import { cloudConfigured, listRows, upsertRows } from "@/lib/cloud";
 import { newSavedPlace } from "@/lib/place";
 import { resolveShare } from "@/lib/resolve";
+import { guessList } from "@/lib/spot";
 import { checkSyncAccess } from "@/lib/server";
 import type { SavedPlace } from "@/lib/types";
 
@@ -14,7 +15,8 @@ const say = (status: number, text: string) =>
 
 /**
  * POST /api/quick-add — iOS 단축어(공유 시트)에서 지도 앱 공유 텍스트를 받아 바로 저장
- * 본문: JSON { text, token? } · 양식(text=…&token=…) · 그냥 텍스트  /  토큰은 x-app-token 헤더로도 가능
+ * 본문: JSON { text, token?, list? } · 양식(text=…&token=…&list=…) · 그냥 텍스트  /  토큰은 x-app-token 헤더로도 가능
+ * list: "spot"(가볼 곳) | "food"(맛집). 생략하면 분류로 자동 구분 (음식점 → 맛집, 관광명소·공원·숙소 등 → 가볼 곳)
  * - 확실한 후보 1곳이면 클라우드에 저장 → 앱을 열면 동기화로 들어옴
  * - 애매하면 저장하지 않고 앱에서 고르도록 안내
  * 예) "[네이버 지도] 만선호프 https://naver.me/xxxx" → "✅ 만선호프 저장됨 · 서울 중구 을지로13길 19"
@@ -22,16 +24,19 @@ const say = (status: number, text: string) =>
 export async function POST(req: NextRequest) {
   let text = "";
   let token = "";
+  let listRaw = "";
   const type = req.headers.get("content-type") ?? "";
   try {
     if (type.includes("application/json")) {
-      const b = (await req.json()) as { text?: unknown; token?: unknown };
+      const b = (await req.json()) as { text?: unknown; token?: unknown; list?: unknown };
       text = String(b.text ?? "");
       token = String(b.token ?? "");
+      listRaw = String(b.list ?? "");
     } else if (type.includes("form")) {
       const f = await req.formData();
       text = String(f.get("text") ?? "");
       token = String(f.get("token") ?? "");
+      listRaw = String(f.get("list") ?? "");
     } else {
       text = await req.text();
     }
@@ -76,14 +81,21 @@ export async function POST(req: NextRequest) {
     const where = pick.roadAddress || pick.address;
     if (existing) {
       const p = existing.data as SavedPlace;
+      const label = p.list === "spot" ? "가볼 곳" : "맛집";
       if (result.url && !p.links.includes(result.url)) {
         await upsertRows([{ ...existing, data: { ...p, links: [...p.links, result.url], updatedAt: now }, updated_at: now }]);
       }
-      return say(200, `☑️ ${p.name} — 이미 저장된 곳입니다.`);
+      return say(200, `☑️ ${p.name} — 이미 [${label}]에 저장된 곳입니다.`);
     }
-    const place: SavedPlace = { ...newSavedPlace(pick, result.url ?? undefined), needsInfo: !pick.info };
+    // 단축어에 list를 넣었으면 그대로, 없으면 분류로 자동 구분 (예: 경복궁 → 가볼 곳, 국밥집 → 맛집)
+    const list = /^(spot|가볼\s*곳|place)$/i.test(listRaw.trim())
+      ? "spot"
+      : /^(food|맛집)$/i.test(listRaw.trim())
+        ? "food"
+        : guessList(pick);
+    const place: SavedPlace = { ...newSavedPlace(pick, result.url ?? undefined, list), needsInfo: !pick.info };
     await upsertRows([{ id: place.id, data: place, updated_at: now, deleted: false }]);
-    return say(200, `✅ ${place.name} 저장됨${where ? ` · ${where}` : ""}`);
+    return say(200, `✅ ${place.name} → [${list === "spot" ? "가볼 곳" : "맛집"}] 저장됨${where ? ` · ${where}` : ""}`);
   } catch (e) {
     console.error("[quick-add]", e);
     return say(502, "⚠️ 클라우드에 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");

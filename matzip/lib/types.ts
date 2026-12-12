@@ -64,10 +64,15 @@ export type Visit = {
 
 export type PlaceStatus = "want" | "visited";
 
+/** 저장 목록 구분: food = 맛집(기본), spot = 가볼 곳(관광명소·공원·숙소 등) */
+export type PlaceList = "food" | "spot";
+
 /** 내가 저장한 맛집 (아이폰 브라우저 localStorage에 저장) */
 export type SavedPlace = PlaceCandidate & {
   id: string;
   status: PlaceStatus;
+  /** "spot"이면 [가볼 곳] 목록. 비어 있으면 맛집 (2026-12-12 이전 기록은 모두 맛집) */
+  list?: "spot";
   /** 내 평점 0~5 (0 = 미평가) */
   myRating: number;
   /** 내가 직접 고른 종류(한식·일식…). 비어 있으면 카카오 분류를 따름 */

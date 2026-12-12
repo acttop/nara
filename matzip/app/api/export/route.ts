@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cloudConfigured, listRows } from "@/lib/cloud";
 import { kindOf } from "@/lib/kind";
 import { shareMapUrl } from "@/lib/share";
+import { areaOf, isSpot, regionOf, spotKindOf } from "@/lib/spot";
 import { checkSyncAccess } from "@/lib/server";
 import type { SavedPlace } from "@/lib/types";
 
@@ -29,7 +30,9 @@ export function OPTIONS(req: NextRequest) {
 /**
  * GET /api/export → 저장한 맛집 목록 (읽기 전용, 클라우드 백업 기준)
  * 예) { places: [{ name: "만선호프", kind: "술집", category: "호프", addr: "서울 중구 을지로13길 19",
- *        lat: 37.56, lng: 126.99, link: "https://place.map.kakao.com/123", memo: "", visited: false, myRating: 4 }] }
+ *        lat: 37.56, lng: 126.99, link: "https://place.map.kakao.com/123", memo: "", visited: false, myRating: 4,
+ *        list: "food", region: "domestic", area: "서울" }] }
+ * list: "food"(맛집) | "spot"(가볼 곳) · region: "domestic"(국내) | "overseas"(해외) · area: 시·도 또는 나라
  */
 export async function GET(req: NextRequest) {
   const denied = checkSyncAccess(req);
@@ -46,7 +49,7 @@ export async function GET(req: NextRequest) {
       .map((p) => ({
         id: p.id,
         name: p.name,
-        kind: kindOf(p),
+        kind: isSpot(p) ? spotKindOf(p) : kindOf(p),
         category: p.category,
         categoryPath: p.categoryPath,
         addr: p.roadAddress || p.address,
@@ -57,6 +60,9 @@ export async function GET(req: NextRequest) {
         visited: p.status === "visited",
         myRating: p.myRating,
         createdAt: p.createdAt,
+        list: isSpot(p) ? "spot" : "food",
+        region: regionOf(p),
+        area: areaOf(p),
       }));
     return cors(req, NextResponse.json({ places }));
   } catch (e) {

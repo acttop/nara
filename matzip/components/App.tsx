@@ -10,11 +10,13 @@ import { MyListTab } from "./MyListTab";
 import { NearbyTab } from "./NearbyTab";
 import { PlaceSheet, fetchPlaceInfo } from "./PlaceSheet";
 import { SettingsTab } from "./SettingsTab";
+import { SpotsTab } from "./SpotsTab";
 import { VisitsTab } from "./VisitsTab";
 
-type Tab = "mine" | "visits" | "nearby" | "settings";
+type Tab = "mine" | "spots" | "visits" | "nearby" | "settings";
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "mine", label: "내 맛집", icon: "⭐" },
+  { key: "spots", label: "가볼 곳", icon: "📍" },
   { key: "visits", label: "방문기록", icon: "📒" },
   { key: "nearby", label: "찾기", icon: "🔍" },
   { key: "settings", label: "설정", icon: "⚙️" },
@@ -22,6 +24,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
 
 const TITLES: Record<Tab, string> = {
   mine: "나의 맛집",
+  spots: "가고 싶은 곳",
   visits: "방문 기록",
   nearby: "맛집 찾기",
   settings: "설정",
@@ -34,15 +37,16 @@ export function App() {
   const [shared, setShared] = useState<string>();
 
   // ?add=<링크 또는 공유 텍스트> 로 열리면 링크 탭에서 바로 분석 (iOS 단축어 연동)
+  // &list=spot 이면 [가볼 곳] 탭의 추가 화면에서 분석
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
     const add = sp.get("add") ?? sp.get("url") ?? sp.get("text");
     if (add) {
       setShared(add);
-      setTab("nearby");
+      setTab(sp.get("list") === "spot" ? "spots" : "nearby");
       window.history.replaceState(null, "", window.location.pathname);
-    } else if (sp.get("tab") === "nearby") {
-      setTab("nearby");
+    } else if (sp.get("tab") === "nearby" || sp.get("tab") === "spots") {
+      setTab(sp.get("tab") as Tab);
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
@@ -104,6 +108,7 @@ export function App() {
       </header>
       <main>
         {tab === "mine" && <MyListTab here={loc.coords} openSheet={openSheet} />}
+        {tab === "spots" && <SpotsTab here={loc.coords} initialText={shared} openSheet={openSheet} />}
         {tab === "visits" && <VisitsTab openSheet={openSheet} />}
         {tab === "nearby" && <NearbyTab loc={loc} initialText={shared} openSheet={openSheet} />}
         {tab === "settings" && <SettingsTab />}

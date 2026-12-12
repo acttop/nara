@@ -25,6 +25,7 @@ const cache = new TtlCache<Result>(60_000);
  * - 해외 좌표이거나, 국내 키워드 검색 결과가 0건이면: Google Places (호출 1회)
  * q 생략 시 주변 음식점(카페) 전체를 거리순으로 반환
  * scope=all: 반경 제한 없이 전국에서 이름 정확도순 ([찾기 → 이름·링크]의 이름 검색)
+ * src=google: 카카오를 건너뛰고 Google에서 찾기 ([가볼 곳 → 해외]의 이름 검색. 예: q=에펠탑)
  */
 export async function GET(req: NextRequest) {
   const denied = checkAccess(req);
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest) {
   const lng = parseCoord(sp.get("lng"), -180, 180);
   const radius = Number(sp.get("radius") ?? "1000");
   const nationwide = sp.get("scope") === "all" && !!q;
+  const forceGoogle = sp.get("src") === "google" && !!q;
   const typeRaw = sp.get("type") ?? "FD6";
   const category: KakaoCategory = typeRaw === "CE7" ? "CE7" : typeRaw === "all" ? "" : "FD6";
   const gType = category === "CE7" ? "cafe" : category === "FD6" ? "restaurant" : "";
@@ -51,7 +53,7 @@ export async function GET(req: NextRequest) {
   const abroad = hasCoords && !isInKorea({ lat, lng });
 
   // 위치는 소수 4자리(약 10m)로 묶어서 캐시
-  const key = [q, lat?.toFixed(4), lng?.toFixed(4), nationwide ? "all" : radius, category].join("|");
+  const key = [q, lat?.toFixed(4), lng?.toFixed(4), nationwide ? "all" : radius, category, forceGoogle ? "g" : ""].join("|");
   const cached = cache.get(key);
   if (cached) return withGoogleCalls(NextResponse.json(cached), 0);
 
@@ -67,7 +69,7 @@ export async function GET(req: NextRequest) {
   };
 
   try {
-    if (abroad) return await viaGoogle();
+    if (abroad || forceGoogle) return await viaGoogle();
 
     const items = isMock()
       ? mockSearch(q, lat, lng)

@@ -5,7 +5,7 @@ import type { Coords } from "@/lib/geo";
 import { pickConfident } from "@/lib/autopick";
 import { newSavedPlace, readPlaces, removePlace, upsertPlace, usePlaces } from "@/lib/store";
 import { fetchPlaceInfo } from "./PlaceSheet";
-import type { PlaceCandidate, ResolveLinkResult, SavedPlace } from "@/lib/types";
+import type { PlaceCandidate, PlaceList, ResolveLinkResult, SavedPlace } from "@/lib/types";
 import { CandidateCard } from "./CandidateCard";
 import { Empty } from "./ui";
 import dynamic from "next/dynamic";
@@ -16,13 +16,21 @@ export function AddLinkTab({
   initialText,
   openSheet,
   embedded,
+  list = "food",
+  abroad = false,
 }: {
   here: Coords | null;
   initialText?: string;
   openSheet: (p: SavedPlace, isNew: boolean) => void;
   /** [찾기] 탭 안에 넣어 쓸 때 (탭 여백 없이) */
   embedded?: boolean;
+  /** 저장할 목록. "spot"이면 [가볼 곳]에 저장 */
+  list?: PlaceList;
+  /** [가볼 곳 → 해외]: 이름 검색을 카카오 대신 Google에서 */
+  abroad?: boolean;
 }) {
+  const spot = list === "spot";
+  const noun = spot ? "장소" : "식당";
   const places = usePlaces();
   const [text, setText] = useState(initialText ?? "");
   const [result, setResult] = useState<ResolveLinkResult | null>(null);
@@ -42,7 +50,7 @@ export function AddLinkTab({
       setDone({ place: next, isNew: false });
       return;
     }
-    const p = newSavedPlace(c, url ?? undefined);
+    const p = newSavedPlace(c, url ?? undefined, list);
     upsertPlace(p);
     setDone({ place: p, isNew: true });
     if (!p.info) {
@@ -66,6 +74,7 @@ export function AddLinkTab({
     setNameError("");
     try {
       const sp = new URLSearchParams({ q, type: "all", scope: "all" });
+      if (abroad) sp.set("src", "google");
       if (here) {
         sp.set("lat", String(here.lat));
         sp.set("lng", String(here.lng));
@@ -83,7 +92,7 @@ export function AddLinkTab({
   const pickFromName = (c: PlaceCandidate) => {
     const saved = places.find((p) => p.kakaoId === c.kakaoId);
     if (saved) return openSheet(saved, false);
-    openSheet(newSavedPlace(c), true);
+    openSheet(newSavedPlace(c, undefined, list), true);
   };
 
   const resolve = async (value = text) => {
@@ -123,6 +132,7 @@ export function AddLinkTab({
     setError("");
     try {
       const sp = new URLSearchParams({ q: manual.trim(), type: "all", radius: "20000" });
+      if (abroad) sp.set("src", "google");
       if (here) {
         sp.set("lat", String(here.lat));
         sp.set("lng", String(here.lng));
@@ -159,7 +169,13 @@ export function AddLinkTab({
 
   return (
     <div className={embedded ? "find-name" : "tab"}>
-      <p className="muted small">가게 이름으로 찾아 저장하세요. 평점·거리 제한 없이 찾습니다. (지역을 붙이면 더 정확)</p>
+      <p className="muted small">
+        {spot
+          ? abroad
+            ? "가고 싶은 해외 장소 이름으로 찾아 저장하세요. Google에서 찾습니다. (도시를 붙이면 더 정확)"
+            : "가고 싶은 곳 이름으로 찾아 저장하세요. 관광지·공원·전시·숙소 모두 됩니다. (지역을 붙이면 더 정확)"
+          : "가게 이름으로 찾아 저장하세요. 평점·거리 제한 없이 찾습니다. (지역을 붙이면 더 정확)"}
+      </p>
       <form
         className="row"
         onSubmit={(e) => {
@@ -172,7 +188,7 @@ export function AddLinkTab({
           type="search"
           enterKeyHint="search"
           value={nameQ}
-          placeholder="예) 만선호프 을지로"
+          placeholder={spot ? (abroad ? "예) 오사카성, 에펠탑" : "예) 경복궁, 남이섬") : "예) 만선호프 을지로"}
           onChange={(e) => setNameQ(e.target.value)}
         />
         <button type="submit" className="btn primary" disabled={nameLoading || !nameQ.trim()}>
@@ -213,7 +229,7 @@ export function AddLinkTab({
                 const c = nameItems.find((x) => x.kakaoId === nameSel);
                 return c ? (
                   <ul className="list map-card">
-                    <CandidateCard c={c} saved={places.find((p) => p.kakaoId === c.kakaoId)} onSave={() => pickFromName(c)} />
+                    <CandidateCard c={c} saved={places.find((p) => p.kakaoId === c.kakaoId)} onSave={() => pickFromName(c)} spot={spot} />
                   </ul>
                 ) : (
                   <p className="muted small" style={{ textAlign: "center" }}>핀을 누르면 정보와 저장 버튼이 나옵니다. (숫자 = 목록 순서, 초록 = 이미 저장)</p>
@@ -228,6 +244,7 @@ export function AddLinkTab({
                 c={c}
                 saved={places.find((p) => p.kakaoId === c.kakaoId)}
                 onSave={() => pickFromName(c)}
+                spot={spot}
               />
             ))}
           </ul>
@@ -247,7 +264,7 @@ export function AddLinkTab({
       <div className="row">
         <button type="button" className="btn ghost" onClick={pasteClipboard}>📋 붙여넣기</button>
         <button type="button" className="btn primary grow" disabled={loading || !text.trim()} onClick={() => resolve()}>
-          {loading ? "찾는 중…" : "식당 찾기"}
+          {loading ? "찾는 중…" : `${noun} 찾기`}
         </button>
       </div>
 
@@ -256,7 +273,10 @@ export function AddLinkTab({
       {done && (
         <div className="card saved-banner" role="status">
           <div>
-            <b>✅ {done.place.name}</b> {done.isNew ? "저장됨" : "— 이미 저장된 곳"}
+            <b>✅ {done.place.name}</b>{" "}
+            {done.isNew
+              ? `→ [${done.place.list === "spot" ? "가볼 곳" : "맛집"}] 저장됨`
+              : `— 이미 [${done.place.list === "spot" ? "가볼 곳" : "맛집"}]에 저장된 곳`}
             <div className="muted tiny">{done.place.roadAddress || done.place.address}</div>
           </div>
           <div className="row">
@@ -293,18 +313,18 @@ export function AddLinkTab({
           <div className="card resolve-info">
             <div className="small">
               <span className="badge">{result.source}</span>{" "}
-              {result.query ? <>검색어 <b>{result.query}</b></> : "식당 이름을 찾지 못했습니다"}
+              {result.query ? <>검색어 <b>{result.query}</b></> : `${noun} 이름을 찾지 못했습니다`}
             </div>
             {result.note && <p className="muted tiny">{result.note}</p>}
             <div className="row">
-              <input value={manual} placeholder="식당 이름 직접 입력" onChange={(e) => setManual(e.target.value)} />
+              <input value={manual} placeholder={`${noun} 이름 직접 입력`} onChange={(e) => setManual(e.target.value)} />
               <button type="button" className="btn small" onClick={searchByName} disabled={loading}>다시 검색</button>
             </div>
           </div>
           <div className="list-head">
-            <span className="muted small">카카오 로컬 후보 {result.candidates.length}곳 — 맞는 식당을 선택하세요</span>
+            <span className="muted small">후보 {result.candidates.length}곳 — 맞는 {spot ? "곳" : "식당"}을 선택하세요</span>
           </div>
-          {result.candidates.length === 0 && <Empty>일치하는 식당이 없습니다. 이름을 바꿔 다시 검색해 보세요.</Empty>}
+          {result.candidates.length === 0 && <Empty>일치하는 {noun}이 없습니다. 이름을 바꿔 다시 검색해 보세요.</Empty>}
           <ul className="list">
             {result.candidates.map((c) => (
               <CandidateCard
@@ -312,6 +332,7 @@ export function AddLinkTab({
                 c={c}
                 saved={places.find((p) => p.kakaoId === c.kakaoId)}
                 onSave={() => pick(c)}
+                spot={spot}
               />
             ))}
           </ul>

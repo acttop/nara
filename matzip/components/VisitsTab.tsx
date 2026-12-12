@@ -125,7 +125,7 @@ export function VisitsTab({
       <input
         type="search"
         value={text}
-        placeholder="맛집 이름·방문 메모 검색"
+        placeholder="맛집·장소 이름, 방문 메모 검색"
         aria-label="방문 기록 검색"
         onChange={(e) => setText(e.target.value)}
         style={{ margin: "10px 0" }}
@@ -194,7 +194,7 @@ export function VisitsTab({
                       <div className="visit-date-badge">{dayLabel(v.date)}</div>
                       <div className="card-main">
                         <div className="visit-card-head">
-                          <span className="visit-place">{p.name}</span>
+                          <span className="visit-place">{p.list === "spot" ? `📍 ${p.name}` : p.name}</span>
                           {p.myRating > 0 && <Stars value={p.myRating} size={11} />}
                         </div>
                         {v.note ? (

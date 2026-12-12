@@ -1,5 +1,6 @@
 "use client";
 import { formatDistance } from "@/lib/geo";
+import { autoSpotKind, spotIcon } from "@/lib/spot";
 import type { PlaceCandidate, PlaceInfo, SavedPlace } from "@/lib/types";
 import { GoogleRating, MenuLinks, OpenBadge, PriceTag } from "./ui";
 
@@ -12,12 +13,15 @@ export function CandidateCard({
   info,
   onInfo,
   onSave,
+  spot,
 }: {
   c: PlaceCandidate;
   saved?: SavedPlace;
   info?: InfoSlot;
   onInfo?: () => void;
   onSave: () => void;
+  /** 가볼 곳 추가 화면: 메뉴 링크 대신 종류 표시 */
+  spot?: boolean;
 }) {
   // Google 검색 결과는 영업정보가 함께 온다
   if (info === undefined && c.info) info = c.info;
@@ -27,9 +31,14 @@ export function CandidateCard({
       <div className="card-main" onClick={onSave}>
         <div className="title-row">
           <strong>{c.name}</strong>
-          {saved && <span className="badge saved">{saved.status === "visited" ? "가봤음" : "저장됨"}</span>}
+          {saved && (
+            <span className="badge saved">
+              {saved.list === "spot" ? "가볼 곳" : "맛집"} {saved.status === "visited" ? "가봤음" : "저장됨"}
+            </span>
+          )}
         </div>
         <div className="muted small">
+          {spot && <span className="kind">{spotIcon(autoSpotKind(c))} {autoSpotKind(c)}</span>}
           {c.category}
           {c.distanceM != null && ` · ${formatDistance(c.distanceM)}`}
           {" · "}
@@ -42,7 +51,7 @@ export function CandidateCard({
             <PriceTag info={realInfo} />
           </div>
         )}
-        <MenuLinks p={c} compact />
+        {!spot && <MenuLinks p={c} compact />}
         {info === null && <div className="muted tiny">Google 영업정보 없음</div>}
         {info && info !== "loading" && "error" in info && <div className="error-text tiny">{info.error}</div>}
       </div>

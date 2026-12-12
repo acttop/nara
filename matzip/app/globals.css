@@ -374,3 +374,10 @@ ol { padding-left: 20px; margin: 4px 0; }
 .gallery-tile { position: relative; aspect-ratio: 1; border: 0; padding: 0; cursor: pointer; background: var(--border) center / cover no-repeat; }
 .gallery-more { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); color: #fff; font: 700 20px/1 -apple-system, sans-serif; }
 .saved-banner { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--accent); }
+
+/* ── 가볼 곳 탭 ───────────────────────────── */
+.region-toggle button { padding: 9px 8px; font-size: 15px; }
+.region-toggle .chip-n { font-size: 12px; color: var(--muted); font-weight: 600; }
+.spot-add { padding: 12px; }
+.spot-add .find-name { display: flex; flex-direction: column; gap: 10px; }
+.list-toggle { margin-bottom: 4px; }
