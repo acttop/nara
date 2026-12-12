@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   cleanPageTitle,
   extractShareText,
+  ftidToPlaceId,
+  isCountryOnly,
   namesMatch,
   parseGoogleMapsUrl,
   roadKey,
@@ -113,7 +115,7 @@ test("단축어가 붙인 g_st 꼬리 떼기 (구글 링크가 '(null'에서 잘
 test("주소처럼 보이는 제목은 뒤로: '베트남 Đà Nẵng' 대신 'Hội An Spa'", async () => {
   const { nameCandidates } = await import("./link.ts");
   assert.deepEqual(nameCandidates("베트남 Đà Nẵng", ["Hội An Spa"]), ["Hội An Spa", "베트남 Đà Nẵng"]);
-  assert.deepEqual(nameCandidates("United States", []), ["United States"]);
+  assert.deepEqual(nameCandidates("United States", []), []); // 나라 이름만 있으면 이름 아님
   assert.deepEqual(nameCandidates("만선호프", ["만선호프", "서울 중구 을지로13길 19"]), ["만선호프", "서울 중구 을지로13길 19"]);
 });
 
@@ -123,4 +125,17 @@ test("구글 ?q=가 해외 주소부터 오면 전체를 검색어로", async ()
   assert.equal(parseGoogleMapsUrl(u).name, "베트남 Đà Nẵng, Ngũ Hành Sơn, Hội An Spa");
   const k = "https://maps.google.com/maps?q=" + encodeURIComponent("만선호프, 서울 중구 을지로13길 19");
   assert.equal(parseGoogleMapsUrl(k).name, "만선호프");
+});
+
+test("구글 ftid → 장소 ID (ChIJ…)", () => {
+  assert.equal(ftidToPlaceId("0x89c25855c6480299:0x55194ec5a1ae072e"), "ChIJmQJIxlVYwokRLgeuocVOGVU");
+  assert.equal(ftidToPlaceId("0x357b594dc7c7cec5:0x939f97ac3e14a35f"), "ChIJxc7Hx01ZezURX6MUPqyXn5M");
+  assert.equal(ftidToPlaceId("abc"), null);
+});
+
+test("나라 이름만 있는 제목은 이름 후보에서 뺌", () => {
+  assert.equal(isCountryOnly("United States"), true);
+  assert.equal(isCountryOnly("미국"), true);
+  assert.equal(isCountryOnly("베트남 Đà Nẵng"), false);
+  assert.equal(isCountryOnly("고기리막국수"), false);
 });

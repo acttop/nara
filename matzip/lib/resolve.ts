@@ -1,10 +1,12 @@
 import "server-only";
 import { isInKorea } from "@/lib/geo";
-import { googleSearch } from "@/lib/google";
+import { googlePlaceById, googleSearch } from "@/lib/google";
 import { kakaoSearch } from "@/lib/kakao";
 import {
   cleanPageTitle,
   extractShareText,
+  ftidToPlaceId,
+  isCountryOnly,
   looksLikeAddress,
   nameCandidates,
   parseGoogleMapsHtml,
@@ -22,11 +24,16 @@ import type { ResolveLinkResult } from "@/lib/types";
 
 const UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const UA_DESKTOP =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const MAX_HOPS = 5;
 const MAX_HTML = 512 * 1024;
 
 /** 신뢰 출처 도메인 안에서만 리다이렉트를 따라간다 (임의 URL 요청 방지) */
-async function followTrusted(url: string): Promise<{ finalUrl: string; html: string; hops: string[] }> {
+async function followTrusted(
+  url: string,
+  ua: string = UA,
+): Promise<{ finalUrl: string; html: string; hops: string[]; status?: string }> {
   let current = url;
   const hops: string[] = [];
   for (let i = 0; i <= MAX_HOPS; i++) {
@@ -34,7 +41,7 @@ async function followTrusted(url: string): Promise<{ finalUrl: string; html: str
     if (!trustedSource(current)) return { finalUrl: current, html: "", hops };
     const res = await fetch(current, {
       redirect: "manual",
-      headers: { "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9" },
+      headers: { "User-Agent": ua, "Accept-Language": "ko-KR,ko;q=0.9" },
       signal: AbortSignal.timeout(6000),
       cache: "no-store",
     });
@@ -44,7 +51,7 @@ async function followTrusted(url: string): Promise<{ finalUrl: string; html: str
       continue;
     }
     if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) {
-      return { finalUrl: current, html: "", hops };
+      return { finalUrl: current, html: "", hops, status: `${res.status} ${res.headers.get("content-type") ?? ""}` };
     }
     const html = (await res.text()).slice(0, MAX_HTML);
     return { finalUrl: current, html, hops };
@@ -75,9 +82,9 @@ export async function resolveShare(
   userLng: number | null | undefined,
   budget: number | undefined,
 ): Promise<ResolveOutcome> {
-  const hopsBox: { hops: string[] } = { hops: [] };
+  const hopsBox = { hops: [] as string[], calls: 0 };
   const out = await resolveShareInner(text, userLat, userLng, budget, hopsBox);
-  return { ...out, hops: hopsBox.hops };
+  return { ...out, googleCalls: out.googleCalls + hopsBox.calls, hops: hopsBox.hops };
 }
 
 async function resolveShareInner(
@@ -85,7 +92,7 @@ async function resolveShareInner(
   userLat: number | null | undefined,
   userLng: number | null | undefined,
   budget: number | undefined,
-  hopsBox: { hops: string[] },
+  hopsBox: { hops: string[]; calls: number },
 ): Promise<ResolveOutcome> {
   const { url, hints } = extractShareText(text);
   const source = url ? trustedSource(url) : null;
@@ -100,7 +107,12 @@ async function resolveShareInner(
   let title = "";
   if (url && source && !isMock()) {
     try {
-      const { finalUrl, html, hops } = await followTrusted(url);
+      let { finalUrl, html, hops, status } = await followTrusted(url);
+      // 구글 단축 링크가 가끔 리다이렉트 없이 응답함 → 다른 브라우저 정보로 한 번 더
+      if (hops.length === 1 && !html) {
+        console.info("[resolve] retry short link", status);
+        ({ finalUrl, html, hops, status } = await followTrusted(url, UA_DESKTOP));
+      }
       hopsBox.hops = hops.map((h) => h.slice(0, 300));
       // 리다이렉트 중간 주소에만 이름(?q=)이 있는 경우가 있어 거쳐 간 주소를 모두 본다 (마지막 주소 우선)
       for (const h of [...hops].reverse()) {
@@ -133,6 +145,18 @@ async function resolveShareInner(
         if (g.name) title = g.name;
         if (!result.coords && g.coords) result.coords = g.coords;
       }
+      // 나라 이름만 나온 제목("United States")은 버리고, ftid로 Google 장소를 직접 조회
+      if (title && isCountryOnly(title)) title = "";
+      const placeId = ftid ? ftidToPlaceId(ftid) : null;
+      if (!title && placeId && (budget === undefined || budget > 0)) {
+        hopsBox.calls++;
+        if (budget !== undefined) budget--;
+        const g = await googlePlaceById(placeId).catch(() => null);
+        if (g) {
+          title = g.name;
+          if (!result.coords && g.lat != null && g.lng != null) result.coords = { lat: g.lat, lng: g.lng };
+        }
+      }
       if (!title) {
         // 진단용: 이름을 못 찾은 링크가 어디로 이어졌는지 (쿼리는 앞부분만)
         const at = ftid && html ? html.indexOf(ftid) : -1;
@@ -143,6 +167,7 @@ async function resolveShareInner(
           (html.match(/<meta[^>]+>/gi) ?? []).slice(0, 8).map((m) => m.slice(0, 160)),
           at >= 0 ? `ftid@${at}: ${html.slice(at, at + 300)}` : "ftid not in html",
           `<title>${html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? ""}`,
+          status ?? "",
         );
       }
       if (!title && kakaoId && !/place\.map\.kakao\.com/.test(finalUrl)) {

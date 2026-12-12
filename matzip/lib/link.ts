@@ -31,12 +31,40 @@ export function looksLikeAddress(s: string): boolean {
   return COUNTRY_HEAD.test(t) || /〒/.test(t);
 }
 
+/** 나라 이름만 있는 제목("United States", "미국")은 가게 이름이 아님 */
+export function isCountryOnly(s: string): boolean {
+  const t = s.trim().replace(/[.,]$/, "");
+  const m = t.match(COUNTRY_HEAD);
+  return !!m && m[0].trim().replace(/,$/, "").length === t.length;
+}
+
+/**
+ * 구글 지도 ftid("0x…:0x…") → Places API 장소 ID("ChIJ…")
+ * 장소 ID는 두 64비트 값을 담은 protobuf를 base64url로 쓴 것이다.
+ * 예) 0x89c25855c6480299:0x55194ec5a1ae072e → "ChIJmQJIxlVYwokRLgeuocVOGVU"
+ */
+export function ftidToPlaceId(ftid: string): string | null {
+  const m = ftid.match(/^0x([0-9a-f]{1,16}):0x([0-9a-f]{1,16})$/i);
+  if (!m) return null;
+  const le = (hex: string) => {
+    let v = BigInt("0x" + hex);
+    const out: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      out.push(Number(v & BigInt(255)));
+      v >>= BigInt(8);
+    }
+    return out;
+  };
+  const bytes = [0x0a, 0x12, 0x09, ...le(m[1]), 0x11, ...le(m[2])];
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /**
  * 장소 이름 후보: 링크에서 찾은 제목 + 공유 텍스트 줄. 주소처럼 보이는 줄은 뒤로 미룬다.
  * 예) 제목 "베트남 Đà Nẵng", 텍스트 줄 ["Hội An Spa"] → ["Hội An Spa", "베트남 Đà Nẵng"]
  */
 export function nameCandidates(title: string, hints: string[]): string[] {
-  const all = [...new Set([title, ...hints].map((s) => s.trim()).filter(Boolean))];
+  const all = [...new Set([title, ...hints].map((s) => s.trim()).filter((s) => s && !isCountryOnly(s)))];
   return [...all.filter((s) => !looksLikeAddress(s)), ...all.filter(looksLikeAddress)];
 }
 

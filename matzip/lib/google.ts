@@ -314,3 +314,28 @@ export async function googlePlaceDetails(placeId: string): Promise<PlaceInfo | n
   }
   return toInfo((await res.json()) as GPlace);
 }
+
+/**
+ * 구글 지도 ftid로 장소 이름·좌표 찾기 (이름 없는 공유 링크용, 1회 호출)
+ * 예) ftid 0x357b…:0x939f… → ftidToPlaceId → "ChIJxc7Hx01Ze…" → { name: "고기리막국수", lat, lng }
+ */
+export async function googlePlaceById(placeId: string): Promise<{ name: string; lat?: number; lng?: number } | null> {
+  const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
+  if (!key) return null;
+  const res = await fetch(
+    `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=ko`,
+    {
+      headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "id,displayName,location" },
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    },
+  );
+  if (!res.ok) {
+    console.info("[resolve] place by ftid failed", res.status, (await res.text().catch(() => "")).slice(0, 200));
+    return null;
+  }
+  const g = (await res.json()) as GPlace;
+  const name = g.displayName?.text?.trim();
+  if (!name) return null;
+  return { name, lat: g.location?.latitude, lng: g.location?.longitude };
+}
