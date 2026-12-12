@@ -101,6 +101,7 @@ export function MapView({
   selectedId,
   onSelect,
   focus = "here",
+  compact = false,
 }: {
   here: Coords | null;
   radius?: number;
@@ -109,6 +110,8 @@ export function MapView({
   pins: MapPin[];
   selectedId?: string | null;
   onSelect: (id: string) => void;
+  /** 작은 지도 (맛집 상세 화면용): 높이 낮게, 확대 버튼·내 위치 버튼 생략 */
+  compact?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<LMap | null>(null);
@@ -129,7 +132,7 @@ export function MapView({
       L.current = mod;
       const m = mod.map(box.current, { zoomControl: false, attributionControl: true });
       addBaseMap(mod, m);
-      mod.control.zoom({ position: "bottomright" }).addTo(m);
+      if (!compact) mod.control.zoom({ position: "bottomright" }).addTo(m);
       // 내 위치로 돌아가기 버튼
       const Locate = mod.Control.extend({
         onAdd() {
@@ -143,7 +146,7 @@ export function MapView({
           return b;
         },
       });
-      new Locate({ position: "bottomright" }).addTo(m);
+      if (!compact) new Locate({ position: "bottomright" }).addTo(m);
       layer.current = mod.layerGroup().addTo(m);
       map.current = m;
       m.setView(here ? [here.lat, here.lng] : [37.5665, 126.978], 15);
@@ -228,5 +231,5 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
-  return <div ref={box} className="map-box" role="region" aria-label="검색 결과 지도" />;
+  return <div ref={box} className={`map-box${compact ? " compact" : ""}`} role="region" aria-label={compact ? "위치 지도" : "검색 결과 지도"} />;
 }

@@ -10,6 +10,8 @@ import type { PlaceInfo, SavedPlace, Visit } from "@/lib/types";
 import { sortVisits } from "./VisitSheet";
 import { PhotoPicker, PhotoThumb, PhotoViewer } from "./Photos";
 import { GoogleRating, MenuLinks, OpenBadge, PriceTag, Stars } from "./ui";
+import dynamic from "next/dynamic";
+const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), { ssr: false });
 
 export async function fetchPlaceInfo(p: { name: string; lat: number; lng: number; kakaoId?: string }) {
   // Google에서 찾은 식당(해외 등)은 장소 ID로 바로 조회
@@ -212,6 +214,16 @@ export function PlaceSheet({
             {dist && ` · ${dist}`}
           </div>
           <div className="muted small">{d.roadAddress || d.address}</div>
+
+          {Number.isFinite(d.lat) && Number.isFinite(d.lng) && (
+            <MapView
+              compact
+              here={here}
+              focus="pins"
+              pins={[{ id: d.id, name: d.name, lat: d.lat, lng: d.lng, label: d.info?.rating != null ? `★${d.info.rating.toFixed(1)}` : "📍", saved: d.status === "visited" }]}
+              onSelect={() => {}}
+            />
+          )}
 
           <div className="ext-links">
             {!isGoogle && <a href={d.kakaoUrl} target="_blank" rel="noreferrer">카카오맵</a>}

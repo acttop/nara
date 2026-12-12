@@ -8,6 +8,8 @@ import { fetchPlaceInfo } from "./PlaceSheet";
 import type { PlaceCandidate, ResolveLinkResult, SavedPlace } from "@/lib/types";
 import { CandidateCard } from "./CandidateCard";
 import { Empty } from "./ui";
+import dynamic from "next/dynamic";
+const MapView = dynamic(() => import("./MapView").then((m) => m.MapView), { ssr: false });
 
 export function AddLinkTab({
   here,
@@ -49,6 +51,8 @@ export function AddLinkTab({
   // 이름으로 바로 검색 (링크 복사 없이)
   const [nameQ, setNameQ] = useState("");
   const [nameItems, setNameItems] = useState<PlaceCandidate[] | null>(null);
+  const [nameView, setNameView] = useState<"list" | "map">("list");
+  const [nameSel, setNameSel] = useState<string | null>(null);
   const [nameLoading, setNameLoading] = useState(false);
   const [nameError, setNameError] = useState("");
 
@@ -65,6 +69,7 @@ export function AddLinkTab({
       }
       const { items } = await api<{ items: PlaceCandidate[] }>(`/api/search?${sp}`);
       setNameItems(items);
+      setNameSel(null);
     } catch (e) {
       setNameError((e as Error).message);
     } finally {
@@ -175,10 +180,44 @@ export function AddLinkTab({
         <>
           <div className="list-head">
             <span className="muted small">검색 결과 {nameItems.length}곳 — 저장할 곳을 누르세요</span>
+            {nameItems.length > 0 && (
+              <span className="segmented small view-toggle" role="group" aria-label="검색 결과 보기 방식">
+                <button type="button" className={nameView === "list" ? "on" : ""} onClick={() => setNameView("list")}>목록</button>
+                <button type="button" className={nameView === "map" ? "on" : ""} onClick={() => setNameView("map")}>지도</button>
+              </span>
+            )}
             <button type="button" className="btn small ghost" onClick={() => setNameItems(null)}>닫기</button>
           </div>
           {nameItems.length === 0 && <Empty>찾는 곳이 없습니다. 지역명을 함께 넣어 보세요.</Empty>}
-          <ul className="list">
+          {nameView === "map" && nameItems.length > 0 && (
+            <>
+              <MapView
+                here={here}
+                focus="pins"
+                pins={nameItems.map((c, i) => ({
+                  id: c.kakaoId,
+                  name: c.name,
+                  lat: c.lat,
+                  lng: c.lng,
+                  label: String(i + 1),
+                  saved: !!places.find((p) => p.kakaoId === c.kakaoId),
+                }))}
+                selectedId={nameSel}
+                onSelect={setNameSel}
+              />
+              {(() => {
+                const c = nameItems.find((x) => x.kakaoId === nameSel);
+                return c ? (
+                  <ul className="list map-card">
+                    <CandidateCard c={c} saved={places.find((p) => p.kakaoId === c.kakaoId)} onSave={() => pickFromName(c)} />
+                  </ul>
+                ) : (
+                  <p className="muted small" style={{ textAlign: "center" }}>핀을 누르면 정보와 저장 버튼이 나옵니다. (숫자 = 목록 순서, 초록 = 이미 저장)</p>
+                );
+              })()}
+            </>
+          )}
+          <ul className="list" style={nameView === "map" ? { display: "none" } : undefined}>
             {nameItems.map((c) => (
               <CandidateCard
                 key={c.kakaoId}
