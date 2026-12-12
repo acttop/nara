@@ -139,3 +139,10 @@ test("나라 이름만 있는 제목은 이름 후보에서 뺌", () => {
   assert.equal(isCountryOnly("베트남 Đà Nẵng"), false);
   assert.equal(isCountryOnly("고기리막국수"), false);
 });
+
+test("주소만 있는 검색어 판별", async () => {
+  const { isAddressOnly } = await import("./link.ts");
+  assert.equal(isAddressOnly("경기도 용인시 동천동 동천로448번길 37"), true);
+  assert.equal(isAddressOnly("경기도 용인시 동천동 동천로448번길 37 예송원 간장게장"), false);
+  assert.equal(isAddressOnly("춘천시 남이섬"), false);
+});

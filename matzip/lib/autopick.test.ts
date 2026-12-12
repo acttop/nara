@@ -120,3 +120,11 @@ test("주소가 같고 이름 첫 단어가 같으면 저장: '예송원 간장�
   const r = explainPick({ query: "경기도 용인시 동천동 동천로448번길 37 예송원 간장게장", candidates: [cand, other] });
   assert.equal(r.pick?.kakaoId, "1");
 });
+
+test("주소만 있는 검색어: 그 주소의 장소가 1곳이면 저장, 여러 곳이면 보류", () => {
+  const a = { ...c("1", "예송원 카페", 37.36, 127.08), roadAddress: "경기 용인시 수지구 동천로448번길 37" };
+  const b = { ...c("2", "옆집 분식", 37.36, 127.08), roadAddress: "경기 용인시 수지구 동천로448번길 37" };
+  const q = "경기도 용인시 동천동 동천로448번길 37";
+  assert.equal(explainPick({ query: q, candidates: [a] }).pick?.kakaoId, "1");
+  assert.equal(explainPick({ query: q, candidates: [a, b] }).pick, null);
+});

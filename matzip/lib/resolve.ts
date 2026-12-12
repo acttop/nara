@@ -6,6 +6,7 @@ import {
   cleanPageTitle,
   extractShareText,
   ftidToPlaceId,
+  isAddressOnly,
   isCountryOnly,
   looksLikeAddress,
   nameCandidates,
@@ -148,12 +149,14 @@ async function resolveShareInner(
       // 나라 이름만 나온 제목("United States")은 버리고, ftid로 Google 장소를 직접 조회
       if (title && isCountryOnly(title)) title = "";
       const placeId = ftid ? ftidToPlaceId(ftid) : null;
-      if (!title && placeId && (budget === undefined || budget > 0)) {
+      // 주소만 있는 제목("경기도 … 동천로448번길 37")도 ftid로 가게 이름을 붙임 → "주소 이름"
+      const addrOnly = !!title && isAddressOnly(title);
+      if ((!title || addrOnly) && placeId && (budget === undefined || budget > 0)) {
         hopsBox.calls++;
         if (budget !== undefined) budget--;
         const g = await googlePlaceById(placeId).catch(() => null);
         if (g) {
-          title = g.name;
+          title = addrOnly ? `${title} ${g.name}` : g.name;
           if (!result.coords && g.lat != null && g.lng != null) result.coords = { lat: g.lat, lng: g.lng };
         }
       }

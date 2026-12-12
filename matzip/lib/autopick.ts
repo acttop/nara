@@ -1,5 +1,5 @@
 import { distanceM } from "./geo.ts";
-import { namesMatch, normalizeName, roadKey, splitAddressName, splitRegionName } from "./link.ts";
+import { isAddressOnly, namesMatch, normalizeName, roadKey, splitAddressName, splitRegionName } from "./link.ts";
 import type { PlaceCandidate, ResolveLinkResult } from "./types.ts";
 
 type PickInput = Pick<ResolveLinkResult, "query" | "coords" | "candidates" | "matchedId">;
@@ -26,6 +26,17 @@ export function explainPick(r: PickInput): { pick: PlaceCandidate | null; reason
   if (r.matchedId) {
     const m = cs.find((c) => c.kakaoId === r.matchedId);
     if (m) return { pick: m, reason: "" };
+  }
+  // 이름 없이 주소만 온 경우: 그 도로명 주소의 장소가 1곳뿐이면 그곳
+  // 예) "경기도 용인시 동천동 동천로448번길 37" → 후보 [예송원 카페(동천로448번길 37)] → 예송원 카페
+  if (isAddressOnly(r.query ?? "")) {
+    const k = normalizeName(roadKey(r.query ?? ""));
+    const at = cs.filter((c) => normalizeName(c.roadAddress ?? "").includes(k));
+    if (at.length === 1) return { pick: at[0], reason: "" };
+    return {
+      pick: null,
+      reason: at.length ? `같은 주소에 ${at.length}곳이 있어 어느 곳인지 모릅니다` : "링크에 주소만 있고 가게 이름이 없습니다",
+    };
   }
   const { name, address } = splitAddressName(r.query ?? "");
   const q = normalizeName(name);

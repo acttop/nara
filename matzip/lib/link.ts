@@ -203,6 +203,15 @@ export function splitRegionName(query: string): { name: string; region: string }
 }
 
 /** 도로명 주소의 "도로+번호" 핵심. 예) "경기도 구리시 동구릉로85번길 11" → "동구릉로85번길11" */
+/**
+ * 이름 없이 주소만 있는 검색어인지. 구글 공유가 가게 이름 없이 주소만 줄 때가 있음.
+ * 예) "경기도 용인시 동천동 동천로448번길 37" → true / "… 37 예송원 간장게장" → false
+ */
+export function isAddressOnly(s: string): boolean {
+  const t = s.trim().replace(/\s+/g, " ").split(" ");
+  return t.length >= 3 && REGION_HEAD.test(t[0]) && /^\d+(-\d+)?(번지)?$/.test(t[t.length - 1]) && !!roadKey(s);
+}
+
 export function roadKey(address: string): string {
   const m = address.replace(/\s+/g, " ").match(/(\S+(?:로|길)(?:\d+(?:번길|길))?)\s*(\d+(?:-\d+)?)/);
   return m ? `${m[1]}${m[2]}` : "";
