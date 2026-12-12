@@ -17,7 +17,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "mine", label: "내 맛집", icon: "⭐" },
   { key: "visits", label: "방문기록", icon: "📒" },
   { key: "nearby", label: "주변", icon: "📍" },
-  { key: "link", label: "링크", icon: "🔗" },
+  { key: "link", label: "추가", icon: "➕" },
   { key: "settings", label: "설정", icon: "⚙️" },
 ];
 
@@ -25,7 +25,7 @@ const TITLES: Record<Tab, string> = {
   mine: "나의 맛집",
   visits: "방문 기록",
   nearby: "내 주변 맛집",
-  link: "링크로 추가",
+  link: "맛집 추가",
   settings: "설정",
 };
 

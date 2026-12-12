@@ -23,6 +23,37 @@ export function AddLinkTab({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const autoRan = useRef(false);
+  // 이름으로 바로 검색 (링크 복사 없이)
+  const [nameQ, setNameQ] = useState("");
+  const [nameItems, setNameItems] = useState<PlaceCandidate[] | null>(null);
+  const [nameLoading, setNameLoading] = useState(false);
+  const [nameError, setNameError] = useState("");
+
+  const searchName = async () => {
+    const q = nameQ.trim();
+    if (!q) return;
+    setNameLoading(true);
+    setNameError("");
+    try {
+      const sp = new URLSearchParams({ q, type: "all", scope: "all" });
+      if (here) {
+        sp.set("lat", String(here.lat));
+        sp.set("lng", String(here.lng));
+      }
+      const { items } = await api<{ items: PlaceCandidate[] }>(`/api/search?${sp}`);
+      setNameItems(items);
+    } catch (e) {
+      setNameError((e as Error).message);
+    } finally {
+      setNameLoading(false);
+    }
+  };
+
+  const pickFromName = (c: PlaceCandidate) => {
+    const saved = places.find((p) => p.kakaoId === c.kakaoId);
+    if (saved) return openSheet(saved, false);
+    openSheet(newSavedPlace(c), true);
+  };
 
   const resolve = async (value = text) => {
     if (!value.trim()) return;
@@ -96,8 +127,50 @@ export function AddLinkTab({
 
   return (
     <div className="tab">
+      <p className="muted small">식당 이름(지역을 붙이면 더 정확)으로 검색해 바로 저장하세요.</p>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          (document.activeElement as HTMLElement | null)?.blur();
+          void searchName();
+        }}
+      >
+        <input
+          type="search"
+          enterKeyHint="search"
+          value={nameQ}
+          placeholder="예) 만선호프 을지로"
+          onChange={(e) => setNameQ(e.target.value)}
+        />
+        <button type="submit" className="btn primary" disabled={nameLoading || !nameQ.trim()}>
+          {nameLoading ? "찾는 중…" : "검색"}
+        </button>
+      </form>
+      {nameError && <p className="error-text">{nameError}</p>}
+      {nameItems && (
+        <>
+          <div className="list-head">
+            <span className="muted small">검색 결과 {nameItems.length}곳 — 저장할 곳을 누르세요</span>
+            <button type="button" className="btn small ghost" onClick={() => setNameItems(null)}>닫기</button>
+          </div>
+          {nameItems.length === 0 && <Empty>찾는 곳이 없습니다. 지역명을 함께 넣어 보세요.</Empty>}
+          <ul className="list">
+            {nameItems.map((c) => (
+              <CandidateCard
+                key={c.kakaoId}
+                c={c}
+                saved={places.find((p) => p.kakaoId === c.kakaoId)}
+                onSave={() => pickFromName(c)}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+
+      <hr className="divider" />
       <p className="muted small">
-        네이버 지도·카카오맵·구글 지도에서 <b>공유 → 복사</b>한 링크(또는 공유 텍스트 전체)를 붙여넣으세요.
+        또는 네이버 지도·카카오맵·구글 지도에서 <b>공유 → 복사</b>한 링크(또는 공유 텍스트 전체)를 붙여넣으세요.
       </p>
       <textarea
         rows={4}

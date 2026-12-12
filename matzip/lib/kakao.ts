@@ -50,6 +50,8 @@ export async function kakaoSearch(opts: {
   category: KakaoCategory;
   sort?: "distance" | "accuracy";
   size?: number;
+  /** true면 반경 제한 없이 전국에서 이름 정확도순 (거리는 좌표가 있으면 함께 표시) */
+  nationwide?: boolean;
 }): Promise<PlaceCandidate[]> {
   const key = process.env.KAKAO_REST_API_KEY?.trim();
   if (!key) throw new UpstreamError("kakao", 500, "KAKAO_REST_API_KEY 미설정");
@@ -64,8 +66,12 @@ export async function kakaoSearch(opts: {
   if (hasCoords) {
     params.set("x", String(opts.lng));
     params.set("y", String(opts.lat));
-    params.set("radius", String(Math.min(Math.max(opts.radius ?? 1000, 100), 20000)));
-    params.set("sort", opts.sort ?? "distance");
+    if (opts.nationwide) {
+      params.set("sort", "accuracy");
+    } else {
+      params.set("radius", String(Math.min(Math.max(opts.radius ?? 1000, 100), 20000)));
+      params.set("sort", opts.sort ?? "distance");
+    }
   }
 
   const endpoint = query ? "keyword.json" : "category.json";

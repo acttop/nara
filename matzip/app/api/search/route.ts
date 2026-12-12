@@ -24,6 +24,7 @@ const cache = new TtlCache<Result>(60_000);
  * - 국내: 카카오 로컬 (무료)
  * - 해외 좌표이거나, 국내 키워드 검색 결과가 0건이면: Google Places (호출 1회)
  * q 생략 시 주변 음식점(카페) 전체를 거리순으로 반환
+ * scope=all: 반경 제한 없이 전국에서 이름 정확도순 (추가 탭의 이름 검색)
  */
 export async function GET(req: NextRequest) {
   const denied = checkAccess(req);
@@ -34,6 +35,7 @@ export async function GET(req: NextRequest) {
   const lat = parseCoord(sp.get("lat"), -90, 90);
   const lng = parseCoord(sp.get("lng"), -180, 180);
   const radius = Number(sp.get("radius") ?? "1000");
+  const nationwide = sp.get("scope") === "all" && !!q;
   const typeRaw = sp.get("type") ?? "FD6";
   const category: KakaoCategory = typeRaw === "CE7" ? "CE7" : typeRaw === "all" ? "" : "FD6";
   const gType = category === "CE7" ? "cafe" : category === "FD6" ? "restaurant" : "";
@@ -49,7 +51,7 @@ export async function GET(req: NextRequest) {
   const abroad = hasCoords && !isInKorea({ lat, lng });
 
   // 위치는 소수 4자리(약 10m)로 묶어서 캐시
-  const key = [q, lat?.toFixed(4), lng?.toFixed(4), radius, category].join("|");
+  const key = [q, lat?.toFixed(4), lng?.toFixed(4), nationwide ? "all" : radius, category].join("|");
   const cached = cache.get(key);
   if (cached) return withGoogleCalls(NextResponse.json(cached), 0);
 
@@ -69,7 +71,7 @@ export async function GET(req: NextRequest) {
 
     const items = isMock()
       ? mockSearch(q, lat, lng)
-      : await kakaoSearch({ query: q, lat, lng, radius, category: q ? category : category || "FD6" });
+      : await kakaoSearch({ query: q, lat, lng, radius, nationwide, category: q ? category : category || "FD6" });
     // 국내에서 키워드로 찾았는데 0건이면 Google로 한 번 더 (예: 해외 식당 이름 검색)
     if (items.length === 0 && q) return await viaGoogle();
 
