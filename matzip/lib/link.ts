@@ -108,3 +108,58 @@ export function namesMatch(a: string, b: string): boolean {
   if (!x || !y) return false;
   return x.includes(y) || y.includes(x);
 }
+
+/**
+ * 구글 지도 페이지 HTML에서 장소 이름·좌표 찾기 (이름 없는 공유 링크용)
+ * 예) 검색 목록에서 공유 → https://www.google.com/maps?ftid=0x3561…:0xa428… (이름 없음)
+ *   1) <meta itemprop="name"> / og:title 의 "이름 · 주소"
+ *   2) 페이지 데이터에서 ftid 바로 뒤에 오는 문자열 → "난다나 카페"
+ *   3) og:image 지도 이미지의 center=37.68,128.71 → 좌표
+ */
+export function parseGoogleMapsHtml(html: string, ftid?: string): { name?: string; coords?: { lat: number; lng: number } } {
+  const out: { name?: string; coords?: { lat: number; lng: number } } = {};
+  const unesc = (s: string) =>
+    s
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+      .replace(/\\(["\\/])/g, "$1");
+  const plausible = (s: string) =>
+    s.length >= 2 &&
+    s.length <= 60 &&
+    /[\p{L}]/u.test(s) &&
+    !/^(0x|https?:|\/|www\.)/i.test(s) &&
+    !/^(Google|구글)\s*(지도|Maps)?$/i.test(s) &&
+    !/[{}<>=]/.test(s);
+
+  const meta = (attr: string) =>
+    html.match(new RegExp(`<meta[^>]+content="([^"]+)"[^>]+${attr}`, "i"))?.[1] ??
+    html.match(new RegExp(`<meta[^>]+${attr}[^>]+content="([^"]+)"`, "i"))?.[1];
+  for (const m of [meta(`itemprop="name"`), meta(`property="og:title"`)]) {
+    const v = m ? cleanPageTitle(m) : "";
+    if (v && plausible(v)) {
+      out.name = v;
+      break;
+    }
+  }
+
+  if (!out.name && ftid) {
+    let from = 0;
+    for (let n = 0; n < 5; n++) {
+      const i = html.indexOf(ftid, from);
+      if (i < 0) break;
+      from = i + ftid.length;
+      const tail = unesc(html.slice(from, from + 400));
+      for (const m of tail.matchAll(/"([^"]{2,60})"/g)) {
+        const v = m[1].trim();
+        if (plausible(v)) {
+          out.name = v;
+          break;
+        }
+      }
+      if (out.name) break;
+    }
+  }
+
+  const c = html.replace(/&amp;/g, "&").match(/staticmap\?[^"']*?center=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/i);
+  if (c) out.coords = { lat: Number(c[1]), lng: Number(c[2]) };
+  return out;
+}

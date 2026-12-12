@@ -59,3 +59,19 @@ test("구글 지도 페이지 제목 '이름 · 주소'에서 이름만", () => 
   assert.equal(cleanPageTitle("방림메밀막국수 분점 · 강원특별자치도 평창군 봉평면"), "방림메밀막국수 분점");
   assert.equal(cleanPageTitle("우래옥 - Google 지도"), "우래옥");
 });
+
+test("구글 지도 HTML: ftid 뒤 이름, 지도 이미지 좌표", async () => {
+  const { parseGoogleMapsHtml } = await import("./link.ts");
+  const ftid = "0x35618b0028cb8f6b:0xa42827fe30712032";
+  const html =
+    `<meta content="Google 지도" property="og:title"><meta content="https://maps.google.com/maps/api/staticmap?center=37.6842%2C128.7186&amp;zoom=17" property="og:image">` +
+    `<script>window.APP_INITIALIZATION_STATE=[[\\"${ftid}\\",\\"\\u003d\\",\\"난다나 카페\\",[1,2]]]</script>`;
+  const r = parseGoogleMapsHtml(html, ftid);
+  assert.equal(r.name, "난다나 카페");
+  assert.deepEqual(r.coords, { lat: 37.6842, lng: 128.7186 });
+});
+
+test("구글 지도 HTML: itemprop name 우선", async () => {
+  const { parseGoogleMapsHtml } = await import("./link.ts");
+  assert.equal(parseGoogleMapsHtml(`<meta content="방림메밀막국수 분점 · 강원 평창군" itemprop="name">`).name, "방림메밀막국수 분점");
+});

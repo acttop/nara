@@ -5,6 +5,7 @@ import { kakaoSearch } from "@/lib/kakao";
 import {
   cleanPageTitle,
   extractShareText,
+  parseGoogleMapsHtml,
   parseGoogleMapsUrl,
   trustedSource,
 } from "@/lib/link";
@@ -105,9 +106,24 @@ export async function resolveShare(
           if (!result.coords && g.coords) result.coords = g.coords;
         }
       }
+      // 검색 목록에서 공유한 링크: ?ftid=… 만 있고 이름이 없음 → 페이지 데이터에서 찾기
+      const ftid = hops.map((h) => h.match(/[?&]ftid=(0x[0-9a-f]+:0x[0-9a-f]+)/i)?.[1]).find(Boolean);
+      if (!title && html && source === "구글 지도") {
+        const g = parseGoogleMapsHtml(html, ftid);
+        if (g.name) title = g.name;
+        if (!result.coords && g.coords) result.coords = g.coords;
+      }
       if (!title) {
         // 진단용: 이름을 못 찾은 링크가 어디로 이어졌는지 (쿼리는 앞부분만)
-        console.info("[resolve] no title", hops.map((h) => h.slice(0, 160)), html ? `html ${html.length}B` : "no html");
+        const at = ftid && html ? html.indexOf(ftid) : -1;
+        console.info(
+          "[resolve] no title",
+          hops.map((h) => h.slice(0, 160)),
+          html ? `html ${html.length}B` : "no html",
+          (html.match(/<meta[^>]+>/gi) ?? []).slice(0, 8).map((m) => m.slice(0, 160)),
+          at >= 0 ? `ftid@${at}: ${html.slice(at, at + 300)}` : "ftid not in html",
+          `<title>${html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? ""}`,
+        );
       }
       if (!title && naverId && /naver/.test(finalUrl)) {
         const { html: placeHtml } = await followTrusted(`https://m.place.naver.com/place/${naverId}/home`);
