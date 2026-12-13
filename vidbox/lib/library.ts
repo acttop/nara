@@ -16,6 +16,8 @@ export type Favorite = {
   addedAt: number;
   lastPlayedAt: number;
   playCount: number;
+  /** 세로(9:16) 화면으로 볼지. 없으면 주소로 판단 (릴스·쇼츠는 세로) */
+  vertical?: boolean;
 };
 
 export type HistoryItem = {
@@ -202,6 +204,7 @@ export function normalizeLibrary(data: unknown): Library {
         addedAt: num(x.addedAt),
         lastPlayedAt: num(x.lastPlayedAt),
         playCount: Math.max(0, Math.floor(num(x.playCount))),
+        ...(typeof x.vertical === "boolean" ? { vertical: x.vertical } : {}),
       });
     }
   }

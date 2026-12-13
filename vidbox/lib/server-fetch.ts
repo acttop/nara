@@ -1,5 +1,5 @@
 // 서버 전용: 영상 제목 조회(oEmbed)와 단축 주소 풀기. /api/oembed·/api/resolve·/api/save 공용.
-import { isShortLink, parseVideoUrl, type Video } from "./video.ts";
+import { isShortLink, mergeResolved, parseVideoUrl, type Video } from "./video.ts";
 
 const OEMBED: Record<string, string> = {
   youtube: "https://www.youtube.com/oembed?format=json&url=",
@@ -181,7 +181,8 @@ export async function parseWithResolve(text: string): Promise<Video | null> {
   if (!v) return null;
   if (isShortLink(v.url)) {
     const real = await resolveShortLink(v.url);
-    if (real) return parseVideoUrl(real) ?? v;
+    const rv = real ? parseVideoUrl(real) : null;
+    if (rv) return mergeResolved(v, rv);
   }
   return v;
 }

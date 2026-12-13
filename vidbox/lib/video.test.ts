@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseVideoUrl, embedUrl, defaultTitle, parseTime, formatTime, extractUrl, PLAYER_SANDBOX } from "./video.ts";
+import { parseVideoUrl, embedUrl, defaultTitle, parseTime, formatTime, extractUrl, PLAYER_SANDBOX, mergeResolved } from "./video.ts";
 
 const H = { hostname: "vidbox.example.app" };
 
@@ -147,4 +147,21 @@ test("Facebook·Instagram 앱 공유 주소(릴스)", async () => {
   assert.notEqual(ig.provider, "instagram");
   assert.ok(isShortLink(ig.url));
   assert.ok(!isShortLink("https://www.facebook.com/reel/1234567890123"));
+});
+
+test("Facebook 릴스는 세로 화면 · 공유 주소가 watch?v=로 풀려도 릴스로 · 자동재생 끔(아이폰)", () => {
+  const reel = parseVideoUrl("https://www.facebook.com/reel/1557919485557854/?s=fb")!;
+  assert.equal(reel.vertical, true);
+  assert.equal(reel.url, "https://www.facebook.com/reel/1557919485557854/");
+  assert.match(embedUrl(reel, H), /autoplay=false/);
+  assert.match(embedUrl(reel, H), /height=640/);
+  // 실제 사례: share/r/1C13DdhEQT → og:url watch/?v=1557919485557854
+  const share = parseVideoUrl("https://www.facebook.com/share/r/1C13DdhEQT/")!;
+  const merged = mergeResolved(share, parseVideoUrl("https://www.facebook.com/watch/?v=1557919485557854")!);
+  assert.equal(merged.key, "facebook:1557919485557854");
+  assert.equal(merged.vertical, true);
+  assert.equal(merged.url, "https://www.facebook.com/reel/1557919485557854/");
+  // 공유 주소가 /share/v/(일반 영상)면 가로 그대로
+  const v2 = mergeResolved(parseVideoUrl("https://www.facebook.com/share/v/9ZyXwV/")!, parseVideoUrl("https://www.facebook.com/watch/?v=123456789")!);
+  assert.ok(!v2.vertical);
 });

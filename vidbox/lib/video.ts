@@ -237,7 +237,12 @@ export function parseVideoUrl(input: string): Video | null {
 
   // ── Facebook 영상 ──
   if (host === "facebook.com" || host === "web.facebook.com") {
-    const id = path.match(/\/videos\/(?:[^/]+\/)?(\d{6,})/)?.[1] ?? (path.startsWith("/watch") ? q.get("v") : null) ?? path.match(/^\/reel\/(\d{6,})/)?.[1];
+    // 릴스(/reel/숫자)는 세로 화면, 그 밖의 영상은 가로
+    const reel = path.match(/^\/reel\/(\d{6,})/)?.[1];
+    if (reel) {
+      return { key: `facebook:${reel}`, provider: "facebook", id: reel, url: `https://www.facebook.com/reel/${reel}/`, start: 0, vertical: true };
+    }
+    const id = path.match(/\/videos\/(?:[^/]+\/)?(\d{6,})/)?.[1] ?? (path.startsWith("/watch") ? q.get("v") : null);
     if (id && /^\d+$/.test(id)) {
       return { key: `facebook:${id}`, provider: "facebook", id, url: `https://www.facebook.com/watch/?v=${id}`, start: 0 };
     }
@@ -326,7 +331,8 @@ export function embedUrl(v: Video, opts: { hostname: string; start?: number; aut
     case "soop":
       return `https://vod.sooplive.co.kr/player/${v.id}/embed?autoPlay=${auto ? "true" : "false"}&showChat=false`;
     case "facebook":
-      return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(v.url)}&show_text=false&autoplay=${auto ? "true" : "false"}`;
+      // 자동재생은 끔: 아이폰은 소리 있는 자동재생을 막아서, 켜 두면 Facebook 플레이어가 재생 버튼 없이 표지에서 멈춤
+      return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(v.url)}&show_text=false&autoplay=false&allowfullscreen=true${v.vertical ? "&width=360&height=640" : ""}`;
     case "file":
       return start ? `${v.url}#t=${start}` : v.url;
     case "web":
@@ -388,6 +394,17 @@ export function isShortLink(url: string): boolean {
 }
 
 /** "web"으로 분류된 주소에 대해, 왜 안 되는지·어떻게 하면 되는지 알려 주는 안내. null이면 일반 안내. */
+/**
+ * 공유 주소를 푼 결과에 원래 주소에서 알던 것을 이어 붙임.
+ * 예: facebook.com/share/r/AbC(릴스) → watch/?v=123 으로 풀려도 릴스였으니 /reel/123 세로 화면으로.
+ */
+export function mergeResolved(orig: Video, real: Video): Video {
+  if (orig.provider === "facebook" && orig.vertical && real.provider === "facebook" && !real.vertical && /^\d+$/.test(real.id)) {
+    return { ...real, url: `https://www.facebook.com/reel/${real.id}/`, vertical: true, start: orig.start || real.start };
+  }
+  return { ...real, start: orig.start || real.start };
+}
+
 export function pageHint(url: string): { title: string; body: string; canTry: boolean } | null {
   let u: URL;
   try {

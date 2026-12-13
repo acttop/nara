@@ -7,6 +7,7 @@ import {
   embedUrl,
   formatTime,
   isShortLink,
+  mergeResolved,
   pageHint,
   shareUrl,
   parseTime,
@@ -119,7 +120,7 @@ export default function Browser() {
         .catch(() => null)
         .then((j: { url?: string | null } | null) => {
           const real = j?.url ? parseVideoUrl(j.url) : null;
-          const ok = real && real.provider === video.provider && !isShortLink(real.url) ? real : null;
+          const ok = real && real.provider === video.provider && !isShortLink(real.url) ? mergeResolved(video, real) : null;
           setEmbedV((e) => (e && e.key === video.key ? { key: video.key, video: ok, pending: false } : e));
         });
     }
@@ -173,7 +174,8 @@ export default function Browser() {
           .then((r) => (r.ok ? r.json() : null))
           .then((j: { url?: string | null } | null) => {
             setInputError("");
-            go((j?.url && parseVideoUrl(j.url)) || v);
+            const real = j?.url ? parseVideoUrl(j.url) : null;
+            go(real ? mergeResolved(v, real) : v);
           })
           .catch(() => {
             setInputError("");
@@ -274,6 +276,17 @@ export default function Browser() {
 
   // ── 즐겨찾기 ──
   const curFav = cur ? lib.favorites.find((f) => f.key === cur.video.key) : undefined;
+
+  // 세로(9:16)/가로 화면 바꾸기. 저장된 영상이면 다음에도 그대로
+  const toggleVertical = useCallback(() => {
+    setCur((c) => {
+      if (!c) return c;
+      const vertical = !c.video.vertical;
+      setLib((l) => (l.favorites.some((f) => f.key === c.video.key) ? updateFavorite(l, c.video.key, { vertical }) : l));
+      setEmbedV((e) => (e && e.key === c.video.key && e.video ? { ...e, video: { ...e.video, vertical } } : e));
+      return { ...c, video: { ...c.video, vertical } };
+    });
+  }, []);
 
   const toggleFavorite = () => {
     if (!cur) return;
@@ -497,6 +510,11 @@ export default function Browser() {
                   {locked ? "🔓 잠금 풀기" : "🔒 화면 잠금"}
                 </button>
               )}
+              {v.provider !== "web" && (
+                <button onClick={toggleVertical} aria-pressed={!!v.vertical}>
+                  {v.vertical ? "🖥 가로 화면" : "📱 세로 화면"}
+                </button>
+              )}
               {v.provider !== "web" && <button onClick={() => setCastOpen(true)}>📺 TV로 보기</button>}
               <button
                 onClick={() =>
@@ -507,11 +525,21 @@ export default function Browser() {
               </button>
               <button onClick={() => setCur(null)}>✕ 닫기</button>
             </div>
+            {PREVIEW_FIRST.has(v.provider) && previewDone && (
+              <p className="hint">
+                {PROVIDER_LABEL[v.provider]} 플레이어의 ▶를 눌러야 재생됩니다. 그래도 안 되면 영상 주인이 외부 재생을 막은 경우입니다 →{" "}
+                <a className="btnlink" href={v.url} target="_blank" rel="noopener noreferrer">
+                  ↗ {PROVIDER_LABEL[v.provider]} 앱에서 보기
+                </a>
+              </p>
+            )}
             {castingTo && <p className="casting">📺 {castingTo}에서 재생 중 — TV 리모컨이나 크롬 전송 메뉴로 조절할 수 있습니다.</p>}
+            {!PREVIEW_FIRST.has(v.provider) && (
             <p className="hint">
               재생이 안 되면 영상 주인이 외부 재생을 막은 경우입니다 →{" "}
               <a href={v.url} target="_blank" rel="noopener noreferrer">원본 사이트에서 열기</a>
             </p>
+            )}
           </div>
           )}
         </section>
@@ -584,7 +612,7 @@ export default function Browser() {
                     className="cardmain"
                     onClick={() => {
                       const pv = parseVideoUrl(f.url);
-                      if (pv) play(pv, { title: f.title, thumb: f.thumb, start: f.start });
+                      if (pv) play(f.vertical === undefined ? pv : { ...pv, vertical: f.vertical }, { title: f.title, thumb: f.thumb, start: f.start });
                     }}
                   >
                     <Thumb src={f.thumb} label={PROVIDER_LABEL[f.provider]} />
