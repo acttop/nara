@@ -261,12 +261,13 @@ export function setFolderLock(lib: Library, name: string, on: boolean): Library 
 }
 
 /**
- * 잠긴 폴더를 아직 열지 않았을 때 보여 줄 목록. 잠긴 폴더의 영상은 즐겨찾기·최근 본 영상 모두에서 빠진다.
+ * 화면에 보여 줄 목록. 잠긴 폴더의 영상은 즐겨찾기·최근 본 영상 모두에서 빠진다.
+ * open: 비밀번호로 지금 열어 둔 잠긴 폴더 하나(그 폴더를 보는 동안만). 없으면 null.
  * 예: 폴더 '비밀'을 잠그면 그 안의 영상 3개는 '전체'·검색·최근 본 영상에 안 나옴.
  */
-export function visibleLibrary(lib: Library, unlocked: boolean): { favorites: Favorite[]; history: HistoryItem[]; hiddenCount: number } {
-  const locked = new Set(lib.locked ?? []);
-  if (unlocked || !locked.size) return { favorites: lib.favorites, history: lib.history, hiddenCount: 0 };
+export function visibleLibrary(lib: Library, open: string | null): { favorites: Favorite[]; history: HistoryItem[]; hiddenCount: number } {
+  const locked = new Set((lib.locked ?? []).filter((f) => f !== open));
+  if (!locked.size) return { favorites: lib.favorites, history: lib.history, hiddenCount: 0 };
   const hidden = new Set(lib.favorites.filter((f) => locked.has(f.folder)).map((f) => f.key));
   return {
     favorites: lib.favorites.filter((f) => !hidden.has(f.key)),

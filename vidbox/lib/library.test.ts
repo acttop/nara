@@ -104,11 +104,12 @@ test("폴더 잠금: 잠긴 폴더 영상은 열기 전까지 즐겨찾기·최�
   lib = addFavorite(lib, { key: "youtube:b", provider: "youtube", url: "https://youtu.be/b", title: "비밀 영상", folder: "비밀", start: 0 }, 2);
   lib = recordPlay(lib, { key: "youtube:b", provider: "youtube", url: "https://youtu.be/b", title: "비밀 영상" }, 3);
   lib = setFolderLock(lib, "비밀", true);
-  const closed = visibleLibrary(lib, false);
+  const closed = visibleLibrary(lib, null);
   assert.deepEqual(closed.favorites.map((f) => f.title), ["공개"]);
   assert.equal(closed.history.length, 0);
   assert.equal(closed.hiddenCount, 1);
-  assert.equal(visibleLibrary(lib, true).favorites.length, 2);
+  assert.equal(visibleLibrary(lib, "비밀").favorites.length, 2); // 그 폴더를 연 동안만 보임
+  assert.equal(visibleLibrary(lib, "요리").favorites.length, 1);
   // 저장했다 다시 읽어도 잠금 유지, 폴더를 지우면 잠금도 사라짐
   assert.deepEqual(normalizeLibrary(JSON.parse(JSON.stringify(lib))).locked, ["비밀"]);
   assert.deepEqual(removeFolder(lib, "비밀").locked, []);

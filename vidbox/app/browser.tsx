@@ -45,7 +45,7 @@ import {
 type Current = { video: Video; title: string; thumb?: string; start: number; nonce: number };
 /** 재생 전에 미리보기(썸네일·제목)를 먼저 보여 주는 곳: 외부 재생이 자주 막히는 SNS */
 const PREVIEW_FIRST = new Set(["facebook", "instagram"]);
-const UNLOCK_IDLE = 5 * 60_000; // 앱을 5분 넘게 떠나 있으면 잠긴 폴더를 다시 잠금
+const UNLOCK_IDLE = 5 * 60_000; // 열어 둔 채 앱을 5분 넘게 떠나 있으면 다시 잠금
 type Toast = { msg: string; undo?: Library; action?: { label: string; run: () => void } };
 
 const OEMBED = new Set(["youtube", "vimeo", "dailymotion", "facebook", "instagram"]);
@@ -69,8 +69,9 @@ export default function Browser() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("added");
   const [editing, setEditing] = useState<Favorite | null>(null);
-  // 폴더 잠금: 로그인 비밀번호로 한 번 열면 모든 잠긴 폴더가 보임. 앱을 5분 넘게 떠나 있거나 [🔒 잠그기]를 누르면 다시 잠김
-  const [unlocked, setUnlocked] = useState(false);
+  // 폴더 잠금: 잠긴 폴더는 로그인 비밀번호를 넣어 그 폴더를 보는 동안만 열림.
+  // 전체·다른 폴더·최근 본 영상으로 옮기거나, 앱을 5분 넘게 떠나거나, [🔒 잠그기]를 누르면 다시 잠김
+  const [openLocked, setOpenLocked] = useState<string | null>(null);
   const [lockEnabled, setLockEnabled] = useState(false);
   const [unlockFor, setUnlockFor] = useState<{ folder?: string; then?: () => void } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -116,35 +117,22 @@ export default function Browser() {
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { enabled?: boolean } | null) => setLockEnabled(!!j?.enabled))
       .catch(() => {});
-    const t = Number(sessionStorage.getItem("vidbox:unlockedAt") ?? 0);
-    if (t && Date.now() - t < UNLOCK_IDLE) setUnlocked(true);
     let hiddenAt = 0;
     const onVis = () => {
       if (document.visibilityState === "hidden") hiddenAt = Date.now();
-      else if (hiddenAt && Date.now() - hiddenAt > UNLOCK_IDLE) {
-        setUnlocked(false);
-        sessionStorage.removeItem("vidbox:unlockedAt");
-      }
+      else if (hiddenAt && Date.now() - hiddenAt > UNLOCK_IDLE) setOpenLocked(null);
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
-  const relock = () => {
-    setUnlocked(false);
-    sessionStorage.removeItem("vidbox:unlockedAt");
-    const locked = new Set(lib.locked ?? []);
-    if (locked.has(folder)) setFolder("");
-    if (cur && lib.favorites.some((f) => f.key === cur.video.key && locked.has(f.folder))) setCur(null);
-    showToast({ msg: "🔒 잠긴 폴더를 다시 잠갔습니다" });
-  };
-  const askUnlock = (opts: { folder?: string; then?: () => void }) => {
-    if (unlocked) {
-      opts.then?.();
-      if (opts.folder) setFolder(opts.folder);
-      return;
-    }
-    setUnlockFor(opts);
-  };
+  // 열어 둔 잠긴 폴더를 떠나면(전체·다른 폴더·최근 본 영상) 바로 다시 잠금. 그 폴더 영상을 재생 중이면 닫음
+  useEffect(() => {
+    if (!openLocked || (folder === openLocked && tab === "fav")) return;
+    setOpenLocked(null);
+    setCur((c) => (c && lib.favorites.some((f) => f.key === c.video.key && f.folder === openLocked) ? null : c));
+  }, [folder, tab, openLocked, lib.favorites]);
+  // 잠긴 폴더는 열 때마다 비밀번호를 물음 (잠금 풀기·삭제도 마찬가지)
+  const askUnlock = (opts: { folder?: string; then?: () => void }) => setUnlockFor(opts);
 
   // ── 재생 ──
   const play = useCallback((video: Video, opts?: { title?: string; thumb?: string; start?: number }) => {
@@ -391,7 +379,7 @@ export default function Browser() {
     showToast({ msg: `'${short(f.title)}' 삭제`, undo: before });
   };
 
-  const vis = useMemo(() => visibleLibrary(lib, unlocked), [lib, unlocked]);
+  const vis = useMemo(() => visibleLibrary(lib, openLocked), [lib, openLocked]);
   const lockedSet = useMemo(() => new Set(lib.locked ?? []), [lib.locked]);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
@@ -605,7 +593,7 @@ export default function Browser() {
               전체 {vis.favorites.length}
             </button>
             {lib.folders.map((f) =>
-              lockedSet.has(f) && !unlocked ? (
+              lockedSet.has(f) && openLocked !== f ? (
                 <button key={f} className="chip locked" onClick={() => askUnlock({ folder: f })} aria-label={`잠긴 폴더 ${f} 열기`}>
                   🔒 {f}
                 </button>
@@ -621,8 +609,8 @@ export default function Browser() {
               </button>
             )}
             <button className="chip add" onClick={newFolder}>＋ 폴더</button>
-            {unlocked && lockedSet.size > 0 && (
-              <button className="chip" onClick={relock}>
+            {openLocked && (
+              <button className="chip" onClick={() => setFolder("")}>
                 🔒 잠그기
               </button>
             )}
@@ -776,7 +764,7 @@ export default function Browser() {
               <ul className="folders">
                 {lib.folders.map((f) => (
                   <li key={f}>
-                    {lockedSet.has(f) ? "🔒" : "📁"} {f} ({lockedSet.has(f) && !unlocked ? "잠김" : counts.m.get(f) ?? 0})
+                    {lockedSet.has(f) ? "🔒" : "📁"} {f} ({lockedSet.has(f) ? "잠김" : counts.m.get(f) ?? 0})
                     {lockEnabled && (
                       <button
                         onClick={() => {
@@ -789,7 +777,7 @@ export default function Browser() {
                             });
                           } else {
                             setLib((l) => setFolderLock(l, f, true));
-                            if (!unlocked && folder === f) setFolder("");
+                            if (folder === f) setFolder("");
                             showToast({ msg: `🔒 폴더 '${f}'를 잠갔습니다 — 로그인 비밀번호로 열 수 있습니다` });
                           }
                         }}
@@ -799,14 +787,13 @@ export default function Browser() {
                     )}
                     <button
                       onClick={() => {
-                        if (lockedSet.has(f) && !unlocked) {
-                          askUnlock({});
-                          return;
-                        }
-                        const before = lib;
-                        setLib(removeFolder(lib, f));
-                        if (folder === f) setFolder("");
-                        showToast({ msg: `폴더 '${f}' 삭제 (영상은 남음)`, undo: before });
+                        const del = () => {
+                          setLib((l) => removeFolder(l, f));
+                          if (folder === f) setFolder("");
+                          showToast({ msg: `폴더 '${f}' 삭제 (영상은 남음)`, undo: lib });
+                        };
+                        if (lockedSet.has(f)) askUnlock({ then: del });
+                        else del();
                       }}
                     >
                       삭제
@@ -861,12 +848,14 @@ export default function Browser() {
           folder={unlockFor.folder}
           onClose={() => setUnlockFor(null)}
           onOpen={() => {
-            setUnlocked(true);
-            sessionStorage.setItem("vidbox:unlockedAt", String(Date.now()));
-            if (unlockFor.folder) setFolder(unlockFor.folder);
+            if (unlockFor.folder) {
+              setOpenLocked(unlockFor.folder);
+              setFolder(unlockFor.folder);
+              setTab("fav");
+              showToast({ msg: `🔓 '${unlockFor.folder}' 폴더를 열었습니다 — 다른 곳으로 가면 다시 잠깁니다` });
+            }
             unlockFor.then?.();
             setUnlockFor(null);
-            showToast({ msg: "🔓 잠긴 폴더를 열었습니다 (앱을 5분 넘게 떠나면 다시 잠김)" });
           }}
         />
       )}

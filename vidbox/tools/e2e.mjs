@@ -496,13 +496,31 @@ if (PASSWORD && process.env.E2E_INBOX) {
     await page.getByLabel("비밀번호").fill(PASSWORD);
     await page.getByRole("button", { name: "열기", exact: true }).click();
     await page.getByRole("button", { name: /🔓 비밀 1/ }).waitFor();
-    await page.getByRole("button", { name: /전체 2/ }).waitFor();
-    // [🔒 잠그기] → 다시 잠김
+    await page.locator(".cards .ctitle", { hasText: "김치찌개 끓이는 법" }).first().waitFor();
+    // 열린 폴더의 영상을 재생하다가 [전체]로 가면 → 다시 잠기고, 재생 화면도 닫힘
+    await page.locator(".cards .cardmain").first().click();
+    await page.locator(".player iframe").waitFor();
+    await page.getByRole("button", { name: /^전체/ }).click();
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).waitFor();
+    await page.getByRole("button", { name: /전체 1/ }).waitFor();
+    assert.equal(await page.locator(".player").count(), 0);
+    // 다시 열 때는 비밀번호를 또 물음 → 열고 [최근 본 영상]으로 가도 다시 잠김
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).click();
+    await page.getByLabel("비밀번호").fill(PASSWORD);
+    await page.getByRole("button", { name: "열기", exact: true }).click();
+    await page.getByRole("button", { name: /🔓 비밀 1/ }).waitFor();
+    await page.getByRole("tab", { name: /최근 본 영상/ }).click();
+    await page.getByRole("tab", { name: /최근 본 영상 1/ }).waitFor();
+    await page.getByRole("tab", { name: /다시 볼 영상/ }).click();
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).waitFor();
+    // [🔒 잠그기] 칩으로도 바로 잠김
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).click();
+    await page.getByLabel("비밀번호").fill(PASSWORD);
+    await page.getByRole("button", { name: "열기", exact: true }).click();
     await page.locator(".chips").getByRole("button", { name: "🔒 잠그기" }).click();
     await page.getByRole("button", { name: /전체 1/ }).waitFor();
-    // 앱으로 돌아와도 5분 안이면 열린 상태 유지는 sessionStorage로 (여기선 잠근 상태 확인만)
     assert.equal(await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).count(), 1);
-    ok("폴더 잠금: 잠그면 목록·최근 본 영상에서 숨김 · 로그인 비밀번호로 열기(틀리면 안내) · 다시 잠그기");
+    ok("폴더 잠금: 숨김 · 비밀번호로 열기(틀리면 안내) · 전체/다른 곳으로 가면 다시 잠김(재생도 닫힘) · 잠그기 칩");
   }
   await ctx.close();
 }
