@@ -409,5 +409,38 @@ if (PASSWORD && process.env.E2E_INBOX) {
   await ctx.close();
 }
 
+{
+  // 홈 화면 앱이 예전 버전으로 떠 있다가 새 배포가 생기면: 화면으로 돌아올 때 한 번만 새로 불러옴, 영상 재생 중엔 안 함
+  const ctx = await browser.newContext({ ...devices["iPhone 17 Pro"], deviceScaleFactor: 1 });
+  await setup(ctx);
+  let build = "dev";
+  await ctx.route("**/api/version", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ build }) }));
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await login(page);
+  await page.locator('input[aria-label="동영상 주소"]').waitFor();
+  await page.evaluate(() => (window.__old = true));
+  const back = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // 재생 중에는 새로 불러오지 않음
+  await playUrl(page, "https://youtu.be/dQw4w9WgXcQ");
+  await page.locator(".player iframe").waitFor();
+  build = "new-1";
+  await back();
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(() => window.__old), true);
+  // 영상을 닫고 돌아오면 새로 불러옴
+  await page.getByRole("button", { name: /닫기/ }).first().click();
+  await Promise.all([page.waitForEvent("load"), back()]);
+  assert.equal(await page.evaluate(() => window.__old), undefined);
+  // 같은 버전으로 또 돌아와도 다시 불러오지 않음 (무한 새로고침 방지)
+  await page.locator('input[aria-label="동영상 주소"]').waitFor();
+  await page.evaluate(() => (window.__old = true));
+  await back();
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(() => window.__old), true);
+  ok("새 버전 배포 후 앱으로 돌아오면 자동 새로고침 (재생 중엔 안 함 · 한 번만)");
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`\n${results.length}개 항목 통과`);

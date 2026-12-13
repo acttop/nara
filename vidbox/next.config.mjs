@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // 배포마다 바뀌는 값. 홈 화면 앱이 예전 코드로 계속 떠 있으면 새로 불러오는 데 씀
+  env: { NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA || process.env.BUILD_ID_OVERRIDE || "dev" },
   async headers() {
     return [
       {

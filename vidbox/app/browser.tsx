@@ -43,12 +43,16 @@ type Toast = { msg: string; undo?: Library; action?: { label: string; run: () =>
 
 const OEMBED = new Set(["youtube", "vimeo", "dailymotion"]);
 
+const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? "dev";
+
 export default function Browser() {
   const [lib, setLib] = useState<Library>(emptyLibrary);
   const [loaded, setLoaded] = useState(false);
   const [input, setInput] = useState("");
   const [inputError, setInputError] = useState("");
   const [cur, setCur] = useState<Current | null>(null);
+  const curRef = useRef<Current | null>(null);
+  curRef.current = cur;
   const [webConfirmed, setWebConfirmed] = useState(false);
   const [locked, setLocked] = useState(false);
   const [tab, setTab] = useState<"fav" | "history">("fav");
@@ -163,6 +167,17 @@ export default function Browser() {
       if (busy || document.visibilityState !== "visible") return;
       busy = true;
       try {
+        // 새 버전이 배포됐는데 예전 코드로 떠 있으면(홈 화면 앱) 새로 불러온 뒤 보관함을 받음
+        if (!curRef.current) {
+          const ver = await fetch("/api/version", { cache: "no-store" })
+            .then((x) => (x.ok ? x.json() : null))
+            .catch(() => null);
+          if (ver?.build && ver.build !== BUILD_ID && sessionStorage.getItem("vidbox:reloaded") !== ver.build) {
+            sessionStorage.setItem("vidbox:reloaded", ver.build);
+            window.location.reload();
+            return;
+          }
+        }
         const r = await fetch("/api/inbox", { cache: "no-store" });
         if (!r.ok) return;
         const { items } = (await r.json()) as { items?: (InboxItem & { id: string })[] };
