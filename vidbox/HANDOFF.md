@@ -1,0 +1,46 @@
+# VidBox 인수인계
+
+- 작성: 2026-12-13
+- 위치: `acttop/nara` 저장소 `vidbox/` (나라장터 앱·matzip·MyTube와 분리된 별도 Next.js 앱)
+
+## 1. 한 줄 요약
+여러 동영상 사이트의 주소를 붙여 넣어 재생하는 **개인용 동영상 브라우저**(PWA)입니다. 플레이어 안의 광고·외부 링크가 새 창을 열거나 화면을 옮기지 못하게 막고, 다시 볼 영상은 폴더·메모·시작 위치와 함께 즐겨찾기에 저장합니다.
+
+## 2. 기능
+| 영역 | 내용 |
+| --- | --- |
+| 재생 | YouTube(일반·Shorts·재생목록, youtube-nocookie), Vimeo, Dailymotion, Twitch(다시보기·클립·채널), 네이버TV, Bilibili, 영상 파일(.mp4 등). 그 밖의 주소는 확인 후 "차단 모드"로 엶 |
+| 주소 입력 | 공유 문구("이거 봐 https://youtu.be/… 재밌음")에서 주소만 추출, `t=1m30s`·`#t=` 시작 위치 인식, [붙여넣기] 버튼, `/?url=주소` 바로 열기 |
+| 광고 링크 차단 | iframe `sandbox="allow-scripts allow-same-origin allow-presentation"` — `allow-popups`·`allow-top-navigation`이 없어 새 창·`window.open`·화면 이동이 모두 막힘. 🔒 화면 잠금(플레이어 위 투명 덮개) |
+| 즐겨찾기 | ☆ 다시 볼 영상 저장, 폴더(칩 필터·추가·삭제), 메모, 시작 위치, 검색(제목·메모), 정렬(저장순·재생순·제목순), 삭제 되돌리기, 재생 횟수 |
+| 최근 본 영상 | 50개, ☆로 바로 즐겨찾기, 모두 지우기(되돌리기) |
+| 백업 | JSON 내보내기·가져오기(합치기, 위험한 주소 걸러냄) |
+
+## 3. 구조
+```
+vidbox/
+  lib/video.ts        주소 → 사이트·ID·시작 위치 파싱, 내장 플레이어 주소, sandbox 값 (순수 함수)
+  lib/library.ts      즐겨찾기·폴더·기록 데이터 조작 (순수 함수)
+  lib/*.test.ts       단위 테스트 (npm test)
+  app/browser.tsx     화면 전체 (클라이언트 컴포넌트)
+  app/api/oembed      YouTube·Vimeo·Dailymotion 제목 조회 (정해진 oEmbed 주소만 호출)
+  tools/e2e.mjs       Playwright 화면 시험 (가짜 플레이어로 광고 링크 차단까지 검증)
+```
+- 저장: 기기 브라우저 localStorage `vidbox:v1` (서버 저장·로그인 없음, 환경변수 불필요)
+
+## 4. 실행·시험
+```
+npm install && npm test
+npm run build && npm start      # http://localhost:3200
+node tools/e2e.mjs <스크린샷 폴더>  # 아이폰 17 Pro·아이패드 가로, 20개 항목
+```
+
+## 5. 알려진 제약
+| 항목 | 내용 |
+| --- | --- |
+| 영상 속 광고 | 링크 이동은 막지만, 사이트가 영상에 넣는 광고 재생 자체는 남을 수 있음 |
+| 외부 재생 금지 영상 | 영상 주인이 임베드를 막으면 재생 불가 → "원본 사이트에서 열기" 링크 제공(사용자가 직접 누를 때만) |
+| 일반 웹페이지 | 대부분의 사이트가 다른 사이트 안에 끼워 보이는 것을 막아 빈 화면이 될 수 있음 |
+| 기기 간 동기화 | 없음(백업 파일로 이동). 필요 시 MyTube처럼 Vercel Blob 동기화 추가 가능 |
+| `viewport-fit=cover` | iOS 홈 화면 앱 상단 흐림 문제(MyTube 경험)로 넣지 않음 |
+| 시험 환경 | 개발 컨테이너는 YouTube 등이 차단되어 실제 재생은 실기기에서 확인 필요 |

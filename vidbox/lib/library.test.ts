@@ -1,0 +1,82 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  emptyLibrary, addFavorite, removeFavorite, updateFavorite, addFolder, removeFolder,
+  recordPlay, fillTitle, filterFavorites, normalizeLibrary, mergeLibrary, NO_FOLDER, HISTORY_MAX,
+} from "./library.ts";
+
+const yt = { key: "youtube:AAAAAAAAAAA", provider: "youtube" as const, url: "https://www.youtube.com/watch?v=AAAAAAAAAAA", title: "https://www.youtube.com/watch?v=AAAAAAAAAAA", start: 0 };
+const vm = { key: "vimeo:1234567", provider: "vimeo" as const, url: "https://vimeo.com/1234567", title: "산책 브이로그", start: 30 };
+
+test("즐겨찾기 추가·중복·삭제", () => {
+  let lib = addFavorite(emptyLibrary(), { ...yt, folder: "요리" }, 1000);
+  lib = addFavorite(lib, vm, 2000);
+  assert.equal(lib.favorites.length, 2);
+  assert.deepEqual(lib.folders, ["요리"]);
+  // 같은 영상 다시 추가 → 개수 그대로, 주소였던 제목은 실제 제목으로 보강
+  lib = addFavorite(lib, { ...yt, title: "김치찌개 끓이는 법" }, 3000);
+  assert.equal(lib.favorites.length, 2);
+  assert.equal(lib.favorites.find((f) => f.key === yt.key)!.title, "김치찌개 끓이는 법");
+  lib = removeFavorite(lib, vm.key);
+  assert.equal(lib.favorites.length, 1);
+});
+
+test("폴더 삭제는 영상을 지우지 않음", () => {
+  let lib = addFavorite(emptyLibrary(), { ...yt, folder: "요리" });
+  lib = addFolder(lib, "운동");
+  lib = removeFolder(lib, "요리");
+  assert.deepEqual(lib.folders, ["운동"]);
+  assert.equal(lib.favorites[0].folder, "");
+});
+
+test("재생 기록: 맨 앞으로, 최대 개수, 즐겨찾기 재생 횟수", () => {
+  let lib = addFavorite(emptyLibrary(), vm, 1);
+  for (let i = 0; i < HISTORY_MAX + 5; i++) {
+    lib = recordPlay(lib, { key: `web:${i}`, provider: "web", url: `https://a.com/${i}`, title: `${i}` }, 10 + i);
+  }
+  lib = recordPlay(lib, { key: vm.key, provider: "vimeo", url: vm.url, title: vm.title }, 999);
+  assert.equal(lib.history.length, HISTORY_MAX);
+  assert.equal(lib.history[0].key, vm.key);
+  assert.equal(lib.favorites[0].playCount, 1);
+  assert.equal(lib.favorites[0].lastPlayedAt, 999);
+});
+
+test("제목 보강은 사용자가 고친 제목을 덮어쓰지 않음", () => {
+  let lib = addFavorite(emptyLibrary(), yt);
+  lib = fillTitle(lib, yt.key, "원래 제목");
+  assert.equal(lib.favorites[0].title, "원래 제목");
+  lib = updateFavorite(lib, yt.key, { title: "내가 고친 제목" });
+  lib = fillTitle(lib, yt.key, "원래 제목");
+  assert.equal(lib.favorites[0].title, "내가 고친 제목");
+});
+
+test("폴더·검색·정렬", () => {
+  let lib = emptyLibrary();
+  lib = addFavorite(lib, { ...yt, title: "김치찌개 레시피", folder: "요리" }, 1);
+  lib = addFavorite(lib, { ...vm, title: "아침 스트레칭" }, 2);
+  lib = updateFavorite(lib, vm.key, { note: "10분 루틴" });
+  assert.deepEqual(filterFavorites(lib.favorites, { folder: "요리" }).map((f) => f.key), [yt.key]);
+  assert.deepEqual(filterFavorites(lib.favorites, { folder: NO_FOLDER }).map((f) => f.key), [vm.key]);
+  assert.deepEqual(filterFavorites(lib.favorites, { query: "10분" }).map((f) => f.key), [vm.key]);
+  assert.deepEqual(filterFavorites(lib.favorites, { sort: "added" }).map((f) => f.key), [vm.key, yt.key]);
+  assert.deepEqual(filterFavorites(lib.favorites, { sort: "title" }).map((f) => f.title), ["김치찌개 레시피", "아침 스트레칭"]);
+});
+
+test("백업 검사: 위험한 주소·잘못된 값 버림, 합치기", () => {
+  const raw = {
+    favorites: [
+      { key: "a", url: "javascript:alert(1)", title: "x" },
+      { key: "b", url: "https://b.com", title: "B", folder: "모음", thumb: "javascript:1", start: "9" },
+      { key: "b", url: "https://b.com", title: "중복" },
+    ],
+    history: [{ key: "h", url: "https://h.com", title: "H", at: 5 }],
+  };
+  const lib = normalizeLibrary(raw);
+  assert.equal(lib.favorites.length, 1);
+  assert.equal(lib.favorites[0].thumb, undefined);
+  assert.equal(lib.favorites[0].start, 0);
+  assert.deepEqual(lib.folders, ["모음"]);
+  const merged = mergeLibrary(addFavorite(emptyLibrary(), vm), lib);
+  assert.equal(merged.favorites.length, 2);
+  assert.equal(normalizeLibrary(null).favorites.length, 0);
+});

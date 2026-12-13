@@ -1,0 +1,24 @@
+{
+  "name": "vidbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VidBox — 광고·외부 링크를 막고 다시 볼 영상을 즐겨찾기로 모아 두는 개인용 동영상 브라우저 (PWA)",
+  "scripts": {
+    "dev": "next dev -p 3200",
+    "build": "next build",
+    "start": "next start -p 3200",
+    "test": "node --experimental-strip-types --test lib/*.test.ts"
+  },
+  "dependencies": {
+    "next": "^15.3.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.0"
+  }
+}

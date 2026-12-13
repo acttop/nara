@@ -1,0 +1,237 @@
+// 즐겨찾기(다시 볼 영상)·최근 본 영상 데이터와 순수 함수. 저장은 화면 쪽에서 localStorage에 한다.
+
+import type { Provider } from "./video.ts";
+
+export type Favorite = {
+  key: string;
+  provider: Provider;
+  url: string;
+  title: string;
+  thumb?: string;
+  /** 폴더 이름. "" = 폴더 없음 */
+  folder: string;
+  note: string;
+  /** 다시 볼 때 시작할 위치(초) */
+  start: number;
+  addedAt: number;
+  lastPlayedAt: number;
+  playCount: number;
+};
+
+export type HistoryItem = {
+  key: string;
+  provider: Provider;
+  url: string;
+  title: string;
+  thumb?: string;
+  at: number;
+};
+
+export type Library = {
+  version: 1;
+  favorites: Favorite[];
+  folders: string[];
+  history: HistoryItem[];
+};
+
+export const HISTORY_MAX = 50;
+export const STORAGE_KEY = "vidbox:v1";
+
+export function emptyLibrary(): Library {
+  return { version: 1, favorites: [], folders: [], history: [] };
+}
+
+export type SortKey = "added" | "played" | "title";
+
+/** 즐겨찾기 추가. 이미 있으면 제목·썸네일만 보강하고 그대로 둔다. */
+export function addFavorite(
+  lib: Library,
+  item: Omit<Favorite, "addedAt" | "lastPlayedAt" | "playCount" | "note" | "folder"> &
+    Partial<Pick<Favorite, "note" | "folder">>,
+  now = Date.now(),
+): Library {
+  const exist = lib.favorites.find((f) => f.key === item.key);
+  if (exist) {
+    return updateFavorite(lib, item.key, {
+      title: isBetterTitle(item.title, exist.title, exist.url) ? item.title : exist.title,
+      thumb: exist.thumb ?? item.thumb,
+    });
+  }
+  const folder = (item.folder ?? "").trim();
+  const fav: Favorite = {
+    ...item,
+    folder,
+    note: item.note ?? "",
+    addedAt: now,
+    lastPlayedAt: 0,
+    playCount: 0,
+  };
+  return {
+    ...lib,
+    favorites: [fav, ...lib.favorites],
+    folders: folder && !lib.folders.includes(folder) ? [...lib.folders, folder] : lib.folders,
+  };
+}
+
+function isBetterTitle(next: string, prev: string, url: string) {
+  return !!next && next !== url && (prev === url || !prev);
+}
+
+export function removeFavorite(lib: Library, key: string): Library {
+  return { ...lib, favorites: lib.favorites.filter((f) => f.key !== key) };
+}
+
+export function updateFavorite(lib: Library, key: string, patch: Partial<Favorite>): Library {
+  const folder = patch.folder?.trim();
+  return {
+    ...lib,
+    favorites: lib.favorites.map((f) =>
+      f.key === key ? { ...f, ...patch, ...(folder !== undefined ? { folder } : {}), key: f.key } : f,
+    ),
+    folders: folder && !lib.folders.includes(folder) ? [...lib.folders, folder] : lib.folders,
+  };
+}
+
+export function addFolder(lib: Library, name: string): Library {
+  const n = name.trim();
+  if (!n || lib.folders.includes(n)) return lib;
+  return { ...lib, folders: [...lib.folders, n] };
+}
+
+/** 폴더 삭제 — 들어 있던 영상은 지우지 않고 "폴더 없음"으로 옮긴다. */
+export function removeFolder(lib: Library, name: string): Library {
+  return {
+    ...lib,
+    folders: lib.folders.filter((f) => f !== name),
+    favorites: lib.favorites.map((f) => (f.folder === name ? { ...f, folder: "" } : f)),
+  };
+}
+
+/** 재생할 때 호출: 최근 본 영상 맨 앞에 넣고, 즐겨찾기라면 재생 횟수·시각을 올린다. */
+export function recordPlay(lib: Library, item: Omit<HistoryItem, "at">, now = Date.now()): Library {
+  const prev = lib.history.find((h) => h.key === item.key);
+  const title = prev && !isBetterTitle(item.title, prev.title, prev.url) ? prev.title : item.title;
+  const entry: HistoryItem = { ...item, title, thumb: item.thumb ?? prev?.thumb, at: now };
+  return {
+    ...lib,
+    history: [entry, ...lib.history.filter((h) => h.key !== item.key)].slice(0, HISTORY_MAX),
+    favorites: lib.favorites.map((f) =>
+      f.key === item.key ? { ...f, lastPlayedAt: now, playCount: f.playCount + 1 } : f,
+    ),
+  };
+}
+
+/** 나중에 제목을 알게 되면(oEmbed) 기록·즐겨찾기 제목을 채운다. 사용자가 고친 제목은 건드리지 않음. */
+export function fillTitle(lib: Library, key: string, title: string, thumb?: string): Library {
+  if (!title) return lib;
+  return {
+    ...lib,
+    history: lib.history.map((h) =>
+      h.key === key ? { ...h, title: isBetterTitle(title, h.title, h.url) ? title : h.title, thumb: h.thumb ?? thumb } : h,
+    ),
+    favorites: lib.favorites.map((f) =>
+      f.key === key ? { ...f, title: isBetterTitle(title, f.title, f.url) ? title : f.title, thumb: f.thumb ?? thumb } : f,
+    ),
+  };
+}
+
+export function clearHistory(lib: Library): Library {
+  return { ...lib, history: [] };
+}
+
+/** 폴더("" = 전체, "\u0000none" = 폴더 없음)·검색어·정렬로 즐겨찾기 목록을 만든다. */
+export const NO_FOLDER = "\u0000none";
+
+export function filterFavorites(
+  favs: Favorite[],
+  opts: { folder?: string; query?: string; sort?: SortKey },
+): Favorite[] {
+  const q = (opts.query ?? "").trim().toLowerCase();
+  let list = favs;
+  if (opts.folder === NO_FOLDER) list = list.filter((f) => !f.folder);
+  else if (opts.folder) list = list.filter((f) => f.folder === opts.folder);
+  if (q) {
+    const words = q.split(/\s+/);
+    list = list.filter((f) => {
+      const hay = `${f.title} ${f.note} ${f.folder} ${f.url}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }
+  const sorted = [...list];
+  switch (opts.sort ?? "added") {
+    case "added":
+      sorted.sort((a, b) => b.addedAt - a.addedAt);
+      break;
+    case "played":
+      sorted.sort((a, b) => b.lastPlayedAt - a.lastPlayedAt || b.addedAt - a.addedAt);
+      break;
+    case "title":
+      sorted.sort((a, b) => a.title.localeCompare(b.title, "ko"));
+      break;
+  }
+  return sorted;
+}
+
+/** 백업 파일·localStorage에서 읽은 값을 검사해 안전한 Library로 만든다. */
+export function normalizeLibrary(data: unknown): Library {
+  const lib = emptyLibrary();
+  if (!data || typeof data !== "object") return lib;
+  const d = data as Record<string, unknown>;
+  const str = (v: unknown, max = 2000) => (typeof v === "string" ? v.slice(0, max) : "");
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const okUrl = (v: unknown) => typeof v === "string" && /^https?:\/\//i.test(v);
+  if (Array.isArray(d.favorites)) {
+    const seen = new Set<string>();
+    for (const x of d.favorites as Record<string, unknown>[]) {
+      if (!x || typeof x !== "object" || !str(x.key) || !okUrl(x.url) || seen.has(str(x.key))) continue;
+      seen.add(str(x.key));
+      lib.favorites.push({
+        key: str(x.key),
+        provider: (str(x.provider) || "web") as Provider,
+        url: str(x.url),
+        title: str(x.title, 300) || str(x.url),
+        thumb: okUrl(x.thumb) ? str(x.thumb) : undefined,
+        folder: str(x.folder, 40).trim(),
+        note: str(x.note, 1000),
+        start: Math.max(0, Math.floor(num(x.start))),
+        addedAt: num(x.addedAt),
+        lastPlayedAt: num(x.lastPlayedAt),
+        playCount: Math.max(0, Math.floor(num(x.playCount))),
+      });
+    }
+  }
+  if (Array.isArray(d.folders)) {
+    for (const f of d.folders) {
+      const n = str(f, 40).trim();
+      if (n && !lib.folders.includes(n)) lib.folders.push(n);
+    }
+  }
+  for (const f of lib.favorites) if (f.folder && !lib.folders.includes(f.folder)) lib.folders.push(f.folder);
+  if (Array.isArray(d.history)) {
+    for (const x of (d.history as Record<string, unknown>[]).slice(0, HISTORY_MAX)) {
+      if (!x || typeof x !== "object" || !str(x.key) || !okUrl(x.url)) continue;
+      lib.history.push({
+        key: str(x.key),
+        provider: (str(x.provider) || "web") as Provider,
+        url: str(x.url),
+        title: str(x.title, 300) || str(x.url),
+        thumb: okUrl(x.thumb) ? str(x.thumb) : undefined,
+        at: num(x.at),
+      });
+    }
+  }
+  return lib;
+}
+
+/** 백업 가져오기: 기존 목록에 합친다(같은 영상은 기존 것을 유지). */
+export function mergeLibrary(base: Library, incoming: Library): Library {
+  const have = new Set(base.favorites.map((f) => f.key));
+  const favorites = [...base.favorites, ...incoming.favorites.filter((f) => !have.has(f.key))];
+  const folders = [...base.folders];
+  for (const f of incoming.folders) if (!folders.includes(f)) folders.push(f);
+  const hk = new Set(base.history.map((h) => h.key));
+  const history = [...base.history, ...incoming.history.filter((h) => !hk.has(h.key))]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, HISTORY_MAX);
+  return { version: 1, favorites, folders, history };
+}

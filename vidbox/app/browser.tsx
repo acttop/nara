@@ -1,0 +1,673 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  defaultTitle,
+  embedUrl,
+  formatTime,
+  parseTime,
+  parseVideoUrl,
+  PLAYER_ALLOW,
+  PLAYER_SANDBOX,
+  PROVIDER_LABEL,
+  type Video,
+} from "@/lib/video";
+import {
+  addFavorite,
+  addFolder,
+  clearHistory,
+  emptyLibrary,
+  type Favorite,
+  fillTitle,
+  filterFavorites,
+  type Library,
+  mergeLibrary,
+  NO_FOLDER,
+  normalizeLibrary,
+  recordPlay,
+  removeFavorite,
+  removeFolder,
+  type SortKey,
+  STORAGE_KEY,
+  updateFavorite,
+} from "@/lib/library";
+
+type Current = { video: Video; title: string; thumb?: string; start: number; nonce: number };
+type Toast = { msg: string; undo?: Library; action?: { label: string; run: () => void } };
+
+const OEMBED = new Set(["youtube", "vimeo", "dailymotion"]);
+
+export default function Browser() {
+  const [lib, setLib] = useState<Library>(emptyLibrary);
+  const [loaded, setLoaded] = useState(false);
+  const [input, setInput] = useState("");
+  const [inputError, setInputError] = useState("");
+  const [cur, setCur] = useState<Current | null>(null);
+  const [webConfirmed, setWebConfirmed] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [tab, setTab] = useState<"fav" | "history">("fav");
+  const [folder, setFolder] = useState("");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<SortKey>("added");
+  const [editing, setEditing] = useState<Favorite | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [showShield, setShowShield] = useState(false);
+  const [hostname, setHostname] = useState("localhost");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const libRef = useRef(lib);
+  libRef.current = lib;
+
+  // ── 불러오기 / 저장 ──
+  useEffect(() => {
+    setHostname(window.location.hostname);
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) setLib(normalizeLibrary(JSON.parse(raw)));
+    } catch {
+      /* 손상된 저장값은 무시 */
+    }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(lib));
+    } catch {
+      /* 저장 공간 부족 등 */
+    }
+  }, [lib, loaded]);
+
+  const showToast = useCallback((t: Toast) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(t);
+    toastTimer.current = setTimeout(() => setToast(null), t.undo || t.action ? 6000 : 2500);
+  }, []);
+
+  // ── 재생 ──
+  const play = useCallback((video: Video, opts?: { title?: string; thumb?: string; start?: number }) => {
+    const title = opts?.title || defaultTitle(video);
+    const thumb = opts?.thumb ?? video.thumb;
+    const start = opts?.start ?? video.start ?? 0;
+    setCur({ video, title, thumb, start, nonce: Date.now() });
+    setWebConfirmed(false);
+    setLocked(false);
+    setLib((l) => recordPlay(l, { key: video.key, provider: video.provider, url: video.url, title, thumb }));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    if (OEMBED.has(video.provider)) {
+      fetch(`/api/oembed?url=${encodeURIComponent(video.url)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { title?: string | null; thumb?: string | null } | null) => {
+          if (!j?.title) return;
+          const t = j.title;
+          setCur((c) => (c && c.video.key === video.key && c.title === c.video.url ? { ...c, title: t } : c));
+          setLib((l) => fillTitle(l, video.key, t, j.thumb ?? undefined));
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  const openInput = useCallback(
+    (text: string) => {
+      const v = parseVideoUrl(text);
+      if (!v) {
+        setInputError("동영상 주소를 찾지 못했습니다. https:// 로 시작하는 주소를 붙여 넣어 주세요.");
+        return false;
+      }
+      setInputError("");
+      const fav = libRef.current.favorites.find((f) => f.key === v.key);
+      play(v, fav ? { title: fav.title, thumb: fav.thumb, start: v.start || fav.start } : undefined);
+      setInput("");
+      return true;
+    },
+    [play],
+  );
+
+  // 주소창 ?url= 로 열기 (아이폰 단축어·북마클릿용)
+  useEffect(() => {
+    if (!loaded) return;
+    const p = new URLSearchParams(window.location.search);
+    const u = p.get("url") ?? p.get("v");
+    if (u) {
+      openInput(u);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [loaded, openInput]);
+
+  const pasteAndPlay = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        setInput(text);
+        openInput(text);
+      }
+    } catch {
+      setInputError("붙여넣기 권한이 없습니다. 입력칸을 길게 눌러 붙여 넣어 주세요.");
+    }
+  };
+
+  // ── 즐겨찾기 ──
+  const curFav = cur ? lib.favorites.find((f) => f.key === cur.video.key) : undefined;
+
+  const toggleFavorite = () => {
+    if (!cur) return;
+    if (curFav) {
+      const before = lib;
+      setLib(removeFavorite(lib, curFav.key));
+      showToast({ msg: "즐겨찾기에서 뺐습니다", undo: before });
+      return;
+    }
+    const next = addFavorite(lib, {
+      key: cur.video.key,
+      provider: cur.video.provider,
+      url: cur.video.url,
+      title: cur.title,
+      thumb: cur.thumb,
+      start: cur.video.start,
+      folder: folder && folder !== NO_FOLDER ? folder : "",
+    });
+    setLib(next);
+    const added = next.favorites.find((f) => f.key === cur.video.key)!;
+    showToast({ msg: "★ 다시 볼 영상에 저장했습니다", action: { label: "폴더·메모", run: () => setEditing(added) } });
+  };
+
+  const deleteFav = (f: Favorite) => {
+    const before = lib;
+    setLib(removeFavorite(lib, f.key));
+    setEditing(null);
+    showToast({ msg: `'${short(f.title)}' 삭제`, undo: before });
+  };
+
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    let none = 0;
+    for (const f of lib.favorites) {
+      if (f.folder) m.set(f.folder, (m.get(f.folder) ?? 0) + 1);
+      else none++;
+    }
+    return { m, none };
+  }, [lib.favorites]);
+
+  const shown = useMemo(
+    () => filterFavorites(lib.favorites, { folder, query, sort }),
+    [lib.favorites, folder, query, sort],
+  );
+
+  const newFolder = () => {
+    const name = window.prompt("새 폴더 이름 (예: 요리, 운동, 강의)")?.trim();
+    if (!name) return;
+    setLib((l) => addFolder(l, name.slice(0, 40)));
+    setFolder(name.slice(0, 40));
+  };
+
+  // ── 백업 ──
+  const exportBackup = () => {
+    const blob = new Blob([JSON.stringify(lib, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `vidbox-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const importBackup = async (file: File) => {
+    try {
+      const incoming = normalizeLibrary(JSON.parse(await file.text()));
+      const before = lib;
+      const merged = mergeLibrary(lib, incoming);
+      setLib(merged);
+      showToast({ msg: `가져오기: 즐겨찾기 ${merged.favorites.length - before.favorites.length}개 추가`, undo: before });
+    } catch {
+      showToast({ msg: "백업 파일을 읽지 못했습니다" });
+    }
+  };
+
+  // ── 화면 ──
+  const v = cur?.video;
+  const ratioClass = v?.vertical ? "player vertical" : "player";
+
+  return (
+    <div className="app">
+      <header className="top">
+        <button className="logo" onClick={() => setCur(null)} aria-label="처음 화면">
+          <span aria-hidden>🎬</span> VidBox
+        </button>
+        <form
+          className="urlbar"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            openInput(input);
+          }}
+        >
+          <input
+            type="text"
+            inputMode="url"
+            enterKeyHint="go"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="동영상 주소 붙여넣기 (YouTube, Vimeo, Twitch …)"
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setInputError("");
+            }}
+            aria-label="동영상 주소"
+          />
+          {input ? (
+            <button type="submit" className="go">재생</button>
+          ) : (
+            <button type="button" className="go" onClick={pasteAndPlay}>붙여넣기</button>
+          )}
+        </form>
+      </header>
+      {inputError && <p className="error" role="alert">{inputError}</p>}
+
+      {cur && v && (
+        <section className="now">
+          {v.provider === "web" && !webConfirmed ? (
+            <div className="webwarn">
+              <p>
+                <b>지원 목록에 없는 웹페이지</b>입니다.
+                <br />
+                차단 모드(새 창·페이지 이동 금지)로 열어 볼 수 있지만, 사이트가 다른 곳에 끼워 보이는 것을 막으면 빈 화면이 됩니다.
+              </p>
+              <div className="row">
+                <button className="primary" onClick={() => setWebConfirmed(true)}>차단 모드로 열기</button>
+                <button onClick={() => setCur(null)}>닫기</button>
+              </div>
+            </div>
+          ) : (
+            <div className={ratioClass}>
+              {v.provider === "file" ? (
+                <video
+                  key={cur.nonce}
+                  src={embedUrl(v, { hostname, start: cur.start })}
+                  controls
+                  playsInline
+                  autoPlay
+                  preload="metadata"
+                />
+              ) : (
+                <iframe
+                  key={cur.nonce}
+                  src={embedUrl(v, { hostname, start: cur.start })}
+                  title={cur.title}
+                  sandbox={PLAYER_SANDBOX}
+                  allow={PLAYER_ALLOW}
+                  allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+              )}
+              {locked && (
+                <div className="lock" onClick={() => showToast({ msg: "화면 잠금 중 — 🔓 버튼으로 풀어 주세요" })}>
+                  <span>🔒 잠금</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="nowinfo">
+            <h1 className="title">{cur.title === v.url && OEMBED.has(v.provider) ? "제목 불러오는 중…" : cur.title}</h1>
+            <div className="meta">
+              <span className="badge">{PROVIDER_LABEL[v.provider]}</span>
+              {cur.start > 0 && <span>{formatTime(cur.start)}부터</span>}
+              <button className="shield" onClick={() => setShowShield((s) => !s)} aria-expanded={showShield}>
+                🛡 광고 링크 차단 중
+              </button>
+            </div>
+            {showShield && (
+              <p className="shieldinfo">
+                플레이어 안의 광고·로고·“원본 사이트에서 보기” 링크를 눌러도 <b>새 창이 열리거나 이 화면이 다른 곳으로 넘어가지 않습니다</b>
+                (플레이어를 새 창·페이지 이동 권한이 없는 격리 영역에 넣음). 영상 속에 그려진 광고 자체는 사이트에 따라 남을 수 있습니다.
+              </p>
+            )}
+            <div className="actions">
+              <button className={curFav ? "fav on" : "fav"} onClick={toggleFavorite}>
+                {curFav ? "★ 저장됨" : "☆ 다시 볼 영상"}
+              </button>
+              {curFav && <button onClick={() => setEditing(curFav)}>✎ 폴더·메모</button>}
+              {v.provider !== "file" && (
+                <button onClick={() => setLocked((l) => !l)} aria-pressed={locked}>
+                  {locked ? "🔓 잠금 풀기" : "🔒 화면 잠금"}
+                </button>
+              )}
+              <button onClick={() => setCur(null)}>✕ 닫기</button>
+            </div>
+            <p className="hint">
+              재생이 안 되면 영상 주인이 외부 재생을 막은 경우입니다 →{" "}
+              <a href={v.url} target="_blank" rel="noopener noreferrer">원본 사이트에서 열기</a>
+            </p>
+          </div>
+        </section>
+      )}
+
+      <nav className="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "fav"} onClick={() => setTab("fav")}>
+          ★ 다시 볼 영상 <span className="count">{lib.favorites.length}</span>
+        </button>
+        <button role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>
+          🕘 최근 본 영상 <span className="count">{lib.history.length}</span>
+        </button>
+      </nav>
+
+      {tab === "fav" ? (
+        <section className="list">
+          <div className="chips">
+            <button className={folder === "" ? "chip on" : "chip"} onClick={() => setFolder("")}>
+              전체 {lib.favorites.length}
+            </button>
+            {lib.folders.map((f) => (
+              <button key={f} className={folder === f ? "chip on" : "chip"} onClick={() => setFolder(f)}>
+                📁 {f} {counts.m.get(f) ?? 0}
+              </button>
+            ))}
+            {counts.none > 0 && lib.folders.length > 0 && (
+              <button className={folder === NO_FOLDER ? "chip on" : "chip"} onClick={() => setFolder(NO_FOLDER)}>
+                폴더 없음 {counts.none}
+              </button>
+            )}
+            <button className="chip add" onClick={newFolder}>＋ 폴더</button>
+          </div>
+          {lib.favorites.length > 0 && (
+            <div className="filters">
+              <input
+                type="search"
+                placeholder="제목·메모 검색"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="즐겨찾기 검색"
+              />
+              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} aria-label="정렬">
+                <option value="added">최근 저장순</option>
+                <option value="played">최근 재생순</option>
+                <option value="title">제목순</option>
+              </select>
+            </div>
+          )}
+          {lib.favorites.length === 0 ? (
+            <div className="empty">
+              <p>아직 저장한 영상이 없습니다.</p>
+              <p>영상을 재생한 뒤 <b>☆ 다시 볼 영상</b>을 누르면 여기에 모입니다.</p>
+            </div>
+          ) : shown.length === 0 ? (
+            <p className="empty">조건에 맞는 영상이 없습니다.</p>
+          ) : (
+            <ul className="cards">
+              {shown.map((f) => (
+                <li key={f.key} className={cur?.video.key === f.key ? "card playing" : "card"}>
+                  <button
+                    className="cardmain"
+                    onClick={() => {
+                      const pv = parseVideoUrl(f.url);
+                      if (pv) play(pv, { title: f.title, thumb: f.thumb, start: f.start });
+                    }}
+                  >
+                    <Thumb src={f.thumb} label={PROVIDER_LABEL[f.provider]} />
+                    <span className="ctext">
+                      <span className="ctitle">{f.title}</span>
+                      <span className="cmeta">
+                        {PROVIDER_LABEL[f.provider]}
+                        {f.folder && ` · 📁 ${f.folder}`}
+                        {f.start > 0 && ` · ${formatTime(f.start)}부터`}
+                        {f.playCount > 0 && ` · ${f.playCount}회`}
+                      </span>
+                      {f.note && <span className="cnote">{f.note}</span>}
+                    </span>
+                  </button>
+                  <button className="edit" onClick={() => setEditing(f)} aria-label={`${f.title} 편집`}>✎</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : (
+        <section className="list">
+          {lib.history.length === 0 ? (
+            <p className="empty">최근 본 영상이 없습니다.</p>
+          ) : (
+            <>
+              <ul className="cards">
+                {lib.history.map((h) => {
+                  const isFav = lib.favorites.some((f) => f.key === h.key);
+                  return (
+                    <li key={h.key} className="card">
+                      <button
+                        className="cardmain"
+                        onClick={() => {
+                          const pv = parseVideoUrl(h.url);
+                          if (pv) play(pv, { title: h.title, thumb: h.thumb, start: 0 });
+                        }}
+                      >
+                        <Thumb src={h.thumb} label={PROVIDER_LABEL[h.provider]} />
+                        <span className="ctext">
+                          <span className="ctitle">{h.title}</span>
+                          <span className="cmeta">
+                            {PROVIDER_LABEL[h.provider]} · {timeAgo(h.at)}
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        className={isFav ? "edit on" : "edit"}
+                        aria-label={isFav ? "즐겨찾기됨" : "다시 볼 영상에 저장"}
+                        onClick={() => {
+                          if (isFav) return;
+                          setLib((l) => addFavorite(l, { ...h, start: 0 }));
+                          showToast({ msg: "★ 다시 볼 영상에 저장했습니다" });
+                        }}
+                      >
+                        {isFav ? "★" : "☆"}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <button
+                className="link"
+                onClick={() => {
+                  const before = lib;
+                  setLib(clearHistory(lib));
+                  showToast({ msg: "최근 본 영상을 지웠습니다", undo: before });
+                }}
+              >
+                최근 본 영상 모두 지우기
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
+      <details className="more">
+        <summary>설정 · 백업 · 사용법</summary>
+        <div className="morebody">
+          <h3>지원 사이트</h3>
+          <p>YouTube(일반·Shorts·재생목록), Vimeo, Dailymotion, Twitch(다시보기·클립·생방송), 네이버TV, Bilibili, 영상 파일 주소(.mp4 등). 그 밖의 주소는 차단 모드로 열어 볼 수 있습니다.</p>
+          <h3>광고 링크 차단</h3>
+          <p>플레이어는 새 창 열기·페이지 이동 권한이 없는 격리 영역에서 돌아갑니다. 광고를 실수로 눌러도 다른 사이트로 넘어가지 않습니다. 아이들에게 보여 줄 때는 <b>🔒 화면 잠금</b>으로 플레이어 터치 자체를 막을 수 있습니다.</p>
+          <h3>바로 열기 주소</h3>
+          <p>
+            <code>{`https://${hostname}/?url=영상주소`}</code> 형식으로 열면 바로 재생됩니다(아이폰 단축어·북마크에 활용).
+          </p>
+          {lib.folders.length > 0 && (
+            <>
+              <h3>폴더 관리</h3>
+              <ul className="folders">
+                {lib.folders.map((f) => (
+                  <li key={f}>
+                    📁 {f} ({counts.m.get(f) ?? 0})
+                    <button
+                      onClick={() => {
+                        const before = lib;
+                        setLib(removeFolder(lib, f));
+                        if (folder === f) setFolder("");
+                        showToast({ msg: `폴더 '${f}' 삭제 (영상은 남음)`, undo: before });
+                      }}
+                    >
+                      삭제
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <h3>백업</h3>
+          <p>즐겨찾기는 이 기기 브라우저에 저장됩니다. 기기를 옮길 때는 백업 파일로 옮겨 주세요.</p>
+          <div className="row">
+            <button onClick={exportBackup}>백업 파일 저장</button>
+            <label className="filebtn">
+              백업 가져오기
+              <input
+                type="file"
+                accept="application/json,.json"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) importBackup(file);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
+        </div>
+      </details>
+
+      {editing && (
+        <EditSheet
+          fav={editing}
+          folders={lib.folders}
+          onClose={() => setEditing(null)}
+          onSave={(patch) => {
+            setLib((l) => updateFavorite(l, editing.key, patch));
+            setEditing(null);
+            showToast({ msg: "저장했습니다" });
+          }}
+          onDelete={() => deleteFav(editing)}
+        />
+      )}
+
+      {toast && (
+        <div className="toast" role="status">
+          <span>{toast.msg}</span>
+          {toast.undo && (
+            <button
+              onClick={() => {
+                setLib(toast.undo!);
+                setToast(null);
+              }}
+            >
+              되돌리기
+            </button>
+          )}
+          {toast.action && (
+            <button
+              onClick={() => {
+                toast.action!.run();
+                setToast(null);
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Thumb({ src, label }: { src?: string; label: string }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return <span className="thumb ph">{label}</span>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className="thumb" src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+  );
+}
+
+function EditSheet({
+  fav,
+  folders,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  fav: Favorite;
+  folders: string[];
+  onClose: () => void;
+  onSave: (p: Partial<Favorite>) => void;
+  onDelete: () => void;
+}) {
+  const [title, setTitle] = useState(fav.title);
+  const [folder, setFolder] = useState(fav.folder);
+  const [note, setNote] = useState(fav.note);
+  const [start, setStart] = useState(fav.start ? formatTime(fav.start) : "");
+  return (
+    <div className="sheetbg" onClick={onClose}>
+      <form
+        className="sheet"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave({
+            title: title.trim() || fav.url,
+            folder: folder.trim().slice(0, 40),
+            note: note.slice(0, 1000),
+            start: parseTime(start),
+          });
+        }}
+      >
+        <h2>다시 볼 영상 편집</h2>
+        <label>
+          제목
+          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
+        </label>
+        <label>
+          폴더
+          <input
+            list="vb-folders"
+            value={folder}
+            onChange={(e) => setFolder(e.target.value)}
+            placeholder="예: 요리 (비우면 폴더 없음)"
+            maxLength={40}
+          />
+          <datalist id="vb-folders">
+            {folders.map((f) => (
+              <option key={f} value={f} />
+            ))}
+          </datalist>
+        </label>
+        <label>
+          시작 위치
+          <input
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+            placeholder="예: 3:15 (비우면 처음부터)"
+            inputMode="numeric"
+          />
+        </label>
+        <label>
+          메모
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="예: 7분부터 양념 비율" />
+        </label>
+        <p className="srcurl">{fav.url}</p>
+        <div className="row">
+          <button type="submit" className="primary">저장</button>
+          <button type="button" onClick={onClose}>취소</button>
+          <button type="button" className="danger" onClick={onDelete}>삭제</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function short(s: string) {
+  return s.length > 20 ? `${s.slice(0, 20)}…` : s;
+}
+
+function timeAgo(t: number) {
+  const d = (Date.now() - t) / 1000;
+  if (d < 60) return "방금";
+  if (d < 3600) return `${Math.floor(d / 60)}분 전`;
+  if (d < 86400) return `${Math.floor(d / 3600)}시간 전`;
+  if (d < 86400 * 30) return `${Math.floor(d / 86400)}일 전`;
+  return new Date(t).toLocaleDateString("ko-KR");
+}

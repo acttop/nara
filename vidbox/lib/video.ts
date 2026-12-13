@@ -1,0 +1,298 @@
+// 동영상 주소 → 내장 플레이어(embed) 주소 변환. 순수 함수만 둔다(서버·클라이언트·테스트 공용).
+
+export type Provider =
+  | "youtube"
+  | "vimeo"
+  | "dailymotion"
+  | "twitch"
+  | "navertv"
+  | "bilibili"
+  | "file"
+  | "web";
+
+export type Video = {
+  /** 즐겨찾기·기록에서 같은 영상을 알아보는 키. 예: "youtube:dQw4w9WgXcQ" */
+  key: string;
+  provider: Provider;
+  id: string;
+  /** 원래 주소(정리된 형태) */
+  url: string;
+  /** 주소에 들어 있던 시작 위치(초) */
+  start: number;
+  /** 세로 영상(Shorts 등) */
+  vertical?: boolean;
+  /** 썸네일을 주소만으로 알 수 있으면 채움 */
+  thumb?: string;
+};
+
+export const PROVIDER_LABEL: Record<Provider, string> = {
+  youtube: "YouTube",
+  vimeo: "Vimeo",
+  dailymotion: "Dailymotion",
+  twitch: "Twitch",
+  navertv: "네이버TV",
+  bilibili: "Bilibili",
+  file: "영상 파일",
+  web: "웹페이지",
+};
+
+/** "1h2m3s" / "90" / "90s" / "1:30" / "1:02:03" → 초 */
+export function parseTime(raw: string | null | undefined): number {
+  if (!raw) return 0;
+  const s = raw.trim().toLowerCase();
+  if (/^\d+(\.\d+)?$/.test(s)) return Math.floor(Number(s));
+  if (/^\d+(:\d{1,2}){1,2}$/.test(s)) {
+    return s.split(":").reduce((acc, part) => acc * 60 + Number(part), 0);
+  }
+  const m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  if (m && (m[1] || m[2] || m[3])) {
+    return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
+  }
+  return 0;
+}
+
+/** 초 → "1:02:03" / "4:05" */
+export function formatTime(sec: number): string {
+  const t = Math.max(0, Math.floor(sec));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = t % 60;
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** 사용자가 붙여 넣은 글에서 주소를 꺼냄 ("제목 https://youtu.be/xx 공유" 같은 공유 문구 대응) */
+export function extractUrl(input: string): string | null {
+  const text = input.trim();
+  if (!text) return null;
+  const m = text.match(/https?:\/\/[^\s<>"']+/i);
+  if (m) return m[0].replace(/[),.。」』]+$/, "");
+  // 스킴 없이 붙여 넣은 경우: youtu.be/xxx, www.youtube.com/...
+  const bare = text.match(/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?$/i);
+  if (bare) return `https://${bare[0]}`;
+  return null;
+}
+
+const YT_ID = /^[A-Za-z0-9_-]{11}$/;
+const FILE_EXT = /\.(mp4|m4v|webm|mov|m3u8|ogv)(?:$|[?#])/i;
+
+function hostOf(u: URL) {
+  return u.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.)/, "");
+}
+
+/** 주소 → Video. 알 수 없는 주소도 http(s)면 "web"으로 돌려준다(차단 모드로 열기용). */
+export function parseVideoUrl(input: string): Video | null {
+  const raw = extractUrl(input);
+  if (!raw) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const host = hostOf(u);
+  const path = u.pathname;
+  const q = u.searchParams;
+  const tParam = q.get("t") ?? q.get("start") ?? q.get("time_continue");
+  const hashT = u.hash.match(/t=([0-9hms:]+)/i)?.[1];
+  const start = parseTime(tParam ?? hashT ?? null);
+
+  // ── YouTube ──
+  if (host === "youtube.com" || host === "music.youtube.com" || host === "youtube-nocookie.com" || host === "youtu.be") {
+    let id: string | null = null;
+    let vertical = false;
+    if (host === "youtu.be") id = path.split("/")[1] ?? null;
+    else if (path === "/watch") id = q.get("v");
+    else {
+      const m = path.match(/^\/(embed|shorts|live|v|e)\/([^/?#]+)/);
+      if (m) {
+        id = m[2];
+        vertical = m[1] === "shorts";
+      }
+    }
+    if (id && YT_ID.test(id)) {
+      return {
+        key: `youtube:${id}`,
+        provider: "youtube",
+        id,
+        url: `https://www.youtube.com/${vertical ? `shorts/${id}` : `watch?v=${id}`}`,
+        start,
+        vertical,
+        thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+      };
+    }
+    const list = q.get("list");
+    if (list && /^[A-Za-z0-9_-]+$/.test(list)) {
+      return {
+        key: `youtube:list:${list}`,
+        provider: "youtube",
+        id: `list:${list}`,
+        url: `https://www.youtube.com/playlist?list=${list}`,
+        start: 0,
+      };
+    }
+  }
+
+  // ── Vimeo ──
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const m = path.match(/(?:^|\/)(?:video\/)?(\d{5,})(?:\/([0-9a-f]{6,}))?/);
+    if (m) {
+      const hash = m[2] ?? q.get("h") ?? undefined;
+      const id = hash ? `${m[1]}:${hash}` : m[1];
+      return {
+        key: `vimeo:${m[1]}`,
+        provider: "vimeo",
+        id,
+        url: `https://vimeo.com/${m[1]}${hash ? `/${hash}` : ""}`,
+        start,
+      };
+    }
+  }
+
+  // ── Dailymotion ──
+  if (host === "dailymotion.com" || host === "dai.ly" || host === "geo.dailymotion.com") {
+    const id =
+      host === "dai.ly"
+        ? path.split("/")[1]
+        : (path.match(/\/(?:embed\/)?video\/([a-z0-9]+)/i)?.[1] ?? q.get("video"));
+    if (id && /^[a-z0-9]{5,}$/i.test(id)) {
+      return {
+        key: `dailymotion:${id}`,
+        provider: "dailymotion",
+        id,
+        url: `https://www.dailymotion.com/video/${id}`,
+        start,
+        thumb: `https://www.dailymotion.com/thumbnail/video/${id}`,
+      };
+    }
+  }
+
+  // ── Twitch (다시보기 / 클립 / 채널 생방송) ──
+  if (host === "twitch.tv" || host === "clips.twitch.tv" || host === "player.twitch.tv") {
+    const vod = path.match(/^\/videos\/(\d+)/)?.[1] ?? q.get("video")?.replace(/^v/, "");
+    if (vod && /^\d+$/.test(vod)) {
+      return { key: `twitch:v${vod}`, provider: "twitch", id: `v${vod}`, url: `https://www.twitch.tv/videos/${vod}`, start };
+    }
+    const clip =
+      host === "clips.twitch.tv" ? path.split("/")[1] : path.match(/^\/[^/]+\/clip\/([^/?#]+)/)?.[1];
+    if (clip && /^[A-Za-z0-9_-]+$/.test(clip) && clip !== "embed") {
+      return { key: `twitch:clip:${clip}`, provider: "twitch", id: `clip:${clip}`, url: `https://clips.twitch.tv/${clip}`, start: 0 };
+    }
+    const ch = path.match(/^\/([A-Za-z0-9_]{3,25})\/?$/)?.[1];
+    if (ch && !["videos", "directory", "settings", "downloads"].includes(ch.toLowerCase())) {
+      const c = ch.toLowerCase();
+      return { key: `twitch:ch:${c}`, provider: "twitch", id: `ch:${c}`, url: `https://www.twitch.tv/${c}`, start: 0 };
+    }
+  }
+
+  // ── 네이버TV ──
+  if (host === "tv.naver.com") {
+    const id = path.match(/^\/(?:v|embed)\/(\d+)/)?.[1];
+    if (id) {
+      return { key: `navertv:${id}`, provider: "navertv", id, url: `https://tv.naver.com/v/${id}`, start };
+    }
+  }
+
+  // ── Bilibili ──
+  if (host === "bilibili.com" || host === "player.bilibili.com") {
+    const id = path.match(/\/video\/(BV[0-9A-Za-z]{10})/)?.[1] ?? q.get("bvid");
+    if (id && /^BV[0-9A-Za-z]{10}$/.test(id)) {
+      return { key: `bilibili:${id}`, provider: "bilibili", id, url: `https://www.bilibili.com/video/${id}`, start };
+    }
+  }
+
+  // ── 영상 파일 직접 주소 ──
+  if (FILE_EXT.test(u.pathname + u.search)) {
+    u.hash = "";
+    return { key: `file:${u.href}`, provider: "file", id: u.href, url: u.href, start };
+  }
+
+  u.hash = "";
+  return { key: `web:${u.href}`, provider: "web", id: u.href, url: u.href, start: 0 };
+}
+
+/**
+ * 내장 플레이어 주소. hostname은 Twitch가 요구하는 parent 값(이 앱의 도메인).
+ * 원본 사이트로 이동시키는 로고·제목 링크는 iframe sandbox로 막고, 여기서는 관련 영상 등 군더더기만 줄인다.
+ */
+export function embedUrl(v: Video, opts: { hostname: string; start?: number; autoplay?: boolean }): string {
+  const start = Math.max(0, Math.floor(opts.start ?? v.start ?? 0));
+  const auto = opts.autoplay !== false;
+  switch (v.provider) {
+    case "youtube": {
+      const p = new URLSearchParams({ playsinline: "1", rel: "0", modestbranding: "1", iv_load_policy: "3" });
+      if (auto) p.set("autoplay", "1");
+      if (v.id.startsWith("list:")) {
+        p.set("list", v.id.slice(5));
+        return `https://www.youtube-nocookie.com/embed/videoseries?${p}`;
+      }
+      if (start) p.set("start", String(start));
+      return `https://www.youtube-nocookie.com/embed/${v.id}?${p}`;
+    }
+    case "vimeo": {
+      const [id, hash] = v.id.split(":");
+      const p = new URLSearchParams({ playsinline: "1", dnt: "1", title: "0", byline: "0", portrait: "0" });
+      if (hash) p.set("h", hash);
+      if (auto) p.set("autoplay", "1");
+      return `https://player.vimeo.com/video/${id}?${p}${start ? `#t=${start}s` : ""}`;
+    }
+    case "dailymotion": {
+      const p = new URLSearchParams({ "queue-enable": "false", "ui-logo": "false", "sharing-enable": "false" });
+      if (auto) p.set("autoplay", "1");
+      if (start) p.set("start", String(start));
+      return `https://www.dailymotion.com/embed/video/${v.id}?${p}`;
+    }
+    case "twitch": {
+      const p = new URLSearchParams({ parent: opts.hostname, autoplay: auto ? "true" : "false" });
+      if (v.id.startsWith("clip:")) {
+        p.set("clip", v.id.slice(5));
+        return `https://clips.twitch.tv/embed?${p}`;
+      }
+      if (v.id.startsWith("ch:")) p.set("channel", v.id.slice(3));
+      else {
+        p.set("video", v.id);
+        if (start) p.set("time", `${Math.floor(start / 3600)}h${Math.floor((start % 3600) / 60)}m${start % 60}s`);
+      }
+      return `https://player.twitch.tv/?${p}`;
+    }
+    case "navertv":
+      return `https://tv.naver.com/embed/${v.id}?autoPlay=${auto ? "true" : "false"}`;
+    case "bilibili": {
+      const p = new URLSearchParams({ bvid: v.id, high_quality: "1", danmaku: "0", autoplay: auto ? "1" : "0" });
+      if (start) p.set("t", String(start));
+      return `https://player.bilibili.com/player.html?${p}`;
+    }
+    case "file":
+      return start ? `${v.url}#t=${start}` : v.url;
+    case "web":
+      return v.url;
+  }
+}
+
+/** iframe sandbox 값. allow-popups / allow-top-navigation 이 없으므로
+ *  광고·로고·"YouTube에서 보기" 링크가 새 창을 열거나 이 앱 화면을 다른 곳으로 옮길 수 없다. */
+export const PLAYER_SANDBOX = "allow-scripts allow-same-origin allow-presentation";
+export const PLAYER_ALLOW = "autoplay; fullscreen; picture-in-picture; encrypted-media";
+
+/** oEmbed로 제목을 알 수 없는 곳의 기본 제목. 예: "Twitch 다시보기 123456789" */
+export function defaultTitle(v: Video): string {
+  switch (v.provider) {
+    case "twitch":
+      if (v.id.startsWith("clip:")) return `Twitch 클립 ${v.id.slice(5)}`;
+      if (v.id.startsWith("ch:")) return `Twitch ${v.id.slice(3)} 생방송`;
+      return `Twitch 다시보기 ${v.id.slice(1)}`;
+    case "navertv":
+      return `네이버TV ${v.id}`;
+    case "bilibili":
+      return `Bilibili ${v.id}`;
+    case "file":
+    case "web": {
+      const u = new URL(v.url);
+      const last = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() ?? "");
+      return last ? `${u.hostname} · ${last}` : u.hostname;
+    }
+    default:
+      return v.url; // YouTube·Vimeo·Dailymotion은 oEmbed로 채움
+  }
+}
