@@ -359,17 +359,21 @@ if (PASSWORD && process.env.E2E_INBOX) {
   await page.getByText("단축어로 저장한 영상 3개").waitFor();
   await page.getByRole("button", { name: /📁 단축어 1/ }).waitFor();
   await page.getByRole("button", { name: /전체 3/ }).waitFor();
-  // Facebook 릴스: 제목·썸네일을 채움 → 누르면 미리보기 먼저 → [여기서 재생] → 세로 화면 Facebook 플레이어
+  // Facebook 릴스: 제목·썸네일을 채움 → 누르면 원래 주소를 찾는 동안 썸네일 미리보기 → 바로 Facebook 플레이어 (▶ 한 번이면 재생)
+  await page.route("**/api/resolve**", async (r) => {
+    await new Promise((ok) => setTimeout(ok, 1500));
+    await r.continue();
+  });
   await page.getByText("오늘의 요리 릴스").first().click();
   await page.locator(".preview.vertical .pvimg img").waitFor();
-  assert.equal(await page.locator(".player iframe").count(), 0);
+  await page.screenshot({ path: `${OUT}/preview-facebook.png` });
+  await page.waitForFunction(() => /facebook\.com\/plugins\/video\.php\?href=.*share%2Fr%2F1AbCdEfGhJ/.test(document.querySelector(".player.vertical iframe")?.getAttribute("src") ?? ""));
+  assert.equal(await page.locator(".preview").count(), 0);
   assert.equal(
     await page.getByRole("link", { name: /Facebook 앱에서 보기/ }).getAttribute("href"),
     "https://www.facebook.com/share/r/1AbCdEfGhJ/",
   );
-  await page.screenshot({ path: `${OUT}/preview-facebook.png` });
-  await page.getByRole("button", { name: "▶ 여기서 재생" }).click();
-  await page.waitForFunction(() => /facebook\.com\/plugins\/video\.php\?href=.*share%2Fr%2F1AbCdEfGhJ/.test(document.querySelector(".player.vertical iframe")?.getAttribute("src") ?? ""));
+  await page.unroute("**/api/resolve**");
   assert.match(await page.locator(".player iframe").getAttribute("src"), /autoplay=false/);
   await page.getByRole("link", { name: /Facebook 앱에서 보기/ }).waitFor(); // 재생 후에도 앱으로 넘어가는 버튼
   // 세로/가로 바꾸기 → 저장된 영상이면 다음에도 그대로
@@ -377,7 +381,6 @@ if (PASSWORD && process.env.E2E_INBOX) {
   await page.locator(".player:not(.vertical) iframe").waitFor();
   await page.getByRole("button", { name: "✕ 닫기" }).click();
   await page.getByText("오늘의 요리 릴스").first().click();
-  await page.getByRole("button", { name: "▶ 여기서 재생" }).click();
   await page.locator(".player:not(.vertical) iframe").waitFor();
   await page.getByRole("button", { name: "📱 세로 화면" }).click();
   await page.locator(".player.vertical iframe").waitFor();
@@ -393,7 +396,7 @@ if (PASSWORD && process.env.E2E_INBOX) {
   await page.reload();
   await page.getByRole("button", { name: /전체 3/ }).waitFor();
   ok("앱을 열면 단축어로 저장한 영상이 즐겨찾기에 들어감 (폴더·시작 위치 유지, 보관함 비움)");
-  ok("Facebook 릴스: 제목·썸네일 채움 · 미리보기 화면 → 여기서 재생 / Facebook 앱에서 보기 · 세로/가로 바꾸기 기억");
+  ok("Facebook 릴스: 제목·썸네일 채움 · 주소 찾는 동안 미리보기 → 바로 플레이어 / Facebook 앱에서 보기 · 세로/가로 바꾸기 기억");
   await ctx.close();
 }
 

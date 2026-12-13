@@ -58,7 +58,6 @@ export default function Browser() {
   const curRef = useRef<Current | null>(null);
   curRef.current = cur;
   const [webConfirmed, setWebConfirmed] = useState(false);
-  const [previewDone, setPreviewDone] = useState(false);
   // 공유 주소(facebook.com/share/r/…)를 서버가 원래 주소로 푼 결과. 플레이어에는 이 주소를 넣음
   const [embedV, setEmbedV] = useState<{ key: string; video: Video | null; pending: boolean } | null>(null);
   const [locked, setLocked] = useState(false);
@@ -111,7 +110,6 @@ export default function Browser() {
     const start = opts?.start ?? video.start ?? 0;
     setCur({ video, title, thumb, start, nonce: Date.now() });
     setWebConfirmed(false);
-    setPreviewDone(false);
     setEmbedV(null);
     if (isShortLink(video.url)) {
       setEmbedV({ key: video.key, video: null, pending: true });
@@ -398,7 +396,8 @@ export default function Browser() {
   const ratioClass = v?.vertical ? "player vertical" : "player";
   // 플레이어에 넣을 주소: 공유 주소면 서버가 푼 원래 주소 (못 풀면 공유 주소 그대로)
   const ev = (v && embedV?.key === v.key && embedV.video) || v;
-  const showPreview = !!v && PREVIEW_FIRST.has(v.provider) && !previewDone;
+  // 공유 주소를 원래 주소로 푸는 동안만 썸네일 미리보기. 다 풀리면 바로 플레이어(▶ 한 번만 누르면 재생)
+  const showPreview = !!v && PREVIEW_FIRST.has(v.provider) && !!embedV && embedV.key === v.key && embedV.pending;
   const resolving = !!v && embedV?.key === v.key && embedV.pending;
 
   return (
@@ -451,7 +450,7 @@ export default function Browser() {
               url={v.url}
               vertical={!!v.vertical}
               busy={resolving}
-              onPlay={() => setPreviewDone(true)}
+              onPlay={() => {}}
             />
           ) : (
             <div className={ratioClass}>
@@ -525,7 +524,7 @@ export default function Browser() {
               </button>
               <button onClick={() => setCur(null)}>✕ 닫기</button>
             </div>
-            {PREVIEW_FIRST.has(v.provider) && previewDone && (
+            {PREVIEW_FIRST.has(v.provider) && (
               <p className="hint">
                 {PROVIDER_LABEL[v.provider]} 플레이어의 ▶를 눌러야 재생됩니다. 그래도 안 되면 영상 주인이 외부 재생을 막은 경우입니다 →{" "}
                 <a className="btnlink" href={v.url} target="_blank" rel="noopener noreferrer">
