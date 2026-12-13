@@ -225,5 +225,84 @@ if (PASSWORD) {
   await ctx.close();
 }
 
+// ── 📺 TV로 보기 ──
+async function login(page) {
+  if (!PASSWORD) return;
+  await page.fill('input[name="password"]', PASSWORD);
+  await page.click("button.primary");
+  await page.locator('input[aria-label="동영상 주소"]').waitFor();
+}
+async function playUrl(page, url) {
+  await page.fill('input[aria-label="동영상 주소"]', url);
+  await page.click("button.go");
+}
+{
+  // 아이폰: 크롬캐스트 불가 안내 + YouTube 앱에서 열기 + AirPlay
+  const ctx = await browser.newContext({ ...devices["iPhone 17 Pro"], deviceScaleFactor: 1 });
+  await setup(ctx);
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await login(page);
+  await playUrl(page, "https://youtu.be/dQw4w9WgXcQ");
+  await page.getByRole("button", { name: "📺 TV로 보기" }).click();
+  await page.getByText("크롬캐스트로 바로 보낼 수 없습니다").waitFor();
+  assert.equal(await page.getByRole("link", { name: "YouTube 앱에서 열기" }).getAttribute("href"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  await page.getByText("화면 미러링").waitFor();
+  await page.screenshot({ path: `${OUT}/cast-iphone.png` });
+  ok("TV로 보기(아이폰): 불가 안내 · YouTube 앱 열기 · AirPlay 안내");
+  await ctx.close();
+}
+{
+  // 안드로이드 크롬: 크롬 메뉴 "전송" 안내
+  const ctx = await browser.newContext({ ...devices["Pixel 7"], deviceScaleFactor: 1 });
+  await setup(ctx);
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await login(page);
+  await playUrl(page, "https://youtu.be/dQw4w9WgXcQ");
+  await page.getByRole("button", { name: "📺 TV로 보기" }).click();
+  await page.getByText("크롬에서 이 화면을 TV로 보내기").waitFor();
+  await page.getByText("전송…").waitFor();
+  await page.screenshot({ path: `${OUT}/cast-android.png` });
+  ok("TV로 보기(안드로이드 크롬): 크롬 메뉴 전송 안내");
+  await ctx.close();
+}
+{
+  // PC 크롬 + 영상 파일: Cast SDK로 직접 전송 (SDK는 가짜로 바꿔 끼움)
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await setup(ctx);
+  await ctx.route(/gstatic\.com\/cv\/js\/sender/, (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "text/javascript",
+      body: `
+        window.chrome = window.chrome || {};
+        window.chrome.cast = {
+          media: { DEFAULT_MEDIA_RECEIVER_APP_ID: "CC1AD845",
+            MediaInfo: function (u, m) { this.contentId = u; this.contentType = m; },
+            GenericMediaMetadata: function () {}, LoadRequest: function (mi) { this.media = mi; } },
+          AutoJoinPolicy: { ORIGIN_SCOPED: "origin_scoped" } };
+        window.cast = { framework: { CastContext: { getInstance: () => ({
+          setOptions() {}, requestSession: async () => {},
+          getCurrentSession: () => ({ loadMedia: async (r) => { window.__castLoaded = r; }, getCastDevice: () => ({ friendlyName: "거실 TV" }) }) }) } } };
+        window.__onGCastApiAvailable(true);`,
+    }),
+  );
+  await ctx.route(/cdn\.example\.com/, (r) => r.fulfill({ status: 404, body: "" }));
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await login(page);
+  await playUrl(page, "https://cdn.example.com/media/trip.mp4");
+  await page.getByRole("button", { name: "📺 TV로 보기" }).click();
+  await page.getByRole("button", { name: "크롬캐스트로 보내기" }).click();
+  await page.getByText("거실 TV에서 재생 중").waitFor();
+  const loaded = await page.evaluate(() => window.__castLoaded);
+  assert.equal(loaded.media.contentId, "https://cdn.example.com/media/trip.mp4");
+  assert.equal(loaded.media.contentType, "video/mp4");
+  assert.equal(loaded.media.metadata.title, "cdn.example.com · trip.mp4");
+  ok("TV로 보기(PC 크롬 + 영상 파일): 크롬캐스트로 직접 전송");
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`\n${results.length}개 항목 통과`);

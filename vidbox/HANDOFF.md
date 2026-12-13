@@ -19,6 +19,7 @@
 | 최근 본 영상 | 50개, ☆로 바로 즐겨찾기, 모두 지우기(되돌리기) |
 | 백업 | JSON 내보내기·가져오기(합치기, 위험한 주소 걸러냄) |
 | 비밀번호 | Vercel 환경변수 `APP_PASSWORD`가 있으면 앱·API 전체를 `middleware.ts`로 보호, 로그인 쿠키 90일, IP당 10분 10회 제한, `?url=` 바로 열기는 로그인 후 이어짐, 설정의 [로그아웃]. **값은 Vercel → vidbox → Settings → Environment Variables에만 두고 저장소·문서에 남기지 않음**, 바꾼 뒤 재배포 필요 |
+| 📺 TV로 보기 | `app/cast.tsx`. PC·안드로이드 크롬: 영상 파일(.mp4 등)은 Cast SDK(기본 미디어 수신기)로 직접 전송(보던 위치부터), 그 밖의 영상은 크롬 메뉴 '전송'(탭 전송) 안내. 아이폰·아이패드: Safari가 구글 캐스트 미지원(Apple 정책) → 원본 앱에서 전송(YouTube 앱은 광고 가능)·AirPlay 화면 미러링 안내. SDK는 버튼을 누를 때만 받음 |
 | 휴대폰 가로 | `(orientation: landscape) and (max-height: 500px)`에서 재생 중이면 영상만 화면 전체(상단바·정보·목록 숨김), 세로로 돌리면 원래 화면. 아이패드는 해당 없음 |
 
 ## 3. 구조
@@ -38,7 +39,7 @@ vidbox/
 npm install && npm test
 npm run build && npm start      # http://localhost:3200
 node tools/e2e.mjs <스크린샷 폴더>  # 아이폰 17 Pro·아이패드 가로
-# 비밀번호까지 시험: APP_PASSWORD=시험값 npm start 후 E2E_PASSWORD=시험값 node tools/e2e.mjs … (31개 항목)
+# 비밀번호까지 시험: APP_PASSWORD=시험값 npm start 후 E2E_PASSWORD=시험값 node tools/e2e.mjs … (34개 항목)
 ```
 
 ## 5. 알려진 제약

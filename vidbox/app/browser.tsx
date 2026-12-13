@@ -1,5 +1,6 @@
 "use client";
 
+import { CastSheet } from "./cast";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   defaultTitle,
@@ -54,6 +55,9 @@ export default function Browser() {
   const [editing, setEditing] = useState<Favorite | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [showShield, setShowShield] = useState(false);
+  const [castOpen, setCastOpen] = useState(false);
+  const [castingTo, setCastingTo] = useState("");
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [hostname, setHostname] = useState("localhost");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const libRef = useRef(lib);
@@ -94,6 +98,7 @@ export default function Browser() {
     setCur({ video, title, thumb, start, nonce: Date.now() });
     setWebConfirmed(false);
     setLocked(false);
+    setCastingTo("");
     // 열 수 없는 페이지(YouTube 홈 등)는 최근 본 영상에 남기지 않음
     if (!(video.provider === "web" && pageHint(video.url))) {
       setLib((l) => recordPlay(l, { key: video.key, provider: video.provider, url: video.url, title, thumb }));
@@ -295,6 +300,7 @@ export default function Browser() {
             <div className={ratioClass}>
               {v.provider === "file" ? (
                 <video
+                  ref={videoRef}
                   key={cur.nonce}
                   src={embedUrl(v, { hostname, start: cur.start })}
                   controls
@@ -347,8 +353,10 @@ export default function Browser() {
                   {locked ? "🔓 잠금 풀기" : "🔒 화면 잠금"}
                 </button>
               )}
+              {v.provider !== "web" && <button onClick={() => setCastOpen(true)}>📺 TV로 보기</button>}
               <button onClick={() => setCur(null)}>✕ 닫기</button>
             </div>
+            {castingTo && <p className="casting">📺 {castingTo}에서 재생 중 — TV 리모컨이나 크롬 전송 메뉴로 조절할 수 있습니다.</p>}
             <p className="hint">
               재생이 안 되면 영상 주인이 외부 재생을 막은 경우입니다 →{" "}
               <a href={v.url} target="_blank" rel="noopener noreferrer">원본 사이트에서 열기</a>
@@ -551,6 +559,20 @@ export default function Browser() {
           </div>
         </div>
       </details>
+
+      {castOpen && cur && (
+        <CastSheet
+          video={cur.video}
+          title={cur.title}
+          getTime={() => videoRef.current?.currentTime ?? cur.start}
+          onCasting={(name) => {
+            videoRef.current?.pause();
+            setCastingTo(name);
+            setCastOpen(false);
+          }}
+          onClose={() => setCastOpen(false)}
+        />
+      )}
 
       {editing && (
         <EditSheet
