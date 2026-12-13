@@ -34,6 +34,8 @@ import {
   recordPlay,
   removeFavorite,
   removeFolder,
+  setFolderLock,
+  visibleLibrary,
   shareListText,
   type SortKey,
   STORAGE_KEY,
@@ -43,6 +45,7 @@ import {
 type Current = { video: Video; title: string; thumb?: string; start: number; nonce: number };
 /** 재생 전에 미리보기(썸네일·제목)를 먼저 보여 주는 곳: 외부 재생이 자주 막히는 SNS */
 const PREVIEW_FIRST = new Set(["facebook", "instagram"]);
+const UNLOCK_IDLE = 5 * 60_000; // 앱을 5분 넘게 떠나 있으면 잠긴 폴더를 다시 잠금
 type Toast = { msg: string; undo?: Library; action?: { label: string; run: () => void } };
 
 const OEMBED = new Set(["youtube", "vimeo", "dailymotion", "facebook", "instagram"]);
@@ -66,6 +69,10 @@ export default function Browser() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("added");
   const [editing, setEditing] = useState<Favorite | null>(null);
+  // 폴더 잠금: 로그인 비밀번호로 한 번 열면 모든 잠긴 폴더가 보임. 앱을 5분 넘게 떠나 있거나 [🔒 잠그기]를 누르면 다시 잠김
+  const [unlocked, setUnlocked] = useState(false);
+  const [lockEnabled, setLockEnabled] = useState(false);
+  const [unlockFor, setUnlockFor] = useState<{ folder?: string; then?: () => void } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [showShield, setShowShield] = useState(false);
   const [castOpen, setCastOpen] = useState(false);
@@ -102,6 +109,42 @@ export default function Browser() {
     setToast(t);
     toastTimer.current = setTimeout(() => setToast(null), t.undo || t.action ? 6000 : 2500);
   }, []);
+
+  // 폴더 잠금을 쓸 수 있는지(비밀번호 설정 여부) + 열림 상태 복원 + 오래 떠나 있으면 다시 잠금
+  useEffect(() => {
+    fetch("/api/unlock", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { enabled?: boolean } | null) => setLockEnabled(!!j?.enabled))
+      .catch(() => {});
+    const t = Number(sessionStorage.getItem("vidbox:unlockedAt") ?? 0);
+    if (t && Date.now() - t < UNLOCK_IDLE) setUnlocked(true);
+    let hiddenAt = 0;
+    const onVis = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > UNLOCK_IDLE) {
+        setUnlocked(false);
+        sessionStorage.removeItem("vidbox:unlockedAt");
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  const relock = () => {
+    setUnlocked(false);
+    sessionStorage.removeItem("vidbox:unlockedAt");
+    const locked = new Set(lib.locked ?? []);
+    if (locked.has(folder)) setFolder("");
+    if (cur && lib.favorites.some((f) => f.key === cur.video.key && locked.has(f.folder))) setCur(null);
+    showToast({ msg: "🔒 잠긴 폴더를 다시 잠갔습니다" });
+  };
+  const askUnlock = (opts: { folder?: string; then?: () => void }) => {
+    if (unlocked) {
+      opts.then?.();
+      if (opts.folder) setFolder(opts.folder);
+      return;
+    }
+    setUnlockFor(opts);
+  };
 
   // ── 재생 ──
   const play = useCallback((video: Video, opts?: { title?: string; thumb?: string; start?: number }) => {
@@ -348,6 +391,8 @@ export default function Browser() {
     showToast({ msg: `'${short(f.title)}' 삭제`, undo: before });
   };
 
+  const vis = useMemo(() => visibleLibrary(lib, unlocked), [lib, unlocked]);
+  const lockedSet = useMemo(() => new Set(lib.locked ?? []), [lib.locked]);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     let none = 0;
@@ -359,8 +404,8 @@ export default function Browser() {
   }, [lib.favorites]);
 
   const shown = useMemo(
-    () => filterFavorites(lib.favorites, { folder, query, sort }),
-    [lib.favorites, folder, query, sort],
+    () => filterFavorites(vis.favorites, { folder, query, sort }),
+    [vis.favorites, folder, query, sort],
   );
 
   const newFolder = () => {
@@ -546,10 +591,10 @@ export default function Browser() {
 
       <nav className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === "fav"} onClick={() => setTab("fav")}>
-          ★ 다시 볼 영상 <span className="count">{lib.favorites.length}</span>
+          ★ 다시 볼 영상 <span className="count">{vis.favorites.length}</span>
         </button>
         <button role="tab" aria-selected={tab === "history"} onClick={() => setTab("history")}>
-          🕘 최근 본 영상 <span className="count">{lib.history.length}</span>
+          🕘 최근 본 영상 <span className="count">{vis.history.length}</span>
         </button>
       </nav>
 
@@ -557,21 +602,32 @@ export default function Browser() {
         <section className="list">
           <div className="chips">
             <button className={folder === "" ? "chip on" : "chip"} onClick={() => setFolder("")}>
-              전체 {lib.favorites.length}
+              전체 {vis.favorites.length}
             </button>
-            {lib.folders.map((f) => (
-              <button key={f} className={folder === f ? "chip on" : "chip"} onClick={() => setFolder(f)}>
-                📁 {f} {counts.m.get(f) ?? 0}
-              </button>
-            ))}
+            {lib.folders.map((f) =>
+              lockedSet.has(f) && !unlocked ? (
+                <button key={f} className="chip locked" onClick={() => askUnlock({ folder: f })} aria-label={`잠긴 폴더 ${f} 열기`}>
+                  🔒 {f}
+                </button>
+              ) : (
+                <button key={f} className={folder === f ? "chip on" : "chip"} onClick={() => setFolder(f)}>
+                  {lockedSet.has(f) ? "🔓" : "📁"} {f} {counts.m.get(f) ?? 0}
+                </button>
+              ),
+            )}
             {counts.none > 0 && lib.folders.length > 0 && (
               <button className={folder === NO_FOLDER ? "chip on" : "chip"} onClick={() => setFolder(NO_FOLDER)}>
                 폴더 없음 {counts.none}
               </button>
             )}
             <button className="chip add" onClick={newFolder}>＋ 폴더</button>
+            {unlocked && lockedSet.size > 0 && (
+              <button className="chip" onClick={relock}>
+                🔒 잠그기
+              </button>
+            )}
           </div>
-          {lib.favorites.length > 0 && (
+          {vis.favorites.length > 0 && (
             <div className="filters">
               <input
                 type="search"
@@ -596,7 +652,7 @@ export default function Browser() {
               </button>
             </div>
           )}
-          {lib.favorites.length === 0 ? (
+          {vis.favorites.length === 0 ? (
             <div className="empty">
               <p>아직 저장한 영상이 없습니다.</p>
               <p>영상을 재생한 뒤 <b>☆ 다시 볼 영상</b>을 누르면 여기에 모입니다.</p>
@@ -634,12 +690,12 @@ export default function Browser() {
         </section>
       ) : (
         <section className="list">
-          {lib.history.length === 0 ? (
+          {vis.history.length === 0 ? (
             <p className="empty">최근 본 영상이 없습니다.</p>
           ) : (
             <>
               <ul className="cards">
-                {lib.history.map((h) => {
+                {vis.history.map((h) => {
                   const isFav = lib.favorites.some((f) => f.key === h.key);
                   return (
                     <li key={h.key} className="card">
@@ -720,9 +776,33 @@ export default function Browser() {
               <ul className="folders">
                 {lib.folders.map((f) => (
                   <li key={f}>
-                    📁 {f} ({counts.m.get(f) ?? 0})
+                    {lockedSet.has(f) ? "🔒" : "📁"} {f} ({lockedSet.has(f) && !unlocked ? "잠김" : counts.m.get(f) ?? 0})
+                    {lockEnabled && (
+                      <button
+                        onClick={() => {
+                          if (lockedSet.has(f)) {
+                            askUnlock({
+                              then: () => {
+                                setLib((l) => setFolderLock(l, f, false));
+                                showToast({ msg: `🔓 폴더 '${f}' 잠금을 풀었습니다` });
+                              },
+                            });
+                          } else {
+                            setLib((l) => setFolderLock(l, f, true));
+                            if (!unlocked && folder === f) setFolder("");
+                            showToast({ msg: `🔒 폴더 '${f}'를 잠갔습니다 — 로그인 비밀번호로 열 수 있습니다` });
+                          }
+                        }}
+                      >
+                        {lockedSet.has(f) ? "잠금 풀기" : "🔒 잠그기"}
+                      </button>
+                    )}
                     <button
                       onClick={() => {
+                        if (lockedSet.has(f) && !unlocked) {
+                          askUnlock({});
+                          return;
+                        }
                         const before = lib;
                         setLib(removeFolder(lib, f));
                         if (folder === f) setFolder("");
@@ -776,10 +856,26 @@ export default function Browser() {
         />
       )}
 
+      {unlockFor && (
+        <UnlockSheet
+          folder={unlockFor.folder}
+          onClose={() => setUnlockFor(null)}
+          onOpen={() => {
+            setUnlocked(true);
+            sessionStorage.setItem("vidbox:unlockedAt", String(Date.now()));
+            if (unlockFor.folder) setFolder(unlockFor.folder);
+            unlockFor.then?.();
+            setUnlockFor(null);
+            showToast({ msg: "🔓 잠긴 폴더를 열었습니다 (앱을 5분 넘게 떠나면 다시 잠김)" });
+          }}
+        />
+      )}
+
       {editing && (
         <EditSheet
           fav={editing}
           folders={lib.folders}
+          locked={lockedSet}
           onClose={() => setEditing(null)}
           onSave={(patch) => {
             setLib((l) => updateFavorite(l, editing.key, patch));
@@ -903,9 +999,70 @@ function Thumb({ src, label }: { src?: string; label: string }) {
   );
 }
 
+function UnlockSheet({ folder, onClose, onOpen }: { folder?: string; onClose: () => void; onOpen: () => void }) {
+  const [pw, setPw] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="sheetbg" onClick={onClose}>
+      <form
+        className="sheet"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!pw || busy) return;
+          setBusy(true);
+          setErr("");
+          try {
+            const r = await fetch("/api/unlock", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ password: pw }),
+            });
+            if (r.ok) return onOpen();
+            setErr(
+              r.status === 429
+                ? "여러 번 틀려서 잠시 막혔습니다. 10분 뒤 다시 시도해 주세요."
+                : r.status === 409
+                  ? "앱 비밀번호가 설정돼 있지 않아 잠긴 폴더를 열 수 없습니다."
+                  : "비밀번호가 맞지 않습니다.",
+            );
+            setPw("");
+          } catch {
+            setErr("연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <h2>🔒 {folder ? `잠긴 폴더 '${folder}'` : "잠긴 폴더"}</h2>
+        <p className="pvhint">앱에 들어올 때 쓰는 로그인 비밀번호를 넣어 주세요.</p>
+        <label>
+          비밀번호
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={pw}
+            onChange={(e) => setPw(e.target.value)}
+            autoFocus
+          />
+        </label>
+        {err && <p className="error" role="alert" style={{ margin: 0 }}>{err}</p>}
+        <div className="row">
+          <button type="submit" className="primary" disabled={!pw || busy}>
+            {busy ? "확인 중…" : "열기"}
+          </button>
+          <button type="button" onClick={onClose}>취소</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function EditSheet({
   fav,
   folders,
+  locked,
   onClose,
   onSave,
   onDelete,
@@ -913,6 +1070,7 @@ function EditSheet({
 }: {
   fav: Favorite;
   folders: string[];
+  locked: Set<string>;
   onClose: () => void;
   onSave: (p: Partial<Favorite>) => void;
   onDelete: () => void;
@@ -972,7 +1130,7 @@ function EditSheet({
                   setFolder(f);
                 }}
               >
-                📁 {f}
+                {locked.has(f) ? "🔒" : "📁"} {f}
               </button>
             ))}
             <button

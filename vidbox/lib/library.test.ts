@@ -96,3 +96,22 @@ test("목록 공유 글", async () => {
     "🎬 다시 볼 영상 · 📁 요리 (2개)\n\n1. 김치찌개 끓이는 법 (1:30부터)\nhttps://www.youtube.com/watch?v=AAAAAAAAAAA\n💬 7분부터 양념 비율\n\n2. 산책 브이로그 (0:30부터)\nhttps://vimeo.com/1234567",
   );
 });
+
+test("폴더 잠금: 잠긴 폴더 영상은 열기 전까지 즐겨찾기·최근 본 영상에서 숨김", async () => {
+  const { setFolderLock, visibleLibrary } = await import("./library.ts");
+  let lib = emptyLibrary();
+  lib = addFavorite(lib, { key: "youtube:a", provider: "youtube", url: "https://youtu.be/a", title: "공개", folder: "요리", start: 0 }, 1);
+  lib = addFavorite(lib, { key: "youtube:b", provider: "youtube", url: "https://youtu.be/b", title: "비밀 영상", folder: "비밀", start: 0 }, 2);
+  lib = recordPlay(lib, { key: "youtube:b", provider: "youtube", url: "https://youtu.be/b", title: "비밀 영상" }, 3);
+  lib = setFolderLock(lib, "비밀", true);
+  const closed = visibleLibrary(lib, false);
+  assert.deepEqual(closed.favorites.map((f) => f.title), ["공개"]);
+  assert.equal(closed.history.length, 0);
+  assert.equal(closed.hiddenCount, 1);
+  assert.equal(visibleLibrary(lib, true).favorites.length, 2);
+  // 저장했다 다시 읽어도 잠금 유지, 폴더를 지우면 잠금도 사라짐
+  assert.deepEqual(normalizeLibrary(JSON.parse(JSON.stringify(lib))).locked, ["비밀"]);
+  assert.deepEqual(removeFolder(lib, "비밀").locked, []);
+  // 없는 폴더는 잠글 수 없음
+  assert.equal(setFolderLock(lib, "없는폴더", true).locked?.includes("없는폴더"), false);
+});

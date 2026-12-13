@@ -456,6 +456,58 @@ if (PASSWORD && process.env.E2E_INBOX) {
 }
 
 {
+  // 🔒 폴더 잠금: 로그인 비밀번호로 열기 (비밀번호가 없는 환경에선 잠금 버튼이 안 나옴)
+  const ctx = await browser.newContext({ ...devices["iPhone 17 Pro"], deviceScaleFactor: 1 });
+  await setup(ctx);
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await login(page);
+  const saveTo = async (url, folderName, isNew) => {
+    await playUrl(page, url);
+    await page.getByRole("button", { name: "☆ 다시 볼 영상" }).click();
+    await page.locator(".toast").getByRole("button", { name: "폴더·메모" }).click();
+    if (isNew) {
+      await page.getByRole("radio", { name: "＋ 새 폴더" }).click();
+      await page.getByLabel("새 폴더 이름").fill(folderName);
+    }
+    await page.getByRole("button", { name: "저장", exact: true }).click();
+  };
+  await saveTo("https://youtu.be/dQw4w9WgXcQ", "비밀", true);
+  await saveTo("https://vimeo.com/76979871", "", false);
+  await page.getByRole("button", { name: "✕ 닫기" }).click();
+  await page.getByRole("button", { name: /전체 2/ }).waitFor();
+  await page.locator("details.more summary").click();
+  if (!PASSWORD) {
+    assert.equal(await page.getByRole("button", { name: "🔒 잠그기" }).count(), 0);
+    ok("폴더 잠금: 앱 비밀번호가 없으면 잠금 버튼 숨김");
+  } else {
+    await page.locator(".folders li", { hasText: "비밀" }).getByRole("button", { name: "🔒 잠그기" }).click();
+    // 잠그면: 칩은 🔒, 전체 1개, 최근 본 영상에서도 숨김
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).waitFor();
+    await page.getByRole("button", { name: /전체 1/ }).waitFor();
+    await page.getByRole("tab", { name: /최근 본 영상 1/ }).waitFor();
+    // 새로고침해도 잠김 유지
+    await page.reload();
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).click();
+    await page.getByLabel("비밀번호").fill("wrong-password");
+    await page.getByRole("button", { name: "열기", exact: true }).click();
+    await page.getByText("비밀번호가 맞지 않습니다.").waitFor();
+    await page.screenshot({ path: `${OUT}/folder-lock.png` });
+    await page.getByLabel("비밀번호").fill(PASSWORD);
+    await page.getByRole("button", { name: "열기", exact: true }).click();
+    await page.getByRole("button", { name: /🔓 비밀 1/ }).waitFor();
+    await page.getByRole("button", { name: /전체 2/ }).waitFor();
+    // [🔒 잠그기] → 다시 잠김
+    await page.locator(".chips").getByRole("button", { name: "🔒 잠그기" }).click();
+    await page.getByRole("button", { name: /전체 1/ }).waitFor();
+    // 앱으로 돌아와도 5분 안이면 열린 상태 유지는 sessionStorage로 (여기선 잠근 상태 확인만)
+    assert.equal(await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).count(), 1);
+    ok("폴더 잠금: 잠그면 목록·최근 본 영상에서 숨김 · 로그인 비밀번호로 열기(틀리면 안내) · 다시 잠그기");
+  }
+  await ctx.close();
+}
+
+{
   // 홈 화면 앱이 예전 버전으로 떠 있다가 새 배포가 생기면: 화면으로 돌아올 때 한 번만 새로 불러옴, 영상 재생 중엔 안 함
   const ctx = await browser.newContext({ ...devices["iPhone 17 Pro"], deviceScaleFactor: 1 });
   await setup(ctx);

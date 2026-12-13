@@ -102,6 +102,8 @@ a { color: #7fb3ff; }
 .chip { white-space: nowrap; border-radius: 999px; padding: 5px 12px; font-size: 14px; }
 .chip.on { background: var(--text); color: #111; border-color: var(--text); font-weight: 700; }
 .chip.add { color: var(--sub); border-style: dashed; }
+.chip.locked { color: var(--sub); background: #1d2027; }
+.folders li button + button { margin-left: 6px; }
 .filters { display: flex; gap: 6px; margin: 6px 0 10px; }
 .filters input { flex: 1; }
 

@@ -34,6 +34,8 @@ export type Library = {
   favorites: Favorite[];
   folders: string[];
   history: HistoryItem[];
+  /** 잠근 폴더 이름. 로그인 비밀번호를 넣어야 안의 영상이 보임 (기기 안 화면 잠금이지 암호화는 아님) */
+  locked?: string[];
 };
 
 export const HISTORY_MAX = 50;
@@ -110,6 +112,7 @@ export function removeFolder(lib: Library, name: string): Library {
   return {
     ...lib,
     folders: lib.folders.filter((f) => f !== name),
+    locked: (lib.locked ?? []).filter((f) => f !== name),
     favorites: lib.favorites.map((f) => (f.folder === name ? { ...f, folder: "" } : f)),
   };
 }
@@ -215,6 +218,10 @@ export function normalizeLibrary(data: unknown): Library {
     }
   }
   for (const f of lib.favorites) if (f.folder && !lib.folders.includes(f.folder)) lib.folders.push(f.folder);
+  if (Array.isArray(d.locked)) {
+    const locked = (d.locked as unknown[]).map((x) => str(x, 40).trim()).filter((n) => n && lib.folders.includes(n));
+    if (locked.length) lib.locked = [...new Set(locked)];
+  }
   if (Array.isArray(d.history)) {
     for (const x of (d.history as Record<string, unknown>[]).slice(0, HISTORY_MAX)) {
       if (!x || typeof x !== "object" || !str(x.key) || !okUrl(x.url)) continue;
@@ -241,7 +248,31 @@ export function mergeLibrary(base: Library, incoming: Library): Library {
   const history = [...base.history, ...incoming.history.filter((h) => !hk.has(h.key))]
     .sort((a, b) => b.at - a.at)
     .slice(0, HISTORY_MAX);
-  return { version: 1, favorites, folders, history };
+  const locked = [...new Set([...(base.locked ?? []), ...(incoming.locked ?? [])])];
+  return { version: 1, favorites, folders, history, ...(locked.length ? { locked } : {}) };
+}
+
+/** 폴더 잠금 켜기/끄기 */
+export function setFolderLock(lib: Library, name: string, on: boolean): Library {
+  const cur = lib.locked ?? [];
+  if (on && !lib.folders.includes(name)) return lib;
+  const locked = on ? (cur.includes(name) ? cur : [...cur, name]) : cur.filter((f) => f !== name);
+  return { ...lib, locked };
+}
+
+/**
+ * 잠긴 폴더를 아직 열지 않았을 때 보여 줄 목록. 잠긴 폴더의 영상은 즐겨찾기·최근 본 영상 모두에서 빠진다.
+ * 예: 폴더 '비밀'을 잠그면 그 안의 영상 3개는 '전체'·검색·최근 본 영상에 안 나옴.
+ */
+export function visibleLibrary(lib: Library, unlocked: boolean): { favorites: Favorite[]; history: HistoryItem[]; hiddenCount: number } {
+  const locked = new Set(lib.locked ?? []);
+  if (unlocked || !locked.size) return { favorites: lib.favorites, history: lib.history, hiddenCount: 0 };
+  const hidden = new Set(lib.favorites.filter((f) => locked.has(f.folder)).map((f) => f.key));
+  return {
+    favorites: lib.favorites.filter((f) => !hidden.has(f.key)),
+    history: lib.history.filter((h) => !hidden.has(h.key)),
+    hiddenCount: hidden.size,
+  };
 }
 
 /** 여러 영상을 메시지 한 통으로 공유할 글. 예:
