@@ -25,7 +25,7 @@
 | 피드 | 즐겨찾기 채널 RSS 병합(키 불필요), 그룹·채널 필터, Shorts 숨기기, 나중에 볼 영상 줄, 이어보기 줄(✕·모두 지우기), 최근 시청 |
 | 검색 | Data API v3 영상/채널 검색, ★ 즐겨찾기, 영상 URL 붙여넣기 재생 |
 | 채널 관리 | ＋채널 추가(펼침), 그룹 칩 필터·추가·삭제, 순서 변경, 채널별 영상 보기 + 더 보기(50개씩), 가져오기·백업(접힘: Takeout CSV, JSON) |
-| 플레이어 | IFrame API, 자동 다음, 시청 위치 저장·복원, 화면 꺼짐 방지(Wake Lock), 아래로 끌어내려 닫기, 전체화면 종료 시 자동 재생 유지, 링크(?v=&t=) 열기, 다음 영상 목록, TV 보기·백그라운드 안내, Brave로 이어 듣기, 💬 댓글(읽기 전용), 누르면 맨 위에서 바로 재생(막히면 음소거 재생 + '소리 켜기') |
+| 플레이어 | IFrame API, 자동 다음, 시청 위치 저장·복원, 화면 꺼짐 방지(Wake Lock), 아래로 끌어내려 닫기, 전체화면 종료 시 자동 재생 유지, 링크(?v=&t=) 열기, 다음 영상 목록, TV 보기·백그라운드 안내, Brave로 이어 듣기, 💬 댓글(읽기 전용), 누르면 맨 위에서 바로 재생(막히면 음소거 재생 + '소리 켜기'), 📥 VidBox에 저장 |
 | 동기화 | 즐겨찾기·그룹·Shorts 설정·시청 기록·이어보기 위치·나중에 볼 영상 → Vercel Blob(비공개) |
 | 기타 | 비밀번호 로그인, 맨 위로 버튼, 휴대폰 썸네일 320×180(데이터 절약), PWA 아이콘·매니페스트 |
 
@@ -41,6 +41,7 @@ youtube-viewer/
   app/api/channel          URL/@핸들 → channelId (API 키 있으면 프로필 보강)
   app/api/channel-videos   업로드 재생목록 50개씩 (playlistItems + videos, 10분 캐시)
   app/api/search           Data API search (100 units/회)
+  app/api/vidbox           📥 VidBox 저장: VidBox `/api/save`로 YouTube 주소(+지금 위치 t=, 폴더 "MyTube") 전달. 키는 서버 환경변수 VIDBOX_KEY에만 둠. 키가 없으면 앱이 VidBox `/?url=`을 새 탭으로 엶
   app/api/comments         댓글 commentThreads 20개(인기/최신) · 답글 comments 50개, 각 1 unit, 10분 캐시
   app/api/sync             동기화: 기기 상태 ↔ Blob 파일 병합 후 변경 시에만 저장
   lib/sync.ts              병합 규칙(순수 함수) — 서버·클라이언트 공용
@@ -69,7 +70,7 @@ youtube-viewer/
 | --- | --- |
 | Vercel 프로젝트 | `mytube` (prj_zOtMBTfqqpSfHicTtew576igYAV5) |
 | Blob 저장소 | `mytube-sync` (store_W19IavRMeoWmKJa4, 비공개, 서울 icn1) |
-| 환경변수 | `APP_PASSWORD`, `YOUTUBE_API_KEY`(production), `BLOB_READ_WRITE_TOKEN`(저장소 연결 시 자동), `FEED_CACHE_TTL_SECONDS` |
+| 환경변수 | `APP_PASSWORD`, `YOUTUBE_API_KEY`(production), `VIDBOX_KEY`(= VidBox의 APP_PASSWORD, 📥 VidBox 저장용), `VIDBOX_URL`(선택, 기본 https://vidbox-beta.vercel.app), `BLOB_READ_WRITE_TOKEN`(저장소 연결 시 자동), `FEED_CACHE_TTL_SECONDS` |
 | 값 관리 | Vercel → mytube → Settings → Environment Variables (**값은 문서·저장소에 남기지 않음**), 변경 후 Redeploy |
 | 배포 | `cd youtube-viewer && npx vercel deploy --prod` (`.vercel/project.json`은 git 제외). 이 세션은 프록시 주입 토큰(`--token` 더미값)으로 배포했으나 **2026-12-05부터 api.vercel.com 직접 호출이 권한 오류(scope acttop 재인증 필요)** → 다음 배포는 Vercel MCP 도구(create_deployment 등) 또는 `vercel login` 후 CLI 사용 |
 | 배포 확인 | Vercel MCP `list_deployments`(projectId·teamId 위 값)로 상태·커밋 SHA 확인 가능 |

@@ -1660,6 +1660,41 @@ function Player({
   const wasPlaying = useRef(false);
   const [fallback, setFallback] = useState(false);
   const mainRef = useRef<HTMLDivElement>(null);
+  // 📥 VidBox에 저장: 서버(/api/vidbox)가 VidBox 보관함으로 보냄. 키가 없으면 VidBox를 새 탭으로 열어 직접 저장
+  const [vbBusy, setVbBusy] = useState(false);
+  const [vbMsg, setVbMsg] = useState<string | null>(null);
+  function flashVb(msg: string) {
+    setVbMsg(msg);
+    setTimeout(() => setVbMsg(null), 2600);
+  }
+  async function saveToVidbox() {
+    let t = 0;
+    try {
+      t = Math.floor(playerRef.current?.getCurrentTime?.() ?? 0);
+    } catch {
+      /* ignore */
+    }
+    if (t < 10) t = 0; // 처음 몇 초는 처음부터 보기로
+    setVbBusy(true);
+    try {
+      const res = await fetch("/api/vidbox", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: v.id, t, folder: "MyTube" }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) flashVb(`${d.message ?? "✅ VidBox에 저장했습니다"}${t ? ` (${fmtTime(t)}부터)` : ""}`);
+      else if (d.code === "NO_KEY") {
+        const yt = `https://www.youtube.com/watch?v=${v.id}${t ? `&t=${t}s` : ""}`;
+        window.open(`https://vidbox-beta.vercel.app/?url=${encodeURIComponent(yt)}`, "_blank", "noopener");
+        flashVb("VidBox를 열었습니다. ☆를 눌러 저장하세요");
+      } else flashVb(`⚠️ ${d.error ?? "VidBox에 저장하지 못했습니다."}`);
+    } catch {
+      flashVb("⚠️ VidBox에 저장하지 못했습니다.");
+    } finally {
+      setVbBusy(false);
+    }
+  }
   // 아이폰 등에서 소리 있는 자동 재생이 막히면 음소거로 재생 시작 → '소리 켜기' 버튼 표시
   const [mutedStart, setMutedStart] = useState(false);
   const kickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2121,6 +2156,9 @@ function Player({
                 </button>
               )}
               <LaterPill v={v} />
+              <button className="pill" disabled={vbBusy} onClick={() => void saveToVidbox()}>
+                {vbBusy ? "저장 중…" : "📥 VidBox"}
+              </button>
               <button className="pill" disabled={!hasPrev} onClick={() => onNavigate(index - 1)}>
                 ⏮ 이전
               </button>
@@ -2240,6 +2278,7 @@ function Player({
           </div>
         </div>
 
+        {vbMsg && <div className="toast">{vbMsg}</div>}
         {/* 휴대폰: 플레이어 전체가 스크롤 / 태블릿·PC: 오른쪽 목록만 스크롤 */}
         <ToTop target={scrollRef} className="in-player" />
         <ToTop target={nextRef} className="in-player" />
