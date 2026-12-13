@@ -201,3 +201,4 @@ a { color: #7fb3ff; }
 /* ── 공유 ── */
 .sharelist { padding: 0 12px; font-size: 17px; }
 .sharelist:disabled { opacity: 0.4; }
+.sheet .faceid { width: 100%; padding: 14px; font-size: 1.05rem; }

@@ -521,6 +521,50 @@ if (PASSWORD && process.env.E2E_INBOX) {
     await page.getByRole("button", { name: /전체 1/ }).waitFor();
     assert.equal(await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).count(), 1);
     ok("폴더 잠금: 숨김 · 비밀번호로 열기(틀리면 안내) · 전체/다른 곳으로 가면 다시 잠김(재생도 닫힘) · 잠그기 칩");
+
+    // Face ID: 가상 생체 인증기(아이폰 Face ID 역할)로 등록 → 잠긴 폴더를 누르면 비밀번호 없이 바로 열림
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+    });
+    await page.reload();
+    await page.locator("details.more summary").click();
+    await page.getByRole("button", { name: "Face ID 등록", exact: true }).click();
+    await page.getByLabel("비밀번호").fill("wrong-password");
+    await page.getByRole("button", { name: "다음", exact: true }).click();
+    await page.getByText("비밀번호가 맞지 않습니다.").waitFor();
+    await page.getByLabel("비밀번호").fill(PASSWORD);
+    await page.getByRole("button", { name: "다음", exact: true }).click();
+    await page.getByRole("button", { name: "Face ID 등록하기" }).click();
+    await page.getByText(/Face ID를 등록했습니다/).waitFor();
+    await page.getByRole("button", { name: "Face ID 끄기" }).waitFor();
+    await page.locator("details.more summary").click();
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).click();
+    await page.getByRole("button", { name: /🔓 비밀 1/ }).waitFor();
+    assert.equal(await page.getByLabel("비밀번호").count(), 0, "Face ID면 비밀번호 창 없이 열려야 함");
+    // 다른 곳으로 가면 다시 잠기고, 다시 누르면 또 Face ID
+    await page.getByRole("button", { name: /^전체/ }).click();
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).click();
+    await page.getByRole("button", { name: /🔓 비밀 1/ }).waitFor();
+    await page.getByRole("button", { name: /^전체/ }).click();
+    // Face ID 실패(얼굴 인식 안 됨) → 비밀번호 창으로 넘어감, 거기서 Face ID 다시 시도 버튼도 있음
+    await cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: false });
+    await page.getByRole("button", { name: "잠긴 폴더 비밀 열기" }).click();
+    await page.getByLabel("비밀번호").waitFor();
+    await page.getByRole("button", { name: "😀 Face ID로 열기" }).waitFor();
+    await page.screenshot({ path: `${OUT}/faceid-fallback.png` });
+    await cdp.send("WebAuthn.setUserVerified", { authenticatorId, isUserVerified: true });
+    await page.waitForTimeout(300); // 다음 챌린지 미리 받기
+    await page.getByRole("button", { name: "😀 Face ID로 열기" }).click();
+    await page.getByRole("button", { name: /🔓 비밀 1/ }).waitFor();
+    // 서버에 위조 티켓을 보내면 거절
+    const forged = await page.evaluate(async () => {
+      const r = await fetch("/api/faceid", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "unlock", ticket: "x.y", credential: { clientDataJSON: btoa(JSON.stringify({ challenge: "zz" })) } }) });
+      return r.status;
+    });
+    assert.notEqual(forged, 200);
+    ok("Face ID: 비밀번호 확인 후 등록 · 잠긴 폴더 누르면 바로 열림 · 실패 시 비밀번호 창 · 위조 거절");
   }
   await ctx.close();
 }

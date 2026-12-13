@@ -18,6 +18,7 @@ import {
   type Video,
 } from "@/lib/video";
 import type { InboxItem } from "@/lib/inbox";
+import { clearFaceId, faceIdReadyNow, faceIdSupported, faceIdTicket, prefetchChallenge, registerFaceId, unlockWithFaceId } from "@/lib/faceid-client";
 import {
   addFavorite,
   addFolder,
@@ -73,7 +74,11 @@ export default function Browser() {
   // 전체·다른 폴더·최근 본 영상으로 옮기거나, 앱을 5분 넘게 떠나거나, [🔒 잠그기]를 누르면 다시 잠김
   const [openLocked, setOpenLocked] = useState<string | null>(null);
   const [lockEnabled, setLockEnabled] = useState(false);
-  const [unlockFor, setUnlockFor] = useState<{ folder?: string; then?: () => void } | null>(null);
+  const [unlockFor, setUnlockFor] = useState<UnlockReq | null>(null);
+  // Face ID: 이 기기에서 쓸 수 있는지 / 등록했는지
+  const [faceOk, setFaceOk] = useState(false);
+  const [faceOn, setFaceOn] = useState(false);
+  const [faceSetup, setFaceSetup] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [showShield, setShowShield] = useState(false);
   const [castOpen, setCastOpen] = useState(false);
@@ -131,8 +136,43 @@ export default function Browser() {
     setOpenLocked(null);
     setCur((c) => (c && lib.favorites.some((f) => f.key === c.video.key && f.folder === openLocked) ? null : c));
   }, [folder, tab, openLocked, lib.favorites]);
-  // 잠긴 폴더는 열 때마다 비밀번호를 물음 (잠금 풀기·삭제도 마찬가지)
-  const askUnlock = (opts: { folder?: string; then?: () => void }) => setUnlockFor(opts);
+  useEffect(() => {
+    faceIdSupported().then((ok) => {
+      setFaceOk(ok);
+      setFaceOn(ok && !!faceIdTicket());
+    });
+  }, []);
+  useEffect(() => {
+    if (lockEnabled && faceOn) void prefetchChallenge();
+  }, [lockEnabled, faceOn]);
+  const finishUnlock = (opts: UnlockReq) => {
+    if (opts.folder) {
+      setOpenLocked(opts.folder);
+      setFolder(opts.folder);
+      setTab("fav");
+      showToast({ msg: `🔓 '${opts.folder}' 폴더를 열었습니다 — 다른 곳으로 가면 다시 잠깁니다` });
+    }
+    opts.then?.();
+    setUnlockFor(null);
+  };
+  const faceFailed = (r: { reason: string; status?: number }): string => {
+    if (r.reason === "rejected" && r.status === 401) {
+      // 비밀번호가 바뀌었거나 등록이 깨짐 → 이 기기 등록을 지우고 다시 등록하도록
+      clearFaceId();
+      setFaceOn(false);
+      return "Face ID 등록이 더 이상 맞지 않습니다. 비밀번호로 연 뒤 설정에서 다시 등록해 주세요.";
+    }
+    if (r.reason === "cancel") return "";
+    return "Face ID로 열지 못했습니다. 비밀번호로 열어 주세요.";
+  };
+  // 잠긴 폴더는 열 때마다 확인: Face ID를 등록했으면 바로 Face ID, 아니면(또는 실패하면) 비밀번호 (잠금 풀기·삭제도 마찬가지)
+  const askUnlock = (opts: UnlockReq) => {
+    if (faceOn && faceIdReadyNow()) {
+      unlockWithFaceId().then((r) => (r.ok ? finishUnlock(opts) : setUnlockFor({ ...opts, note: faceFailed(r) })));
+      return;
+    }
+    setUnlockFor(opts);
+  };
 
   // ── 재생 ──
   const play = useCallback((video: Video, opts?: { title?: string; thumb?: string; start?: number }) => {
@@ -758,6 +798,34 @@ export default function Browser() {
           <p>
             <code>{`https://${hostname}/?url=영상주소`}</code> 형식으로 열면 바로 재생됩니다(아이폰 단축어·북마크에 활용).
           </p>
+          {lockEnabled && (
+            <>
+              <h3>😀 Face ID로 잠긴 폴더 열기</h3>
+              {!faceOk ? (
+                <p>이 기기·브라우저에서는 Face ID를 쓸 수 없습니다. 잠긴 폴더는 로그인 비밀번호로 열 수 있습니다.</p>
+              ) : faceOn ? (
+                <p>
+                  이 기기에 등록됨 — 잠긴 폴더를 누르면 Face ID로 바로 열립니다. 실패하거나 취소하면 비밀번호를 물어봅니다.{" "}
+                  <button
+                    onClick={() => {
+                      clearFaceId();
+                      setFaceOn(false);
+                      showToast({ msg: "이 기기의 Face ID 사용을 껐습니다 — 이제 비밀번호로 엽니다" });
+                    }}
+                  >
+                    Face ID 끄기
+                  </button>
+                </p>
+              ) : (
+                <p>
+                  비밀번호 대신 Face ID로 잠긴 폴더를 열 수 있습니다. 등록은 기기마다 한 번, 로그인 비밀번호 확인 후 진행합니다.{" "}
+                  <button className="primary" onClick={() => setFaceSetup(true)}>
+                    Face ID 등록
+                  </button>
+                </p>
+              )}
+            </>
+          )}
           {lib.folders.length > 0 && (
             <>
               <h3>폴더 관리</h3>
@@ -778,7 +846,7 @@ export default function Browser() {
                           } else {
                             setLib((l) => setFolderLock(l, f, true));
                             if (folder === f) setFolder("");
-                            showToast({ msg: `🔒 폴더 '${f}'를 잠갔습니다 — 로그인 비밀번호로 열 수 있습니다` });
+                            showToast({ msg: `🔒 폴더 '${f}'를 잠갔습니다 — ${faceOn ? "Face ID나 " : ""}로그인 비밀번호로 열 수 있습니다` });
                           }
                         }}
                       >
@@ -846,16 +914,21 @@ export default function Browser() {
       {unlockFor && (
         <UnlockSheet
           folder={unlockFor.folder}
+          note={unlockFor.note}
+          face={faceOn}
+          onFace={() => unlockWithFaceId().then((r) => (r.ok ? finishUnlock(unlockFor) : faceFailed(r)))}
           onClose={() => setUnlockFor(null)}
-          onOpen={() => {
-            if (unlockFor.folder) {
-              setOpenLocked(unlockFor.folder);
-              setFolder(unlockFor.folder);
-              setTab("fav");
-              showToast({ msg: `🔓 '${unlockFor.folder}' 폴더를 열었습니다 — 다른 곳으로 가면 다시 잠깁니다` });
-            }
-            unlockFor.then?.();
-            setUnlockFor(null);
+          onOpen={() => finishUnlock(unlockFor)}
+        />
+      )}
+
+      {faceSetup && (
+        <FaceIdSheet
+          onClose={() => setFaceSetup(false)}
+          onDone={() => {
+            setFaceSetup(false);
+            setFaceOn(true);
+            showToast({ msg: "😀 Face ID를 등록했습니다 — 잠긴 폴더를 누르면 Face ID로 열립니다" });
           }}
         />
       )}
@@ -988,10 +1061,29 @@ function Thumb({ src, label }: { src?: string; label: string }) {
   );
 }
 
-function UnlockSheet({ folder, onClose, onOpen }: { folder?: string; onClose: () => void; onOpen: () => void }) {
+type UnlockReq = { folder?: string; then?: () => void; note?: string };
+
+function UnlockSheet({
+  folder,
+  note,
+  face,
+  onFace,
+  onClose,
+  onOpen,
+}: {
+  folder?: string;
+  note?: string;
+  face: boolean;
+  onFace: () => Promise<string | void>;
+  onClose: () => void;
+  onOpen: () => void;
+}) {
   const [pw, setPw] = useState("");
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(note ?? "");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (face) void prefetchChallenge();
+  }, [face]);
   return (
     <div className="sheetbg" onClick={onClose}>
       <form
@@ -1025,7 +1117,24 @@ function UnlockSheet({ folder, onClose, onOpen }: { folder?: string; onClose: ()
         }}
       >
         <h2>🔒 {folder ? `잠긴 폴더 '${folder}'` : "잠긴 폴더"}</h2>
-        <p className="pvhint">앱에 들어올 때 쓰는 로그인 비밀번호를 넣어 주세요.</p>
+        {face && (
+          <button
+            type="button"
+            className="primary faceid"
+            onClick={() => {
+              setErr("");
+              if (!faceIdReadyNow()) {
+                setErr("Face ID 준비 중입니다. 잠시 뒤 다시 눌러 주세요.");
+                void prefetchChallenge();
+                return;
+              }
+              void onFace().then((m) => m && setErr(m));
+            }}
+          >
+            😀 Face ID로 열기
+          </button>
+        )}
+        <p className="pvhint">{face ? "또는 " : ""}앱에 들어올 때 쓰는 로그인 비밀번호를 넣어 주세요.</p>
         <label>
           비밀번호
           <input
@@ -1033,7 +1142,7 @@ function UnlockSheet({ folder, onClose, onOpen }: { folder?: string; onClose: ()
             autoComplete="current-password"
             value={pw}
             onChange={(e) => setPw(e.target.value)}
-            autoFocus
+            autoFocus={!face}
           />
         </label>
         {err && <p className="error" role="alert" style={{ margin: 0 }}>{err}</p>}
@@ -1041,6 +1150,92 @@ function UnlockSheet({ folder, onClose, onOpen }: { folder?: string; onClose: ()
           <button type="submit" className="primary" disabled={!pw || busy}>
             {busy ? "확인 중…" : "열기"}
           </button>
+          <button type="button" onClick={onClose}>취소</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Face ID 등록: ① 로그인 비밀번호 확인 → ② [Face ID 등록하기]를 눌러 Face ID 촬영 (아이폰은 탭 직후에만 Face ID를 띄울 수 있어 두 단계) */
+function FaceIdSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [pw, setPw] = useState("");
+  const [step, setStep] = useState<"pw" | "face">("pw");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void prefetchChallenge();
+  }, []);
+  const MSG: Record<string, string> = {
+    cancel: "Face ID 등록을 취소했습니다.",
+    "no-challenge": "준비 중입니다. 잠시 뒤 다시 눌러 주세요.",
+    wrong: "비밀번호가 맞지 않습니다.",
+    "too-many": "여러 번 틀려서 잠시 막혔습니다. 10분 뒤 다시 시도해 주세요.",
+    failed: "등록하지 못했습니다. 다시 시도해 주세요.",
+    network: "연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
+  };
+  return (
+    <div className="sheetbg" onClick={onClose}>
+      <form
+        className="sheet"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (step !== "pw" || !pw || busy) return;
+          setBusy(true);
+          setErr("");
+          try {
+            const r = await fetch("/api/unlock", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ password: pw }),
+            });
+            if (r.ok) setStep("face");
+            else setErr(r.status === 429 ? MSG["too-many"] : MSG.wrong);
+          } catch {
+            setErr(MSG.network);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <h2>😀 Face ID 등록</h2>
+        {step === "pw" ? (
+          <>
+            <p className="pvhint">먼저 로그인 비밀번호를 확인합니다.</p>
+            <label>
+              비밀번호
+              <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus />
+            </label>
+          </>
+        ) : (
+          <p className="pvhint">비밀번호를 확인했습니다. 아래 버튼을 누르고 Face ID를 확인하면 등록됩니다. (아이폰이 &lsquo;패스키 저장&rsquo;을 물으면 [계속]을 눌러 주세요)</p>
+        )}
+        {err && <p className="error" role="alert" style={{ margin: 0 }}>{err}</p>}
+        <div className="row">
+          {step === "pw" ? (
+            <button type="submit" className="primary" disabled={!pw || busy}>
+              {busy ? "확인 중…" : "다음"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => {
+                setErr("");
+                setBusy(true);
+                registerFaceId(pw).then((r) => {
+                  setBusy(false);
+                  if (r.ok) return onDone();
+                  setErr(MSG[r.reason]);
+                  if (r.reason === "wrong") setStep("pw");
+                });
+              }}
+            >
+              {busy ? "등록 중…" : "Face ID 등록하기"}
+            </button>
+          )}
           <button type="button" onClick={onClose}>취소</button>
         </div>
       </form>
