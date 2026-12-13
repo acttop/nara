@@ -80,3 +80,19 @@ test("백업 검사: 위험한 주소·잘못된 값 버림, 합치기", () => {
   assert.equal(merged.favorites.length, 2);
   assert.equal(normalizeLibrary(null).favorites.length, 0);
 });
+
+test("목록 공유 글", async () => {
+  const { shareListText } = await import("./library.ts");
+  let lib = addFavorite(emptyLibrary(), { ...yt, title: "김치찌개 끓이는 법", folder: "요리" }, 1);
+  lib = updateFavorite(lib, yt.key, { start: 90, note: "7분부터 양념 비율" });
+  lib = addFavorite(lib, { ...vm, folder: "요리" }, 2);
+  const text = shareListText(filterFavorites(lib.favorites, { folder: "요리", sort: "added" }).reverse(), {
+    folder: "요리",
+    toUrl: (f) => f.url,
+    fmtTime: (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`,
+  });
+  assert.equal(
+    text,
+    "🎬 다시 볼 영상 · 📁 요리 (2개)\n\n1. 김치찌개 끓이는 법 (1:30부터)\nhttps://www.youtube.com/watch?v=AAAAAAAAAAA\n💬 7분부터 양념 비율\n\n2. 산책 브이로그 (0:30부터)\nhttps://vimeo.com/1234567",
+  );
+});

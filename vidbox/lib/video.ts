@@ -401,3 +401,26 @@ export function pageHint(url: string): { title: string; body: string; canTry: bo
   }
   return null;
 }
+
+/** 다른 사람에게 보낼 주소: 원본 사이트 주소 + 시작 위치. 받는 사람이 VidBox가 없어도 열린다.
+ *  예: YouTube 1:30부터 → https://youtu.be/dQw4w9WgXcQ?t=90 */
+export function shareUrl(url: string, start = 0): string {
+  const v = parseVideoUrl(url);
+  const t = Math.max(0, Math.floor(start));
+  if (!v) return url;
+  if (v.provider === "youtube" && !v.id.startsWith("list:")) {
+    return v.vertical ? v.url : `https://youtu.be/${v.id}${t ? `?t=${t}` : ""}`;
+  }
+  if (!t) return v.url;
+  switch (v.provider) {
+    case "vimeo":
+    case "file":
+      return `${v.url}#t=${t}s`;
+    case "dailymotion":
+      return `${v.url}?start=${t}`;
+    case "twitch":
+      return v.id.startsWith("v") ? `${v.url}?t=${Math.floor(t / 3600)}h${Math.floor((t % 3600) / 60)}m${t % 60}s` : v.url;
+    default:
+      return v.url;
+  }
+}

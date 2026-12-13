@@ -351,5 +351,53 @@ if (PASSWORD && process.env.E2E_INBOX) {
   await ctx.close();
 }
 
+// ── 📤 공유: 아이폰 공유 창으로 넘어가는 내용 확인 (공유 창은 가짜로 바꿔 기록) ──
+{
+  const ctx = await browser.newContext({ ...devices["iPhone 17 Pro"], deviceScaleFactor: 1 });
+  await setup(ctx);
+  await ctx.addInitScript(() => {
+    window.__shared = [];
+    navigator.share = async (d) => { window.__shared.push(d); };
+  });
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await login(page);
+  // 영상 재생 → 📤 공유 (아직 즐겨찾기 아님)
+  await playUrl(page, "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90");
+  await page.getByText("김치찌개 끓이는 법").first().waitFor();
+  await page.getByRole("button", { name: "📤 공유" }).click();
+  let shared = await page.evaluate(() => window.__shared.at(-1));
+  assert.equal(shared.url, "https://youtu.be/dQw4w9WgXcQ?t=90");
+  assert.match(shared.text, /김치찌개 끓이는 법 \(1:30부터\)/);
+  ok("공유(재생 화면): 원본 주소 + 시작 위치로 공유");
+
+  // 즐겨찾기 + 폴더·메모 → 편집 창에서 공유
+  await page.getByRole("button", { name: "☆ 다시 볼 영상" }).click();
+  await page.locator(".toast").getByRole("button", { name: "폴더·메모" }).click();
+  await page.getByLabel("폴더").fill("요리");
+  await page.getByLabel("메모").fill("7분부터 양념 비율");
+  await page.locator(".sheet").getByRole("button", { name: "📤 공유" }).click();
+  shared = await page.evaluate(() => window.__shared.at(-1));
+  assert.match(shared.text, /💬 7분부터 양념 비율/);
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  ok("공유(편집 창): 메모까지 함께 공유");
+
+  // 두 번째 영상도 요리 폴더에 → 폴더 목록 통째로 공유
+  await playUrl(page, "https://vimeo.com/76979871");
+  await page.getByRole("button", { name: "☆ 다시 볼 영상" }).click();
+  await page.locator(".toast").getByRole("button", { name: "폴더·메모" }).click();
+  await page.getByLabel("폴더").fill("요리");
+  await page.getByRole("button", { name: "저장", exact: true }).click();
+  await page.getByRole("button", { name: /📁 요리 2/ }).click();
+  await page.getByRole("button", { name: /목록 공유/ }).click();
+  shared = await page.evaluate(() => window.__shared.at(-1));
+  assert.match(shared.text, /^🎬 다시 볼 영상 · 📁 요리 \(2개\)/);
+  assert.match(shared.text, /https:\/\/youtu\.be\/dQw4w9WgXcQ\?t=90/);
+  assert.match(shared.text, /https:\/\/vimeo\.com\/76979871/);
+  await page.screenshot({ path: `${OUT}/share-list.png` });
+  ok("공유(목록): 폴더의 영상 2개를 메시지 한 통으로");
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`\n${results.length}개 항목 통과`);

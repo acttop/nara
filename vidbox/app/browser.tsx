@@ -8,6 +8,7 @@ import {
   formatTime,
   isShortLink,
   pageHint,
+  shareUrl,
   parseTime,
   parseVideoUrl,
   PLAYER_ALLOW,
@@ -31,6 +32,7 @@ import {
   recordPlay,
   removeFavorite,
   removeFolder,
+  shareListText,
   type SortKey,
   STORAGE_KEY,
   updateFavorite,
@@ -252,6 +254,39 @@ export default function Browser() {
     showToast({ msg: "★ 다시 볼 영상에 저장했습니다", action: { label: "폴더·메모", run: () => setEditing(added) } });
   };
 
+  // ── 공유: 아이폰 공유 창(카카오톡·메시지 등). 지원하지 않는 브라우저는 복사 ──
+  const share = async (data: { title?: string; text?: string; url?: string }) => {
+    if (navigator.share) {
+      try {
+        await navigator.share(data);
+      } catch {
+        /* 사용자가 공유 창을 닫음 */
+      }
+      return;
+    }
+    const plain = [data.text, data.url].filter(Boolean).join("\n");
+    try {
+      await navigator.clipboard.writeText(plain);
+      showToast({ msg: "📋 복사했습니다. 메시지에 붙여 넣어 보내세요" });
+    } catch {
+      window.prompt("아래 내용을 복사해 보내세요", plain);
+    }
+  };
+  const shareOne = (f: { title: string; url: string; start: number; note?: string }) =>
+    share({
+      title: f.title,
+      text: `🎬 ${f.title}${f.start > 0 ? ` (${formatTime(f.start)}부터)` : ""}${f.note ? `\n💬 ${f.note}` : ""}`,
+      url: shareUrl(f.url, f.start),
+    });
+  const shareList = (list: Favorite[]) => {
+    if (!list.length) return;
+    const fname = folder === NO_FOLDER ? "폴더 없음" : folder;
+    share({
+      title: `다시 볼 영상${fname ? ` · ${fname}` : ""}`,
+      text: shareListText(list, { folder: fname, toUrl: (f) => shareUrl(f.url, f.start), fmtTime: formatTime }),
+    });
+  };
+
   const deleteFav = (f: Favorite) => {
     const before = lib;
     setLib(removeFavorite(lib, f.key));
@@ -406,6 +441,13 @@ export default function Browser() {
                 </button>
               )}
               {v.provider !== "web" && <button onClick={() => setCastOpen(true)}>📺 TV로 보기</button>}
+              <button
+                onClick={() =>
+                  shareOne(curFav ?? { title: cur.title === v.url ? defaultTitle(v) : cur.title, url: v.url, start: cur.start })
+                }
+              >
+                📤 공유
+              </button>
               <button onClick={() => setCur(null)}>✕ 닫기</button>
             </div>
             {castingTo && <p className="casting">📺 {castingTo}에서 재생 중 — TV 리모컨이나 크롬 전송 메뉴로 조절할 수 있습니다.</p>}
@@ -459,6 +501,15 @@ export default function Browser() {
                 <option value="played">최근 재생순</option>
                 <option value="title">제목순</option>
               </select>
+              <button
+                className="sharelist"
+                onClick={() => shareList(shown)}
+                disabled={!shown.length}
+                aria-label={`보이는 영상 ${shown.length}개 목록 공유`}
+                title="보이는 목록 공유"
+              >
+                📤
+              </button>
             </div>
           )}
           {lib.favorites.length === 0 ? (
@@ -652,6 +703,7 @@ export default function Browser() {
             showToast({ msg: "저장했습니다" });
           }}
           onDelete={() => deleteFav(editing)}
+          onShare={(f) => shareOne(f)}
         />
       )}
 
@@ -727,12 +779,14 @@ function EditSheet({
   onClose,
   onSave,
   onDelete,
+  onShare,
 }: {
   fav: Favorite;
   folders: string[];
   onClose: () => void;
   onSave: (p: Partial<Favorite>) => void;
   onDelete: () => void;
+  onShare: (f: { title: string; url: string; start: number; note: string }) => void;
 }) {
   const [title, setTitle] = useState(fav.title);
   const [folder, setFolder] = useState(fav.folder);
@@ -790,6 +844,12 @@ function EditSheet({
         <div className="row">
           <button type="submit" className="primary">저장</button>
           <button type="button" onClick={onClose}>취소</button>
+          <button
+            type="button"
+            onClick={() => onShare({ title: title.trim() || fav.title, url: fav.url, start: parseTime(start), note })}
+          >
+            📤 공유
+          </button>
           <button type="button" className="danger" onClick={onDelete}>삭제</button>
         </div>
       </form>

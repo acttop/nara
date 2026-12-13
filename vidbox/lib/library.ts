@@ -235,3 +235,22 @@ export function mergeLibrary(base: Library, incoming: Library): Library {
     .slice(0, HISTORY_MAX);
   return { version: 1, favorites, folders, history };
 }
+
+/** 여러 영상을 메시지 한 통으로 공유할 글. 예:
+ *  🎬 다시 볼 영상 · 📁 요리 (2개)
+ *
+ *  1. 김치찌개 끓이는 법 (1:30부터)
+ *  https://youtu.be/…?t=90
+ *  💬 7분부터 양념 비율 */
+export function shareListText(
+  favs: Favorite[],
+  opts: { folder?: string; toUrl: (f: Favorite) => string; fmtTime: (s: number) => string },
+): string {
+  const head = `🎬 다시 볼 영상${opts.folder ? ` · 📁 ${opts.folder}` : ""} (${favs.length}개)`;
+  const lines = favs.map((f, i) => {
+    const parts = [`${i + 1}. ${f.title}${f.start > 0 ? ` (${opts.fmtTime(f.start)}부터)` : ""}`, opts.toUrl(f)];
+    if (f.note) parts.push(`💬 ${f.note}`);
+    return parts.join("\n");
+  });
+  return [head, ...lines].join("\n\n");
+}

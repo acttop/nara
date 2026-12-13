@@ -121,3 +121,13 @@ test("단축 주소·안내 문구", async () => {
   assert.match(pageHint("https://www.netflix.com/watch/1")!.title, /OTT/);
   assert.equal(pageHint("https://some-site.example/v/1"), null);
 });
+
+test("공유 주소: 원본 사이트 + 시작 위치", async () => {
+  const { shareUrl } = await import("./video.ts");
+  assert.equal(shareUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ", 90), "https://youtu.be/dQw4w9WgXcQ?t=90");
+  assert.equal(shareUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "https://youtu.be/dQw4w9WgXcQ");
+  assert.equal(shareUrl("https://www.youtube.com/shorts/dQw4w9WgXcQ", 5), "https://www.youtube.com/shorts/dQw4w9WgXcQ");
+  assert.equal(shareUrl("https://vimeo.com/76979871", 30), "https://vimeo.com/76979871#t=30s");
+  assert.equal(shareUrl("https://www.twitch.tv/videos/123456789", 3605), "https://www.twitch.tv/videos/123456789?t=1h0m5s");
+  assert.equal(shareUrl("https://tv.naver.com/v/12345678", 10), "https://tv.naver.com/v/12345678");
+});
