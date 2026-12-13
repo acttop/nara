@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 
 const BASE = process.env.BASE ?? "http://localhost:3200";
 const OUT = process.argv[2] ?? ".";
+// 서버를 APP_PASSWORD=… 로 띄웠다면 같은 값을 E2E_PASSWORD 로 넘김
+const PASSWORD = process.env.E2E_PASSWORD ?? "";
 
 // 광고 링크·새 창·화면 이동을 시도하는 가짜 플레이어
 const FAKE_PLAYER = `<!doctype html><html><body style="margin:0;background:#222;color:#fff;font:14px sans-serif">
@@ -43,6 +45,17 @@ for (const [label, dev] of [
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(BASE);
+  if (PASSWORD) {
+    // 비밀번호 화면: 틀린 값 → 안내, 맞는 값 → 앱
+    await page.waitForURL(/\/login/);
+    await page.fill('input[name="password"]', "wrong-password");
+    await page.click("button.primary");
+    await page.getByText("비밀번호가 맞지 않습니다").waitFor();
+    await page.fill('input[name="password"]', PASSWORD);
+    await page.click("button.primary");
+    await page.locator('input[aria-label="동영상 주소"]').waitFor();
+    ok(`${label}: 비밀번호 화면 (틀림 안내 → 맞으면 입장)`);
+  }
 
   // 1) 공유 문구 붙여넣기 → 재생
   await page.fill('input[aria-label="동영상 주소"]', "이거 봐 https://youtu.be/dQw4w9WgXcQ?t=95 재밌음");
@@ -148,6 +161,67 @@ for (const [label, dev] of [
   ok(`${label}: naver.me 단축 주소 → 네이버TV 재생`);
 
   assert.deepEqual(errors, []);
+  await ctx.close();
+}
+
+// ── 비밀번호: 로그인 전에는 API·?url= 모두 막히고, 로그인 후 ?url= 이 이어짐 ──
+if (PASSWORD) {
+  const ctx = await browser.newContext({ ...devices["iPhone 17 Pro"], deviceScaleFactor: 1 });
+  await setup(ctx);
+  const page = await ctx.newPage();
+  const api = await page.request.get(`${BASE}/api/oembed?url=https://youtu.be/dQw4w9WgXcQ`);
+  assert.equal(api.status(), 401);
+  await page.goto(`${BASE}/?url=${encodeURIComponent("https://youtu.be/dQw4w9WgXcQ")}`);
+  await page.waitForURL(/\/login\?next=/);
+  await page.screenshot({ path: `${OUT}/login.png` });
+  await page.fill('input[name="password"]', PASSWORD);
+  await page.click("button.primary");
+  await page.locator(".player iframe").waitFor();
+  ok("로그인 전 API 401 · 로그인 후 ?url= 바로 열기 이어짐");
+  // 로그아웃 → 다시 비밀번호 화면
+  await page.locator("details.more summary").click();
+  await page.getByRole("button", { name: /로그아웃/ }).click();
+  await page.waitForURL(/\/login/);
+  await page.goto(BASE);
+  await page.waitForURL(/\/login/);
+  ok("로그아웃 후 다시 비밀번호 필요");
+  await ctx.close();
+}
+
+// ── 휴대폰 가로: 재생 중 영상만 화면 전체, 세로로 돌리면 원래 화면 ──
+{
+  const ctx = await browser.newContext({ ...devices["iPhone 17 Pro"], deviceScaleFactor: 1 });
+  await setup(ctx);
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  if (PASSWORD) {
+    await page.fill('input[name="password"]', PASSWORD);
+    await page.click("button.primary");
+  }
+  await page.fill('input[aria-label="동영상 주소"]', "https://youtu.be/dQw4w9WgXcQ");
+  await page.click("button.go");
+  await page.locator(".player iframe").waitFor();
+  const portrait = page.viewportSize();
+  await page.setViewportSize({ width: portrait.height, height: portrait.width }); // 가로로 돌림
+  await page.waitForTimeout(300);
+  const box = await page.locator(".player").boundingBox();
+  const vp = page.viewportSize();
+  assert.ok(Math.abs(box.width - vp.width) < 2 && Math.abs(box.height - vp.height) < 2, JSON.stringify({ box, vp }));
+  assert.equal(await page.locator("header.top").isVisible(), false);
+  assert.equal(await page.locator(".nowinfo").isVisible(), false);
+  await page.screenshot({ path: `${OUT}/landscape-playing.png` });
+  ok("휴대폰 가로: 영상이 화면 전체, 상단바·정보 숨김");
+  await page.setViewportSize(portrait); // 세로로 돌림
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator("header.top").isVisible(), true);
+  assert.equal(await page.locator(".nowinfo").isVisible(), true);
+  ok("세로로 돌리면 원래 화면");
+  // 재생 중이 아니면 가로여도 목록 화면 그대로
+  await page.getByRole("button", { name: "✕ 닫기" }).click();
+  await page.setViewportSize({ width: portrait.height, height: portrait.width });
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator("header.top").isVisible(), true);
+  ok("재생 중이 아닐 때 가로 화면은 목록 그대로");
   await ctx.close();
 }
 

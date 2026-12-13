@@ -18,6 +18,8 @@
 | 즐겨찾기 | ☆ 다시 볼 영상 저장, 폴더(칩 필터·추가·삭제), 메모, 시작 위치, 검색(제목·메모), 정렬(저장순·재생순·제목순), 삭제 되돌리기, 재생 횟수 |
 | 최근 본 영상 | 50개, ☆로 바로 즐겨찾기, 모두 지우기(되돌리기) |
 | 백업 | JSON 내보내기·가져오기(합치기, 위험한 주소 걸러냄) |
+| 비밀번호 | Vercel 환경변수 `APP_PASSWORD`가 있으면 앱·API 전체를 `middleware.ts`로 보호, 로그인 쿠키 90일, IP당 10분 10회 제한, `?url=` 바로 열기는 로그인 후 이어짐, 설정의 [로그아웃]. **값은 Vercel → vidbox → Settings → Environment Variables에만 두고 저장소·문서에 남기지 않음**, 바꾼 뒤 재배포 필요 |
+| 휴대폰 가로 | `(orientation: landscape) and (max-height: 500px)`에서 재생 중이면 영상만 화면 전체(상단바·정보·목록 숨김), 세로로 돌리면 원래 화면. 아이패드는 해당 없음 |
 
 ## 3. 구조
 ```
@@ -29,13 +31,14 @@ vidbox/
   app/api/oembed      YouTube·Vimeo·Dailymotion 제목 조회 (정해진 oEmbed 주소만 호출)
   tools/e2e.mjs       Playwright 화면 시험 (가짜 플레이어로 광고 링크 차단까지 검증)
 ```
-- 저장: 기기 브라우저 localStorage `vidbox:v1` (서버 저장·로그인 없음, 환경변수 불필요)
+- 저장: 기기 브라우저 localStorage `vidbox:v1` (서버 저장 없음). 환경변수는 `APP_PASSWORD`(선택)만
 
 ## 4. 실행·시험
 ```
 npm install && npm test
 npm run build && npm start      # http://localhost:3200
-node tools/e2e.mjs <스크린샷 폴더>  # 아이폰 17 Pro·아이패드 가로, 24개 항목
+node tools/e2e.mjs <스크린샷 폴더>  # 아이폰 17 Pro·아이패드 가로
+# 비밀번호까지 시험: APP_PASSWORD=시험값 npm start 후 E2E_PASSWORD=시험값 node tools/e2e.mjs … (31개 항목)
 ```
 
 ## 5. 알려진 제약

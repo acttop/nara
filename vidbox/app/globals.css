@@ -150,7 +150,25 @@ a { color: #7fb3ff; }
   .logo span { font-size: 20px; }
   .thumb { width: 112px; height: 63px; }
 }
-/* 휴대폰 가로: 영상만 크게 */
+
+/* ── 로그인 ── */
+.login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.loginbox { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px 20px; }
+.loginbrand { font-size: 22px; font-weight: 800; }
+.loginbox p { margin: 0; color: var(--sub); }
+.loginbox .error { color: #ff8a8a; margin: 0; }
+.loginbox button { padding: 11px; }
+
+/* ── 휴대폰 가로: 재생 중이면 영상만 화면 전체 ── */
 @media (orientation: landscape) and (max-height: 500px) {
-  .now .player:not(.vertical) { height: 100vh; aspect-ratio: auto; }
+  .app.playing { padding: 0; max-width: none; }
+  .app.playing > :not(.now):not(.toast):not(.sheetbg) { display: none !important; }
+  .app.playing .now { border: 0; padding: 0; }
+  .app.playing .nowinfo { display: none; }
+  .app.playing .player,
+  .app.playing .player.vertical {
+    position: fixed; inset: 0; z-index: 30; width: 100vw; height: 100vh; height: 100dvh;
+    max-height: none; aspect-ratio: auto; margin: 0; background: #000;
+  }
+  html:has(.app.playing), body:has(.app.playing) { background: #000; overflow: hidden; }
 }

@@ -250,7 +250,7 @@ export default function Browser() {
   const ratioClass = v?.vertical ? "player vertical" : "player";
 
   return (
-    <div className="app">
+    <div className={cur && !(cur.video.provider === "web" && !webConfirmed) ? "app playing" : "app"}>
       <header className="top">
         <button className="logo" onClick={() => setCur(null)} aria-label="처음 화면">
           <span aria-hidden>🎬</span> VidBox
@@ -526,6 +526,12 @@ export default function Browser() {
               </ul>
             </>
           )}
+          <h3>가로 화면</h3>
+          <p>휴대폰을 가로로 돌리면 재생 중인 영상이 화면 전체로 보이고, 세로로 돌리면 원래 화면으로 돌아옵니다.</p>
+          <h3>잠그기</h3>
+          <form method="post" action="/api/logout">
+            <button>로그아웃 (다음에 열 때 비밀번호 다시 입력)</button>
+          </form>
           <h3>백업</h3>
           <p>즐겨찾기는 이 기기 브라우저에 저장됩니다. 기기를 옮길 때는 백업 파일로 옮겨 주세요.</p>
           <div className="row">
