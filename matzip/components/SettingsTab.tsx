@@ -80,6 +80,38 @@ export function SettingsTab() {
   return (
     <div className="tab">
       <section className="card">
+        <div className="section-title">접근 토큰 <span className="src">먼저 설정</span></div>
+        <p className="muted small">
+          이 앱의 열쇠입니다. 처음 앱을 만들 때 정한 값(Vercel의 APP_ACCESS_TOKEN)을 입력하세요. 아래 기능이 모두 이
+          토큰으로 동작하고, 다른 사람은 내 기록에 접근하지 못합니다.
+        </p>
+        <ul className="small plain token-uses">
+          <li>☁️ <b>클라우드 자동 백업</b> — 기기를 바꿔도 기록·사진 복원</li>
+          <li>📲 <b>단축어로 바로 저장</b> — 지도 앱 공유 → 맛집 저장</li>
+          <li>🧳 <b>트립로그 연결</b> — 트립로그 [장소] → <b>[나의 맛집에서]</b>에 같은 토큰을 넣으면 저장한 맛집·가볼 곳을 여행 장소로 바로 가져옵니다</li>
+        </ul>
+        <div className="row">
+          <input
+            type={showTok ? "text" : "password"}
+            value={token}
+            onChange={(e) => setTok(e.target.value)}
+            placeholder="토큰"
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="button" className="btn small ghost" onClick={() => setShowTok((v) => !v)}>
+            {showTok ? "숨기기" : "보기"}
+          </button>
+          <button type="button" className="btn small" onClick={() => void saveToken()}>
+            저장
+          </button>
+        </div>
+        {tokMsg && <p className={tokMsg.ok ? "small" : "error-text"}>{tokMsg.text}</p>}
+      </section>
+
+      <section className="card">
         <div className="section-title">
           클라우드 자동 백업 <span className="src">Supabase</span>
         </div>
@@ -154,46 +186,19 @@ export function SettingsTab() {
           </select>
         </div>
         <p className="muted tiny">
-          Google을 부르는 경우: 영업시간·평점 조회, 해외 검색, 카카오에 없는 식당 검색. 국내 검색(카카오)과 12시간 내 다시
-          본 식당은 집계되지 않습니다. 한도에 닿으면 Google 기능만 멈추고 국내 검색·저장은 계속됩니다. 매일 0시(한국
+          Google을 부르는 경우: 영업시간·평점 조회, 해외 검색, 카카오에 없는 장소 검색. 국내 검색(카카오)과 12시간 내 다시
+          본 장소는 집계되지 않습니다. 한도에 닿으면 Google 기능만 멈추고 국내 검색·저장은 계속됩니다. 매일 0시(한국
           시간)에 초기화되며, 이 아이폰에서의 사용량 기준입니다.
         </p>
       </section>
 
       <section className="card">
-        <div className="section-title">접근 토큰</div>
-        <p className="muted small">
-          Vercel에 등록한 APP_ACCESS_TOKEN과 같은 값을 입력하세요. 검색과 클라우드 백업에 필요하며, 다른 사람이 내
-          기록에 접근하지 못하게 막아 줍니다.
-        </p>
-        <div className="row">
-          <input
-            type={showTok ? "text" : "password"}
-            value={token}
-            onChange={(e) => setTok(e.target.value)}
-            placeholder="토큰"
-            autoCapitalize="off"
-            autoCorrect="off"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <button type="button" className="btn small ghost" onClick={() => setShowTok((v) => !v)}>
-            {showTok ? "숨기기" : "보기"}
-          </button>
-          <button type="button" className="btn small" onClick={() => void saveToken()}>
-            저장
-          </button>
-        </div>
-        {tokMsg && <p className={tokMsg.ok ? "small" : "error-text"}>{tokMsg.text}</p>}
-      </section>
-
-      <section className="card">
         <div className="section-title">데이터 출처</div>
         <ul className="small plain">
-          <li><b>카카오 로컬 API</b> — 식당 검색, 종류, 주소, 전화, 좌표 (공식 API)</li>
+          <li><b>카카오 로컬 API</b> — 맛집·가볼 곳 검색, 종류, 주소, 전화, 좌표 (공식 API)</li>
           <li><b>Google Places API</b> — 영업시간, 평점, 리뷰 수 (공식 API, 리뷰 30개 미만은 “리뷰 적음” 표시)</li>
-          <li><b>해외</b> — 한국 밖에서는 Google Places로 검색하고, 영업 여부는 식당 현지 시간 기준으로 계산합니다.</li>
-          <li><b>링크 분석</b> — 네이버 지도·카카오맵·구글 지도 링크만 열어서 식당명을 확인합니다. 그 외 링크는 열지 않습니다.</li>
+          <li><b>해외</b> — 한국 밖에서는 Google Places로 검색하고, 영업 여부는 그 장소의 현지 시간 기준으로 계산합니다.</li>
+          <li><b>링크 분석</b> — 네이버 지도·카카오맵·구글 지도 링크만 열어서 장소 이름을 확인합니다. 그 외 링크는 열지 않습니다.</li>
         </ul>
         <p className="muted tiny">영업 여부는 Google 정기 영업시간 기준으로 계산합니다. 공휴일·임시휴무는 반영되지 않을 수 있습니다.</p>
       </section>

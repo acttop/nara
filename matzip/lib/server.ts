@@ -92,7 +92,7 @@ export function checkSyncAccess(req: NextRequest): NextResponse | null {
   const expected = normToken(process.env.APP_ACCESS_TOKEN);
   if (!expected) {
     return NextResponse.json(
-      { error: "token_required", message: "클라우드 백업을 쓰려면 서버에 APP_ACCESS_TOKEN을 설정해야 합니다." },
+      { error: "token_required", message: "클라우드 백업이 아직 켜지지 않았습니다. Vercel 프로젝트 → Settings → Environment Variables에 APP_ACCESS_TOKEN(접근 토큰으로 쓸 값)을 추가하고 다시 배포하면 켜집니다." },
       { status: 503 },
     );
   }

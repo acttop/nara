@@ -118,7 +118,7 @@ export async function syncNow(): Promise<void> {
   } catch (e) {
     const err = e as ApiError;
     if (err.status === 503) set({ state: "off", message: err.message });
-    else if (err.status === 401) set({ state: "error", message: "설정 탭에서 접근 토큰을 입력해 주세요." });
+    else if (err.status === 401) set({ state: "error", message: "맨 위 「접근 토큰」을 입력하고 [저장]하면 백업이 켜집니다." });
     else set({ state: "error", message: err.message || "백업 중 오류가 발생했습니다." });
   } finally {
     running = false;
