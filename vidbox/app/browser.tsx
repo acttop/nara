@@ -920,6 +920,9 @@ function EditSheet({
 }) {
   const [title, setTitle] = useState(fav.title);
   const [folder, setFolder] = useState(fav.folder);
+  // 저장된 폴더가 목록에 없으면(예: 단축어로 만든 폴더) 새 폴더 입력으로 보여 줌
+  const [adding, setAdding] = useState(!!fav.folder && !folders.includes(fav.folder));
+  const [newFolder, setNewFolder] = useState(fav.folder);
   const [note, setNote] = useState(fav.note);
   const [start, setStart] = useState(fav.start ? formatTime(fav.start) : "");
   return (
@@ -931,7 +934,7 @@ function EditSheet({
           e.preventDefault();
           onSave({
             title: title.trim() || fav.url,
-            folder: folder.trim().slice(0, 40),
+            folder: (adding ? newFolder : folder).trim().slice(0, 40),
             note: note.slice(0, 1000),
             start: parseTime(start),
           });
@@ -942,21 +945,60 @@ function EditSheet({
           제목
           <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
         </label>
-        <label>
-          폴더
-          <input
-            list="vb-folders"
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            placeholder="예: 요리 (비우면 폴더 없음)"
-            maxLength={40}
-          />
-          <datalist id="vb-folders">
+        <div className="field">
+          <span className="fieldname" id="vb-folder-label">폴더</span>
+          <div className="chips wrap" role="radiogroup" aria-labelledby="vb-folder-label">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!adding && folder === ""}
+              className={!adding && folder === "" ? "chip on" : "chip"}
+              onClick={() => {
+                setAdding(false);
+                setFolder("");
+              }}
+            >
+              폴더 없음
+            </button>
             {folders.map((f) => (
-              <option key={f} value={f} />
+              <button
+                key={f}
+                type="button"
+                role="radio"
+                aria-checked={!adding && folder === f}
+                className={!adding && folder === f ? "chip on" : "chip"}
+                onClick={() => {
+                  setAdding(false);
+                  setFolder(f);
+                }}
+              >
+                📁 {f}
+              </button>
             ))}
-          </datalist>
-        </label>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={adding}
+              className={adding ? "chip add on" : "chip add"}
+              onClick={() => {
+                setAdding(true);
+                setNewFolder("");
+              }}
+            >
+              ＋ 새 폴더
+            </button>
+          </div>
+          {adding && (
+            <input
+              aria-label="새 폴더 이름"
+              value={newFolder}
+              onChange={(e) => setNewFolder(e.target.value)}
+              placeholder="예: 요리"
+              maxLength={40}
+              autoFocus
+            />
+          )}
+        </div>
         <label>
           시작 위치
           <input

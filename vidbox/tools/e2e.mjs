@@ -98,7 +98,10 @@ for (const [label, dev] of [
   // 3) 즐겨찾기 저장 → 폴더·메모·시작 위치
   await page.getByRole("button", { name: "☆ 다시 볼 영상" }).click();
   await page.locator(".toast").getByRole("button", { name: "폴더·메모" }).click();
-  await page.getByLabel("폴더").fill("요리");
+  // 처음엔 폴더가 없으니 [＋ 새 폴더]로 만들기
+  await page.getByRole("radio", { name: "폴더 없음" }).waitFor();
+  await page.getByRole("radio", { name: "＋ 새 폴더" }).click();
+  await page.getByLabel("새 폴더 이름").fill("요리");
   await page.getByLabel("시작 위치").fill("1:30");
   await page.getByLabel("메모").fill("7분부터 양념 비율");
   await page.getByRole("button", { name: "저장", exact: true }).click();
@@ -423,7 +426,8 @@ if (PASSWORD && process.env.E2E_INBOX) {
   // 즐겨찾기 + 폴더·메모 → 편집 창에서 공유
   await page.getByRole("button", { name: "☆ 다시 볼 영상" }).click();
   await page.locator(".toast").getByRole("button", { name: "폴더·메모" }).click();
-  await page.getByLabel("폴더").fill("요리");
+  await page.getByRole("radio", { name: "＋ 새 폴더" }).click();
+  await page.getByLabel("새 폴더 이름").fill("요리");
   await page.getByLabel("메모").fill("7분부터 양념 비율");
   await page.locator(".sheet").getByRole("button", { name: "📤 공유" }).click();
   shared = await page.evaluate(() => window.__shared.at(-1));
@@ -435,7 +439,10 @@ if (PASSWORD && process.env.E2E_INBOX) {
   await playUrl(page, "https://vimeo.com/76979871");
   await page.getByRole("button", { name: "☆ 다시 볼 영상" }).click();
   await page.locator(".toast").getByRole("button", { name: "폴더·메모" }).click();
-  await page.getByLabel("폴더").fill("요리");
+  // 이미 있는 폴더는 눌러서 고르기
+  await page.getByRole("radio", { name: "📁 요리" }).click();
+  await page.screenshot({ path: `${OUT}/edit-folder.png` });
+  assert.equal(await page.getByRole("radio", { name: "📁 요리" }).getAttribute("aria-checked"), "true");
   await page.getByRole("button", { name: "저장", exact: true }).click();
   await page.getByRole("button", { name: /📁 요리 2/ }).click();
   await page.getByRole("button", { name: /목록 공유/ }).click();

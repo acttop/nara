@@ -146,6 +146,10 @@ a { color: #7fb3ff; }
 .sheet h2 { margin: 0 0 4px; font-size: 17px; }
 .sheet label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--sub); }
 .sheet label input, .sheet label textarea { color: var(--text); }
+.sheet .field { display: flex; flex-direction: column; gap: 6px; }
+.sheet .fieldname { font-size: 13px; color: var(--sub); }
+.chips.wrap { flex-wrap: wrap; overflow: visible; padding-bottom: 0; }
+.chip.add.on { border-style: solid; }
 .srcurl { font-size: 12px; color: var(--sub); word-break: break-all; margin: 0; }
 
 .toast {
