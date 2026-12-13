@@ -325,7 +325,14 @@ if (PASSWORD && process.env.E2E_INBOX) {
   // 양식 + 본문 key 방식도 허용
   const r2 = await req.post(`${BASE}/api/save`, { form: { url: "https://vimeo.com/76979871", key: PASSWORD } });
   assert.equal(r2.status(), 200, await r2.text());
-  ok("단축어 저장 API: 비밀번호 확인 · 영상 아닌 주소 거절 · JSON/양식 저장");
+  // Facebook 릴스 앱 공유 주소 (스크린샷과 같은 경우). 개발 환경에선 facebook.com이 막혀 원래 주소로 못 풀어도 저장돼야 함
+  const r3 = await req.post(`${BASE}/api/save`, {
+    headers: { "x-vidbox-key": PASSWORD },
+    data: { url: "https://www.facebook.com/share/r/1AbCdEfGhJ/?mibextid=wwXIfr" },
+  });
+  assert.equal(r3.status(), 200, await r3.text());
+  assert.match(await r3.text(), /✅ VidBox에 저장했습니다\nFacebook 릴스/);
+  ok("단축어 저장 API: 비밀번호 확인 · 영상 아닌 주소 거절 · JSON/양식 저장 · Facebook 릴스 공유 주소");
 
   // 로그인 안 한 상태에서 보관함 열람 불가
   const anon = await req.get(`${BASE}/api/inbox`);
@@ -334,9 +341,12 @@ if (PASSWORD && process.env.E2E_INBOX) {
   const page = await ctx.newPage();
   await page.goto(BASE);
   await login(page);
-  await page.getByText("단축어로 저장한 영상 2개").waitFor();
+  await page.getByText("단축어로 저장한 영상 3개").waitFor();
   await page.getByRole("button", { name: /📁 단축어 1/ }).waitFor();
-  await page.getByRole("button", { name: /전체 2/ }).waitFor();
+  await page.getByRole("button", { name: /전체 3/ }).waitFor();
+  // Facebook 릴스: 세로 화면 + Facebook 플레이어
+  await page.getByText("Facebook 릴스").first().click();
+  await page.waitForFunction(() => /facebook\.com\/plugins\/video\.php\?href=.*share%2Fr%2F1AbCdEfGhJ/.test(document.querySelector(".player.vertical iframe")?.getAttribute("src") ?? ""));
   // 시작 위치 1:35 유지
   await page.getByRole("button", { name: /📁 단축어 1/ }).click();
   await page.getByText(/1:35부터/).first().waitFor();
@@ -346,7 +356,7 @@ if (PASSWORD && process.env.E2E_INBOX) {
   const after = await page.request.get(`${BASE}/api/inbox`);
   assert.equal((await after.json()).items.length, 0);
   await page.reload();
-  await page.getByRole("button", { name: /전체 2/ }).waitFor();
+  await page.getByRole("button", { name: /전체 3/ }).waitFor();
   ok("앱을 열면 단축어로 저장한 영상이 즐겨찾기에 들어감 (폴더·시작 위치 유지, 보관함 비움)");
   await ctx.close();
 }

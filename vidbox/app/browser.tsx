@@ -135,7 +135,7 @@ export default function Browser() {
         play(video, fav ? { title: fav.title, thumb: fav.thumb, start: video.start || fav.start } : undefined);
       };
       // naver.me·vt.tiktok.com 같은 단축 주소는 서버에서 원래 주소를 알아낸 뒤 연다
-      if (v.provider === "web" && isShortLink(v.url)) {
+      if (isShortLink(v.url)) {
         setInputError("단축 주소를 여는 중…");
         fetch(`/api/resolve?url=${encodeURIComponent(v.url)}`)
           .then((r) => (r.ok ? r.json() : null))

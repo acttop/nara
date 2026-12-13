@@ -131,3 +131,20 @@ test("공유 주소: 원본 사이트 + 시작 위치", async () => {
   assert.equal(shareUrl("https://www.twitch.tv/videos/123456789", 3605), "https://www.twitch.tv/videos/123456789?t=1h0m5s");
   assert.equal(shareUrl("https://tv.naver.com/v/12345678", 10), "https://tv.naver.com/v/12345678");
 });
+
+test("Facebook·Instagram 앱 공유 주소(릴스)", async () => {
+  const { isShortLink } = await import("./video.ts");
+  const fb = parseVideoUrl("https://www.facebook.com/share/r/1AbCdEfGhJ/?mibextid=wwXIfr")!;
+  assert.equal(fb.provider, "facebook");
+  assert.equal(fb.key, "facebook:share:1AbCdEfGhJ");
+  assert.equal(fb.vertical, true);
+  assert.ok(isShortLink(fb.url)); // 서버가 원래 주소로 풀어 봄
+  assert.match(embedUrl(fb, H), /plugins\/video\.php\?href=https%3A%2F%2Fwww\.facebook\.com%2Fshare%2Fr%2F1AbCdEfGhJ%2F/);
+  assert.equal(parseVideoUrl("https://m.facebook.com/share/v/9ZyXwV/")!.key, "facebook:share:9ZyXwV");
+  assert.equal(parseVideoUrl("https://www.facebook.com/reel/1234567890123")!.key, "facebook:1234567890123");
+  // Instagram 공유 주소는 'share'를 사용자 이름으로 잘못 읽지 않고, 풀어야 할 주소로 본다
+  const ig = parseVideoUrl("https://www.instagram.com/share/reel/BAabc123XYZ/")!;
+  assert.notEqual(ig.provider, "instagram");
+  assert.ok(isShortLink(ig.url));
+  assert.ok(!isShortLink("https://www.facebook.com/reel/1234567890123"));
+});

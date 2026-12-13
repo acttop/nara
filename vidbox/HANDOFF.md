@@ -10,7 +10,7 @@
 ## 2. 기능
 | 영역 | 내용 |
 | --- | --- |
-| 재생 | YouTube(일반·Shorts·재생목록, youtube-nocookie), Vimeo, Dailymotion, Twitch(다시보기·클립·채널), 네이버TV, SOOP 다시보기, TikTok, Instagram 릴스, Facebook, Bilibili, 영상 파일(.mp4 등). 그 밖의 주소는 확인 후 "차단 모드"로 엶 |
+| 재생 | YouTube(일반·Shorts·재생목록, youtube-nocookie), Vimeo, Dailymotion, Twitch(다시보기·클립·채널), 네이버TV, SOOP 다시보기, TikTok, Instagram 릴스, Facebook(영상·릴스, 앱 공유 주소 `facebook.com/share/r/…` 포함 — 서버가 원래 주소로 풀고, 못 풀면 공유 주소 그대로 Facebook 플레이어로 재생), Bilibili, 영상 파일(.mp4 등). 그 밖의 주소는 확인 후 "차단 모드"로 엶 |
 | 단축 주소 | naver.me·vt.tiktok.com·fb.watch·bit.ly 등은 `/api/resolve`가 리디렉션만 따라가 원래 주소로 바꿔 엶(정해진 단축 도메인만) |
 | 열 수 없는 주소 안내 | YouTube 홈·채널·검색, 치지직, 유료 OTT(넷플릭스·티빙 등)는 이유와 방법을 안내하고 차단 모드 버튼을 숨김, 최근 본 영상에 남기지 않음 |
 | 주소 입력 | 공유 문구("이거 봐 https://youtu.be/… 재밌음")에서 주소만 추출, `t=1m30s`·`#t=` 시작 위치 인식, [붙여넣기] 버튼, `/?url=주소` 바로 열기 |

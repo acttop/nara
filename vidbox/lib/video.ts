@@ -219,7 +219,7 @@ export function parseVideoUrl(input: string): Video | null {
   }
 
   // ── Instagram 릴스·게시물 영상 ──
-  if (host === "instagram.com") {
+  if (host === "instagram.com" && !path.startsWith("/share/")) {
     const m = path.match(/^\/(?:[A-Za-z0-9._]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,})/);
     if (m) {
       const kind = m[1] === "reels" ? "reel" : m[1];
@@ -240,6 +240,19 @@ export function parseVideoUrl(input: string): Video | null {
     const id = path.match(/\/videos\/(?:[^/]+\/)?(\d{6,})/)?.[1] ?? (path.startsWith("/watch") ? q.get("v") : null) ?? path.match(/^\/reel\/(\d{6,})/)?.[1];
     if (id && /^\d+$/.test(id)) {
       return { key: `facebook:${id}`, provider: "facebook", id, url: `https://www.facebook.com/watch/?v=${id}`, start: 0 };
+    }
+    // 앱 공유 주소: facebook.com/share/r/AbCd…(릴스) · /share/v/…(영상).
+    // 서버가 원래 주소(/reel/숫자)로 풀어 보고, 못 풀면 이 주소 그대로 Facebook 플레이어에 넘긴다.
+    const share = path.match(/^\/share\/(r|v)\/([A-Za-z0-9_-]{5,})/);
+    if (share) {
+      return {
+        key: `facebook:share:${share[2]}`,
+        provider: "facebook",
+        id: `share:${share[2]}`,
+        url: `https://www.facebook.com/share/${share[1]}/${share[2]}/`,
+        start: 0,
+        vertical: share[1] === "r",
+      };
     }
   }
 
@@ -344,7 +357,7 @@ export function defaultTitle(v: Video): string {
     case "soop":
       return `SOOP 다시보기 ${v.id}`;
     case "facebook":
-      return `Facebook 영상 ${v.id}`;
+      return v.id.startsWith("share:") ? "Facebook 릴스" : `Facebook 영상 ${v.id}`;
     case "file":
     case "web": {
       const u = new URL(v.url);
@@ -363,8 +376,12 @@ export const SHORTENERS = [
 
 export function isShortLink(url: string): boolean {
   try {
-    const h = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-    return SHORTENERS.includes(h);
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase().replace(/^(www\.|m\.)/, "");
+    if (SHORTENERS.includes(h)) return true;
+    // 앱 공유 전용 주소: 원래 영상 주소로 넘어가는 리디렉션 주소
+    // 예: facebook.com/share/r/AbCd/ → facebook.com/reel/123…, instagram.com/share/reel/BAx/ → instagram.com/reel/C1…/
+    return (h === "facebook.com" || h === "instagram.com") && u.pathname.startsWith("/share/");
   } catch {
     return false;
   }
@@ -392,6 +409,9 @@ export function pageHint(url: string): { title: string; body: string; canTry: bo
   }
   if (host === "tv.naver.com") {
     return { title: "네이버TV 영상 주소가 아닙니다", body: `tv.naver.com/v/숫자 형식의 영상 주소만 재생됩니다. ${share}`, canTry: false };
+  }
+  if (host === "instagram.com" && u.pathname.startsWith("/share/")) {
+    return { title: "Instagram 공유 주소를 열지 못했습니다", body: `원래 영상 주소로 바꾸지 못했습니다. 잠시 뒤 다시 시도하거나, 릴스 화면에서 [공유] → [링크 복사]로 받은 주소를 붙여 넣어 주세요.`, canTry: false };
   }
   if (host === "tiktok.com" || host === "instagram.com" || host === "facebook.com" || host === "twitch.tv" || host === "vimeo.com" || host === "dailymotion.com") {
     return { title: "영상 한 편의 주소가 아닙니다", body: `프로필·홈 화면 주소는 열 수 없습니다. ${share}`, canTry: false };

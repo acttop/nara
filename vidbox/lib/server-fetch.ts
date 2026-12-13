@@ -48,7 +48,15 @@ export async function resolveShortLink(start: string): Promise<string | null> {
       r.body?.cancel().catch(() => {});
       const loc = r.headers.get("location");
       if (r.status < 300 || r.status >= 400 || !loc) break;
-      const next = new URL(loc, cur);
+      let next = new URL(loc, cur);
+      // 로그인 화면으로 보내면 그 뒤 갈 주소(next)를 꺼냄 (Facebook·Instagram)
+      if (/^\/(login|accounts\/login)/.test(next.pathname) && next.searchParams.get("next")) {
+        try {
+          next = new URL(next.searchParams.get("next")!, cur);
+        } catch {
+          break;
+        }
+      }
       if (next.protocol !== "https:" && next.protocol !== "http:") break;
       cur = next.href;
       if (!isShortLink(cur)) break; // 원래 사이트에 도착하면 멈춤
@@ -63,7 +71,7 @@ export async function resolveShortLink(start: string): Promise<string | null> {
 export async function parseWithResolve(text: string): Promise<Video | null> {
   const v = parseVideoUrl(text);
   if (!v) return null;
-  if (v.provider === "web" && isShortLink(v.url)) {
+  if (isShortLink(v.url)) {
     const real = await resolveShortLink(v.url);
     if (real) return parseVideoUrl(real) ?? v;
   }
