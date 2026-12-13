@@ -19,6 +19,7 @@
 | 최근 본 영상 | 50개, ☆로 바로 즐겨찾기, 모두 지우기(되돌리기) |
 | 백업 | JSON 내보내기·가져오기(합치기, 위험한 주소 걸러냄) |
 | 비밀번호 | Vercel 환경변수 `APP_PASSWORD`가 있으면 앱·API 전체를 `middleware.ts`로 보호, 로그인 쿠키 90일, IP당 10분 10회 제한, `?url=` 바로 열기는 로그인 후 이어짐, 설정의 [로그아웃]. **값은 Vercel → vidbox → Settings → Environment Variables에만 두고 저장소·문서에 남기지 않음**, 바꾼 뒤 재배포 필요 |
+| 📲 단축어로 저장 | 아이폰 단축어 "VidBox에 저장"(공유 시트) → `POST /api/save`(헤더 `x-vidbox-key`=APP_PASSWORD 또는 본문 key, JSON/양식/텍스트, `url`·`folder`·`note`) → 서버 보관함(Blob 비공개 `vidbox/inbox/*.json`, 저장소 `vidbox-inbox` store_Ncv6ffJG11wl3gAk, icn1)에 넣고 "✅ VidBox에 저장했습니다" 글자로 응답. 앱을 열거나 화면으로 돌아오면 `GET /api/inbox`로 받아 즐겨찾기에 넣고 `POST /api/inbox {done}`으로 비움. `/api/save`만 middleware 예외(자체 비밀번호 확인, IP당 10분 10회). 단축어 만드는 법은 앱 설정 화면에 있음. 로컬 시험은 `INBOX_DIR` 폴더 저장소 |
 | 📺 TV로 보기 | `app/cast.tsx`. PC·안드로이드 크롬: 영상 파일(.mp4 등)은 Cast SDK(기본 미디어 수신기)로 직접 전송(보던 위치부터), 그 밖의 영상은 크롬 메뉴 '전송'(탭 전송) 안내. 아이폰·아이패드: Safari가 구글 캐스트 미지원(Apple 정책) → 원본 앱에서 전송(YouTube 앱은 광고 가능)·AirPlay 화면 미러링 안내. SDK는 버튼을 누를 때만 받음 |
 | 휴대폰 가로 | `(orientation: landscape) and (max-height: 500px)`에서 재생 중이면 영상만 화면 전체(상단바·정보·목록 숨김), 세로로 돌리면 원래 화면. 아이패드는 해당 없음 |
 
@@ -32,14 +33,14 @@ vidbox/
   app/api/oembed      YouTube·Vimeo·Dailymotion 제목 조회 (정해진 oEmbed 주소만 호출)
   tools/e2e.mjs       Playwright 화면 시험 (가짜 플레이어로 광고 링크 차단까지 검증)
 ```
-- 저장: 기기 브라우저 localStorage `vidbox:v1` (서버 저장 없음). 환경변수는 `APP_PASSWORD`(선택)만
+- 저장: 기기 브라우저 localStorage `vidbox:v1`. 서버에는 단축어 보관함만(옮기면 지움). 환경변수: `APP_PASSWORD`, `BLOB_READ_WRITE_TOKEN`(저장소 연결 시 자동)
 
 ## 4. 실행·시험
 ```
 npm install && npm test
 npm run build && npm start      # http://localhost:3200
 node tools/e2e.mjs <스크린샷 폴더>  # 아이폰 17 Pro·아이패드 가로
-# 비밀번호까지 시험: APP_PASSWORD=시험값 npm start 후 E2E_PASSWORD=시험값 node tools/e2e.mjs … (34개 항목)
+# 비밀번호까지 시험: APP_PASSWORD=시험값 npm start 후 E2E_PASSWORD=시험값 node tools/e2e.mjs … (36개 항목, 단축어까지: 서버에 INBOX_DIR=폴더 추가 + E2E_INBOX=1)
 ```
 
 ## 5. 알려진 제약

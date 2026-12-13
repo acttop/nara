@@ -15,6 +15,7 @@ import {
   PROVIDER_LABEL,
   type Video,
 } from "@/lib/video";
+import type { InboxItem } from "@/lib/inbox";
 import {
   addFavorite,
   addFolder,
@@ -151,6 +152,57 @@ export default function Browser() {
     },
     [play],
   );
+
+  // 단축어로 저장한 영상(서버 보관함) → 즐겨찾기로 옮기기. 앱을 열 때·화면으로 돌아올 때.
+  useEffect(() => {
+    if (!loaded) return;
+    let busy = false;
+    const pull = async () => {
+      if (busy || document.visibilityState !== "visible") return;
+      busy = true;
+      try {
+        const r = await fetch("/api/inbox", { cache: "no-store" });
+        if (!r.ok) return;
+        const { items } = (await r.json()) as { items?: (InboxItem & { id: string })[] };
+        if (!items?.length) return;
+        setLib((l) => {
+          let next = l;
+          for (const it of items) {
+            next = addFavorite(
+              next,
+              { key: it.key, provider: it.provider, url: it.url, title: it.title, thumb: it.thumb, start: it.start, folder: it.folder, note: it.note },
+              it.savedAt,
+            );
+          }
+          return next;
+        });
+        await fetch("/api/inbox", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ done: items.map((i) => i.id) }),
+        });
+        // 저장할 때 제목을 못 받은 영상은 지금 다시 조회
+        for (const it of items) {
+          if (it.title !== it.url || !OEMBED.has(it.provider)) continue;
+          fetch(`/api/oembed?url=${encodeURIComponent(it.url)}`)
+            .then((x) => (x.ok ? x.json() : null))
+            .then((j: { title?: string | null; thumb?: string | null } | null) => {
+              if (j?.title) setLib((l) => fillTitle(l, it.key, j.title!, j.thumb ?? undefined));
+            })
+            .catch(() => {});
+        }
+        setTab("fav");
+        showToast({ msg: `📲 단축어로 저장한 영상 ${items.length}개를 즐겨찾기에 넣었습니다` });
+      } catch {
+        /* 다음에 다시 시도 */
+      } finally {
+        busy = false;
+      }
+    };
+    pull();
+    document.addEventListener("visibilitychange", pull);
+    return () => document.removeEventListener("visibilitychange", pull);
+  }, [loaded, showToast]);
 
   // 주소창 ?url= 로 열기 (아이폰 단축어·북마클릿용)
   useEffect(() => {
@@ -508,6 +560,21 @@ export default function Browser() {
           <p>YouTube(일반·Shorts·재생목록), Vimeo, Dailymotion, Twitch(다시보기·클립·생방송), 네이버TV, SOOP 다시보기, TikTok, Instagram 릴스, Facebook, Bilibili, 영상 파일 주소(.mp4 등). naver.me 같은 단축 주소도 열립니다. 그 밖의 주소는 차단 모드로 열어 볼 수 있습니다.</p>
           <h3>광고 링크 차단</h3>
           <p>플레이어는 새 창 열기·페이지 이동 권한이 없는 격리 영역에서 돌아갑니다. 광고를 실수로 눌러도 다른 사이트로 넘어가지 않습니다. 아이들에게 보여 줄 때는 <b>🔒 화면 잠금</b>으로 플레이어 터치 자체를 막을 수 있습니다.</p>
+          <h3>📲 단축어로 저장하기</h3>
+          <p>YouTube 등에서 <b>[공유] → VidBox에 저장</b>을 누르면 앱을 열지 않아도 다시 볼 영상에 등록됩니다. 아이폰 <b>단축어</b> 앱에서 한 번만 만들어 두세요.</p>
+          <ol className="caststeps">
+            <li>단축어 앱 → <b>＋</b> → 이름 <b>VidBox에 저장</b></li>
+            <li>아래 <b>ⓘ(정보)</b> → <b>공유 시트에서 보기</b> 켜기 (받는 유형: URL, 텍스트)</li>
+            <li>동작 추가 <b>URL 내용 가져오기</b>
+              <br />· URL: <code>{`https://${hostname}/api/save`}</code>
+              <br />· 방법: <b>POST</b>
+              <br />· 헤더: <code>x-vidbox-key</code> = 앱 비밀번호
+              <br />· 요청 본문: <b>JSON</b> → 키 <code>url</code>(텍스트) = <b>단축어 입력</b>
+              <br />· (선택) 키 <code>folder</code> = 폴더 이름 (예: 요리)
+            </li>
+            <li>동작 추가 <b>알림 보기</b> → 내용: <b>URL의 내용</b> (저장 결과가 알림으로 나옵니다)</li>
+          </ol>
+          <p>공유 시트 없이 실행하면: 단축어 ⓘ → <b>입력이 없는 경우: 클립보드 사용</b>으로 복사한 주소를 저장할 수 있습니다.</p>
           <h3>바로 열기 주소</h3>
           <p>
             <code>{`https://${hostname}/?url=영상주소`}</code> 형식으로 열면 바로 재생됩니다(아이폰 단축어·북마크에 활용).

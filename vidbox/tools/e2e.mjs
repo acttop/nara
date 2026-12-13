@@ -304,5 +304,52 @@ async function playUrl(page, url) {
   await ctx.close();
 }
 
+// ── 📲 단축어로 저장 → 앱을 열면 즐겨찾기에 들어감 (서버를 INBOX_DIR=… 로 띄웠을 때) ──
+if (PASSWORD && process.env.E2E_INBOX) {
+  const ctx = await browser.newContext({ ...devices["iPhone 17 Pro"], deviceScaleFactor: 1 });
+  await setup(ctx);
+  const req = ctx.request;
+  const bad = await req.post(`${BASE}/api/save`, { headers: { "x-vidbox-key": "wrong" }, data: { url: "https://youtu.be/dQw4w9WgXcQ" } });
+  assert.equal(bad.status(), 401);
+  assert.match(await bad.text(), /비밀번호가 맞지 않습니다/);
+  const notVideo = await req.post(`${BASE}/api/save`, { headers: { "x-vidbox-key": PASSWORD }, data: { url: "https://m.youtube.com/" } });
+  assert.equal(notVideo.status(), 400);
+  assert.match(await notVideo.text(), /YouTube 영상 주소가 아닙니다/);
+  // 단축어가 보내는 것과 같은 요청: JSON {url: 공유 문구, folder}
+  const r1 = await req.post(`${BASE}/api/save`, {
+    headers: { "x-vidbox-key": PASSWORD },
+    data: { url: "이거 봐 https://youtu.be/dQw4w9WgXcQ?t=95 재밌음", folder: "단축어" },
+  });
+  assert.equal(r1.status(), 200, await r1.text());
+  assert.match(await r1.text(), /✅ VidBox에 저장했습니다[\s\S]*📁 단축어/);
+  // 양식 + 본문 key 방식도 허용
+  const r2 = await req.post(`${BASE}/api/save`, { form: { url: "https://vimeo.com/76979871", key: PASSWORD } });
+  assert.equal(r2.status(), 200, await r2.text());
+  ok("단축어 저장 API: 비밀번호 확인 · 영상 아닌 주소 거절 · JSON/양식 저장");
+
+  // 로그인 안 한 상태에서 보관함 열람 불가
+  const anon = await req.get(`${BASE}/api/inbox`);
+  assert.equal(anon.status(), 401);
+
+  const page = await ctx.newPage();
+  await page.goto(BASE);
+  await login(page);
+  await page.getByText("단축어로 저장한 영상 2개").waitFor();
+  await page.getByRole("button", { name: /📁 단축어 1/ }).waitFor();
+  await page.getByRole("button", { name: /전체 2/ }).waitFor();
+  // 시작 위치 1:35 유지
+  await page.getByRole("button", { name: /📁 단축어 1/ }).click();
+  await page.getByText(/1:35부터/).first().waitFor();
+  await page.getByText("김치찌개 끓이는 법").first().waitFor(); // 제목 없이 저장된 영상은 앱이 제목을 채움
+  await page.screenshot({ path: `${OUT}/shortcut-saved.png` });
+  // 보관함은 비워짐 → 다시 열어도 중복으로 안 들어감
+  const after = await page.request.get(`${BASE}/api/inbox`);
+  assert.equal((await after.json()).items.length, 0);
+  await page.reload();
+  await page.getByRole("button", { name: /전체 2/ }).waitFor();
+  ok("앱을 열면 단축어로 저장한 영상이 즐겨찾기에 들어감 (폴더·시작 위치 유지, 보관함 비움)");
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`\n${results.length}개 항목 통과`);
