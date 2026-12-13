@@ -9,9 +9,115 @@ const OEMBED: Record<string, string> = {
 
 export type Meta = { title: string | null; author: string | null; thumb: string | null };
 
-/** 정해진 oEmbed 주소로만 요청 (임의 주소를 서버가 대신 열지 않음) */
+const UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+/** 페이지 미리보기 정보를 읽어도 되는 곳 (oEmbed가 없는 SNS만) */
+const PAGE_META_HOSTS = ["facebook.com", "instagram.com"];
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).hostname.toLowerCase().replace(/^(www\.|m\.|web\.)/, "");
+  } catch {
+    return "";
+  }
+};
+
+export type PageMeta = { url: string | null; title: string | null; thumb: string | null };
+
+function decodeEntities(s: string) {
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;|&#x27;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+
+/** HTML의 og:* 태그 → 미리보기 정보 */
+export function parseOgTags(html: string): PageMeta {
+  const get = (prop: string) => {
+    const re = new RegExp(
+      `<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']*)["']|<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${prop}["']`,
+      "i",
+    );
+    const m = html.match(re);
+    const v = m ? decodeEntities(m[1] ?? m[2] ?? "").trim() : "";
+    return v || null;
+  };
+  const url = get("og:url");
+  const thumb = get("og:image");
+  const title = get("og:title") ?? get("og:description");
+  return {
+    url: url && /^https:\/\//.test(url) ? url : null,
+    title: title ? title.slice(0, 300) : null,
+    thumb: thumb && /^https:\/\//.test(thumb) ? thumb : null,
+  };
+}
+
+/** Facebook·Instagram 페이지의 미리보기 정보(원래 주소·제목·썸네일). 그 두 곳 주소만 받고, 리디렉션도 그 안에서만 따라감 */
+export async function fetchPageMeta(start: string): Promise<PageMeta> {
+  const none = { url: null, title: null, thumb: null };
+  if (!PAGE_META_HOSTS.includes(hostOf(start))) return none;
+  let cur = start;
+  const trail: string[] = [];
+  try {
+    for (let i = 0; i < 6; i++) {
+      const r = await fetch(cur, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(6000),
+        headers: { "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.8", Accept: "text/html" },
+      });
+      const loc = r.headers.get("location");
+      trail.push(`${r.status}${loc ? " → " + loc.slice(0, 160) : ""}`);
+      if (r.status >= 300 && r.status < 400 && loc) {
+        r.body?.cancel().catch(() => {});
+        let next = new URL(loc, cur);
+        if (/^\/(login|accounts\/login)/.test(next.pathname) && next.searchParams.get("next")) {
+          next = new URL(next.searchParams.get("next")!, cur);
+          // 로그인 화면이 가리키는 원래 주소만 알아도 충분
+          if (!isShortLink(next.href) && parseVideoUrl(next.href)?.provider !== "web") {
+            console.log("[page-meta]", start, trail.join(" | "));
+            return { ...none, url: next.href };
+          }
+        }
+        if (!PAGE_META_HOSTS.includes(hostOf(next.href))) break;
+        cur = next.href;
+        continue;
+      }
+      if (!r.ok) break;
+      // 앞부분만 읽음 (og 태그는 head에 있음)
+      const reader = r.body?.getReader();
+      let html = "";
+      if (reader) {
+        const dec = new TextDecoder();
+        while (html.length < 600_000) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          html += dec.decode(value, { stream: true });
+          if (/<\/head>/i.test(html)) break;
+        }
+        reader.cancel().catch(() => {});
+      }
+      const m = parseOgTags(html);
+      console.log("[page-meta]", start, trail.join(" | "), m.url ? "og:url ok" : "no og:url", m.thumb ? "og:image ok" : "no og:image");
+      return { url: m.url ?? (cur !== start ? cur : null), title: m.title, thumb: m.thumb };
+    }
+  } catch (e) {
+    trail.push(String(e).slice(0, 80));
+  }
+  console.log("[page-meta]", start, trail.join(" | "), "failed");
+  return { ...none, url: cur !== start ? cur : null };
+}
+
+/** 정해진 oEmbed 주소로만 요청 (임의 주소를 서버가 대신 열지 않음). Facebook·Instagram은 페이지 미리보기 정보 */
 export async function fetchMeta(v: Video): Promise<Meta> {
   const none = { title: null, author: null, thumb: null };
+  if (v.provider === "facebook" || v.provider === "instagram") {
+    const m = await fetchPageMeta(v.url);
+    return { title: m.title, author: null, thumb: m.thumb };
+  }
   if (!OEMBED[v.provider]) return none;
   try {
     const r = await fetch(OEMBED[v.provider] + encodeURIComponent(v.url), {
@@ -40,10 +146,7 @@ export async function resolveShortLink(start: string): Promise<string | null> {
         method: "GET",
         redirect: "manual",
         signal: AbortSignal.timeout(5000),
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-        },
+        headers: { "User-Agent": UA },
       });
       r.body?.cancel().catch(() => {});
       const loc = r.headers.get("location");
@@ -63,6 +166,11 @@ export async function resolveShortLink(start: string): Promise<string | null> {
     }
   } catch {
     /* 실패하면 지금까지 알아낸 주소 */
+  }
+  // Facebook·Instagram 공유 주소가 리디렉션으로 안 풀리면 페이지의 og:url로
+  if (isShortLink(cur) && PAGE_META_HOSTS.includes(hostOf(cur))) {
+    const m = await fetchPageMeta(cur);
+    if (m.url && !isShortLink(m.url)) cur = m.url;
   }
   return cur === start ? null : cur;
 }

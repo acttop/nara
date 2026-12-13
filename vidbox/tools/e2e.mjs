@@ -24,7 +24,22 @@ async function setup(ctx) {
   );
   await ctx.route(/i\.ytimg\.com|ads\.example\.com/, (r) => r.fulfill({ status: 404, body: "" }));
   await ctx.route("**/api/oembed**", (r) =>
-    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ title: "김치찌개 끓이는 법", thumb: null }) }),
+    r.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        /facebook\.com/.test(decodeURIComponent(r.request().url()))
+          ? { title: "오늘의 요리 릴스", thumb: "https://scontent.example.com/reel.jpg" }
+          : { title: "김치찌개 끓이는 법", thumb: null },
+      ),
+    }),
+  );
+  await ctx.route(/scontent\.example\.com/, (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><rect width="90" height="160" fill="#3b5998"/><text x="10" y="80" fill="#fff" font-size="14">REEL</text></svg>',
+    }),
   );
 }
 
@@ -344,8 +359,16 @@ if (PASSWORD && process.env.E2E_INBOX) {
   await page.getByText("단축어로 저장한 영상 3개").waitFor();
   await page.getByRole("button", { name: /📁 단축어 1/ }).waitFor();
   await page.getByRole("button", { name: /전체 3/ }).waitFor();
-  // Facebook 릴스: 세로 화면 + Facebook 플레이어
-  await page.getByText("Facebook 릴스").first().click();
+  // Facebook 릴스: 제목·썸네일을 채움 → 누르면 미리보기 먼저 → [여기서 재생] → 세로 화면 Facebook 플레이어
+  await page.getByText("오늘의 요리 릴스").first().click();
+  await page.locator(".preview.vertical .pvimg img").waitFor();
+  assert.equal(await page.locator(".player iframe").count(), 0);
+  assert.equal(
+    await page.getByRole("link", { name: /Facebook 앱에서 보기/ }).getAttribute("href"),
+    "https://www.facebook.com/share/r/1AbCdEfGhJ/",
+  );
+  await page.screenshot({ path: `${OUT}/preview-facebook.png` });
+  await page.getByRole("button", { name: "▶ 여기서 재생" }).click();
   await page.waitForFunction(() => /facebook\.com\/plugins\/video\.php\?href=.*share%2Fr%2F1AbCdEfGhJ/.test(document.querySelector(".player.vertical iframe")?.getAttribute("src") ?? ""));
   // 시작 위치 1:35 유지
   await page.getByRole("button", { name: /📁 단축어 1/ }).click();
@@ -358,6 +381,7 @@ if (PASSWORD && process.env.E2E_INBOX) {
   await page.reload();
   await page.getByRole("button", { name: /전체 3/ }).waitFor();
   ok("앱을 열면 단축어로 저장한 영상이 즐겨찾기에 들어감 (폴더·시작 위치 유지, 보관함 비움)");
+  ok("Facebook 릴스: 제목·썸네일 채움 · 미리보기 화면 → 여기서 재생 / Facebook 앱에서 보기");
   await ctx.close();
 }
 

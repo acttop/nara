@@ -24,6 +24,7 @@ import {
   emptyLibrary,
   type Favorite,
   fillTitle,
+  isPlaceholderTitle,
   filterFavorites,
   type Library,
   mergeLibrary,
@@ -39,9 +40,11 @@ import {
 } from "@/lib/library";
 
 type Current = { video: Video; title: string; thumb?: string; start: number; nonce: number };
+/** 재생 전에 미리보기(썸네일·제목)를 먼저 보여 주는 곳: 외부 재생이 자주 막히는 SNS */
+const PREVIEW_FIRST = new Set(["facebook", "instagram"]);
 type Toast = { msg: string; undo?: Library; action?: { label: string; run: () => void } };
 
-const OEMBED = new Set(["youtube", "vimeo", "dailymotion"]);
+const OEMBED = new Set(["youtube", "vimeo", "dailymotion", "facebook", "instagram"]);
 
 const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? "dev";
 
@@ -54,6 +57,9 @@ export default function Browser() {
   const curRef = useRef<Current | null>(null);
   curRef.current = cur;
   const [webConfirmed, setWebConfirmed] = useState(false);
+  const [previewDone, setPreviewDone] = useState(false);
+  // 공유 주소(facebook.com/share/r/…)를 서버가 원래 주소로 푼 결과. 플레이어에는 이 주소를 넣음
+  const [embedV, setEmbedV] = useState<{ key: string; video: Video | null; pending: boolean } | null>(null);
   const [locked, setLocked] = useState(false);
   const [tab, setTab] = useState<"fav" | "history">("fav");
   const [folder, setFolder] = useState("");
@@ -104,6 +110,19 @@ export default function Browser() {
     const start = opts?.start ?? video.start ?? 0;
     setCur({ video, title, thumb, start, nonce: Date.now() });
     setWebConfirmed(false);
+    setPreviewDone(false);
+    setEmbedV(null);
+    if (isShortLink(video.url)) {
+      setEmbedV({ key: video.key, video: null, pending: true });
+      fetch(`/api/resolve?url=${encodeURIComponent(video.url)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null)
+        .then((j: { url?: string | null } | null) => {
+          const real = j?.url ? parseVideoUrl(j.url) : null;
+          const ok = real && real.provider === video.provider && !isShortLink(real.url) ? real : null;
+          setEmbedV((e) => (e && e.key === video.key ? { key: video.key, video: ok, pending: false } : e));
+        });
+    }
     setLocked(false);
     setCastingTo("");
     // 열 수 없는 페이지(YouTube 홈 등)는 최근 본 영상에 남기지 않음
@@ -116,10 +135,19 @@ export default function Browser() {
       fetch(`/api/oembed?url=${encodeURIComponent(video.url)}`)
         .then((r) => (r.ok ? r.json() : null))
         .then((j: { title?: string | null; thumb?: string | null } | null) => {
-          if (!j?.title) return;
-          const t = j.title;
-          setCur((c) => (c && c.video.key === video.key && c.title === c.video.url ? { ...c, title: t } : c));
-          setLib((l) => fillTitle(l, video.key, t, j.thumb ?? undefined));
+          if (!j?.title && !j?.thumb) return;
+          const t = j.title ?? "";
+          const th = j.thumb ?? undefined;
+          setCur((c) =>
+            c && c.video.key === video.key
+              ? {
+                  ...c,
+                  title: t && (c.title === c.video.url || isPlaceholderTitle(c.title)) ? t : c.title,
+                  thumb: c.thumb ?? th,
+                }
+              : c,
+          );
+          setLib((l) => fillTitle(l, video.key, t, th));
         })
         .catch(() => {});
     }
@@ -200,11 +228,11 @@ export default function Browser() {
         });
         // 저장할 때 제목을 못 받은 영상은 지금 다시 조회
         for (const it of items) {
-          if (it.title !== it.url || !OEMBED.has(it.provider)) continue;
+          if (!OEMBED.has(it.provider) || (it.title !== it.url && !isPlaceholderTitle(it.title) && it.thumb)) continue;
           fetch(`/api/oembed?url=${encodeURIComponent(it.url)}`)
             .then((x) => (x.ok ? x.json() : null))
             .then((j: { title?: string | null; thumb?: string | null } | null) => {
-              if (j?.title) setLib((l) => fillTitle(l, it.key, j.title!, j.thumb ?? undefined));
+              if (j?.title || j?.thumb) setLib((l) => fillTitle(l, it.key, j.title ?? "", j.thumb ?? undefined));
             })
             .catch(() => {});
         }
@@ -355,6 +383,10 @@ export default function Browser() {
   // ── 화면 ──
   const v = cur?.video;
   const ratioClass = v?.vertical ? "player vertical" : "player";
+  // 플레이어에 넣을 주소: 공유 주소면 서버가 푼 원래 주소 (못 풀면 공유 주소 그대로)
+  const ev = (v && embedV?.key === v.key && embedV.video) || v;
+  const showPreview = !!v && PREVIEW_FIRST.has(v.provider) && !previewDone;
+  const resolving = !!v && embedV?.key === v.key && embedV.pending;
 
   return (
     <div className={cur && !(cur.video.provider === "web" && !webConfirmed) ? "app playing" : "app"}>
@@ -398,6 +430,16 @@ export default function Browser() {
         <section className="now">
           {v.provider === "web" && !webConfirmed ? (
             <WebWarn url={v.url} onTry={() => setWebConfirmed(true)} onClose={() => setCur(null)} />
+          ) : showPreview ? (
+            <Preview
+              title={cur.title}
+              thumb={cur.thumb}
+              label={PROVIDER_LABEL[v.provider]}
+              url={v.url}
+              vertical={!!v.vertical}
+              busy={resolving}
+              onPlay={() => setPreviewDone(true)}
+            />
           ) : (
             <div className={ratioClass}>
               {v.provider === "file" ? (
@@ -413,7 +455,7 @@ export default function Browser() {
               ) : (
                 <iframe
                   key={cur.nonce}
-                  src={embedUrl(v, { hostname, start: cur.start })}
+                  src={embedUrl(ev!, { hostname, start: cur.start })}
                   title={cur.title}
                   sandbox={PLAYER_SANDBOX}
                   allow={PLAYER_ALLOW}
@@ -774,6 +816,52 @@ function WebWarn({ url, onTry, onClose }: { url: string; onTry: () => void; onCl
       <div className="row">
         {(!hint || hint.canTry) && <button className="primary" onClick={onTry}>차단 모드로 열기</button>}
         <button onClick={onClose}>닫기</button>
+      </div>
+    </div>
+  );
+}
+
+function Preview({
+  title,
+  thumb,
+  label,
+  url,
+  vertical,
+  busy,
+  onPlay,
+}: {
+  title: string;
+  thumb?: string;
+  label: string;
+  url: string;
+  vertical: boolean;
+  busy: boolean;
+  onPlay: () => void;
+}) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <div className={vertical ? "preview vertical" : "preview"}>
+      <button className="pvimg" onClick={onPlay} disabled={busy} aria-label="여기서 재생">
+        {thumb && !broken ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={thumb} alt={title} referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+        ) : (
+          <span className="pvph">{label}</span>
+        )}
+        <span className="pvplay">{busy ? "…" : "▶"}</span>
+      </button>
+      <div className="pvbody">
+        <div className="pvbtns">
+          <button className="primary" onClick={onPlay} disabled={busy}>
+            {busy ? "영상 주소 확인 중…" : "▶ 여기서 재생"}
+          </button>
+          <a className="btnlink" href={url} target="_blank" rel="noopener noreferrer">
+            ↗ {label} 앱에서 보기
+          </a>
+        </div>
+        <p className="pvhint">
+          {label} 영상은 로그인해야 보이거나 외부 재생을 막은 경우가 많습니다. 여기서 “이용할 수 없는 동영상”이 나오면 [{label} 앱에서 보기]를 눌러 주세요.
+        </p>
       </div>
     </div>
   );

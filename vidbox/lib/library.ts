@@ -73,8 +73,13 @@ export function addFavorite(
   };
 }
 
+/** 제목을 못 받아 임시로 붙인 이름 (예: "Facebook 릴스") — 진짜 제목이 오면 바꿈 */
+export function isPlaceholderTitle(t: string) {
+  return /^(Facebook 릴스|Facebook 영상 \S+|Instagram 릴스 \S+|TikTok 영상 \S+)$/.test(t);
+}
+
 function isBetterTitle(next: string, prev: string, url: string) {
-  return !!next && next !== url && (prev === url || !prev);
+  return !!next && next !== url && !isPlaceholderTitle(next) && (prev === url || !prev || isPlaceholderTitle(prev));
 }
 
 export function removeFavorite(lib: Library, key: string): Library {
