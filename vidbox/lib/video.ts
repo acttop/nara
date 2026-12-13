@@ -7,6 +7,10 @@ export type Provider =
   | "twitch"
   | "navertv"
   | "bilibili"
+  | "tiktok"
+  | "instagram"
+  | "soop"
+  | "facebook"
   | "file"
   | "web";
 
@@ -32,6 +36,10 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
   twitch: "Twitch",
   navertv: "네이버TV",
   bilibili: "Bilibili",
+  tiktok: "TikTok",
+  instagram: "Instagram",
+  soop: "SOOP",
+  facebook: "Facebook",
   file: "영상 파일",
   web: "웹페이지",
 };
@@ -202,6 +210,39 @@ export function parseVideoUrl(input: string): Video | null {
     }
   }
 
+  // ── TikTok ──
+  if (host === "tiktok.com") {
+    const id = path.match(/\/video\/(\d{8,})/)?.[1] ?? path.match(/^\/(?:embed\/v2|player\/v1)\/(\d{8,})/)?.[1];
+    if (id) {
+      return { key: `tiktok:${id}`, provider: "tiktok", id, url: `https://www.tiktok.com/@/video/${id}`, start: 0, vertical: true };
+    }
+  }
+
+  // ── Instagram 릴스·게시물 영상 ──
+  if (host === "instagram.com") {
+    const m = path.match(/^\/(?:[A-Za-z0-9._]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,})/);
+    if (m) {
+      const kind = m[1] === "reels" ? "reel" : m[1];
+      return { key: `instagram:${m[2]}`, provider: "instagram", id: `${kind}:${m[2]}`, url: `https://www.instagram.com/${kind}/${m[2]}/`, start: 0, vertical: true };
+    }
+  }
+
+  // ── SOOP(구 아프리카TV) 다시보기 ──
+  if (host === "vod.sooplive.co.kr" || host === "vod.afreecatv.com") {
+    const id = path.match(/^\/player\/(\d+)/)?.[1];
+    if (id) {
+      return { key: `soop:${id}`, provider: "soop", id, url: `https://vod.sooplive.co.kr/player/${id}`, start };
+    }
+  }
+
+  // ── Facebook 영상 ──
+  if (host === "facebook.com" || host === "web.facebook.com") {
+    const id = path.match(/\/videos\/(?:[^/]+\/)?(\d{6,})/)?.[1] ?? (path.startsWith("/watch") ? q.get("v") : null) ?? path.match(/^\/reel\/(\d{6,})/)?.[1];
+    if (id && /^\d+$/.test(id)) {
+      return { key: `facebook:${id}`, provider: "facebook", id, url: `https://www.facebook.com/watch/?v=${id}`, start: 0 };
+    }
+  }
+
   // ── 영상 파일 직접 주소 ──
   if (FILE_EXT.test(u.pathname + u.search)) {
     u.hash = "";
@@ -263,6 +304,16 @@ export function embedUrl(v: Video, opts: { hostname: string; start?: number; aut
       if (start) p.set("t", String(start));
       return `https://player.bilibili.com/player.html?${p}`;
     }
+    case "tiktok":
+      return `https://www.tiktok.com/player/v1/${v.id}?autoplay=${auto ? 1 : 0}&rel=0&music_info=0&description=0`;
+    case "instagram": {
+      const [kind, code] = v.id.split(":");
+      return `https://www.instagram.com/${kind}/${code}/embed/`;
+    }
+    case "soop":
+      return `https://vod.sooplive.co.kr/player/${v.id}/embed?autoPlay=${auto ? "true" : "false"}&showChat=false`;
+    case "facebook":
+      return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(v.url)}&show_text=false&autoplay=${auto ? "true" : "false"}`;
     case "file":
       return start ? `${v.url}#t=${start}` : v.url;
     case "web":
@@ -286,6 +337,14 @@ export function defaultTitle(v: Video): string {
       return `네이버TV ${v.id}`;
     case "bilibili":
       return `Bilibili ${v.id}`;
+    case "tiktok":
+      return `TikTok 영상 ${v.id}`;
+    case "instagram":
+      return `Instagram 릴스 ${v.id.split(":")[1]}`;
+    case "soop":
+      return `SOOP 다시보기 ${v.id}`;
+    case "facebook":
+      return `Facebook 영상 ${v.id}`;
     case "file":
     case "web": {
       const u = new URL(v.url);
@@ -295,4 +354,50 @@ export function defaultTitle(v: Video): string {
     default:
       return v.url; // YouTube·Vimeo·Dailymotion은 oEmbed로 채움
   }
+}
+
+/** 서버가 리디렉션을 따라가 원래 주소를 알아낼 단축 주소 도메인 (예: naver.me/xxxx → tv.naver.com/v/…) */
+export const SHORTENERS = [
+  "naver.me", "vt.tiktok.com", "vm.tiktok.com", "fb.watch", "bit.ly", "han.gl", "t.co", "goo.gl", "tinyurl.com", "url.kr", "me2.do",
+];
+
+export function isShortLink(url: string): boolean {
+  try {
+    const h = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    return SHORTENERS.includes(h);
+  } catch {
+    return false;
+  }
+}
+
+/** "web"으로 분류된 주소에 대해, 왜 안 되는지·어떻게 하면 되는지 알려 주는 안내. null이면 일반 안내. */
+export function pageHint(url: string): { title: string; body: string; canTry: boolean } | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^(www\.|m\.)/, "");
+  const share = "영상 화면에서 [공유] → [링크 복사]로 받은 주소를 붙여 넣어 주세요.";
+  if (host === "youtube.com" || host === "youtu.be" || host === "music.youtube.com") {
+    return {
+      title: "YouTube 영상 주소가 아닙니다",
+      body: `홈·채널·검색 화면 주소는 열 수 없습니다(YouTube가 다른 사이트 안에서 보이는 것을 막음). ${share}\n예: https://youtu.be/dQw4w9WgXcQ`,
+      canTry: false,
+    };
+  }
+  if (host === "chzzk.naver.com") {
+    return { title: "치지직은 아직 내장 재생을 지원하지 않습니다", body: "치지직이 외부 사이트 재생용 플레이어를 제공하지 않아 열 수 없습니다.", canTry: false };
+  }
+  if (host === "tv.naver.com") {
+    return { title: "네이버TV 영상 주소가 아닙니다", body: `tv.naver.com/v/숫자 형식의 영상 주소만 재생됩니다. ${share}`, canTry: false };
+  }
+  if (host === "tiktok.com" || host === "instagram.com" || host === "facebook.com" || host === "twitch.tv" || host === "vimeo.com" || host === "dailymotion.com") {
+    return { title: "영상 한 편의 주소가 아닙니다", body: `프로필·홈 화면 주소는 열 수 없습니다. ${share}`, canTry: false };
+  }
+  if (/(^|\.)(netflix\.com|tving\.com|wavve\.com|coupangplay\.com|disneyplus\.com|watcha\.com|primevideo\.com|laftel\.net)$/.test(host)) {
+    return { title: "유료 OTT는 재생할 수 없습니다", body: "넷플릭스·티빙·웨이브·쿠팡플레이 등은 저작권 보호(DRM)로 다른 사이트 안에서 재생되지 않습니다.", canTry: false };
+  }
+  return null;
 }

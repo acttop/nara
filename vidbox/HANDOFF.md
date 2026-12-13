@@ -1,7 +1,8 @@
 # VidBox 인수인계
 
 - 작성: 2026-12-13
-- 위치: `acttop/nara` 저장소 `vidbox/` (나라장터 앱·matzip·MyTube와 분리된 별도 Next.js 앱)
+- 위치: `acttop/nara` 저장소 `vidbox/`
+- 운영: https://vidbox-beta.vercel.app (Vercel 프로젝트 `vidbox` prj_JZoN8VAGXIztJWjz3yHXv7vq5zsT, 팀 acttop) — 배포는 Vercel MCP `create_deployment`(gitSource ref=main, rootDirectory `vidbox`, target production) (나라장터 앱·matzip·MyTube와 분리된 별도 Next.js 앱)
 
 ## 1. 한 줄 요약
 여러 동영상 사이트의 주소를 붙여 넣어 재생하는 **개인용 동영상 브라우저**(PWA)입니다. 플레이어 안의 광고·외부 링크가 새 창을 열거나 화면을 옮기지 못하게 막고, 다시 볼 영상은 폴더·메모·시작 위치와 함께 즐겨찾기에 저장합니다.
@@ -9,7 +10,9 @@
 ## 2. 기능
 | 영역 | 내용 |
 | --- | --- |
-| 재생 | YouTube(일반·Shorts·재생목록, youtube-nocookie), Vimeo, Dailymotion, Twitch(다시보기·클립·채널), 네이버TV, Bilibili, 영상 파일(.mp4 등). 그 밖의 주소는 확인 후 "차단 모드"로 엶 |
+| 재생 | YouTube(일반·Shorts·재생목록, youtube-nocookie), Vimeo, Dailymotion, Twitch(다시보기·클립·채널), 네이버TV, SOOP 다시보기, TikTok, Instagram 릴스, Facebook, Bilibili, 영상 파일(.mp4 등). 그 밖의 주소는 확인 후 "차단 모드"로 엶 |
+| 단축 주소 | naver.me·vt.tiktok.com·fb.watch·bit.ly 등은 `/api/resolve`가 리디렉션만 따라가 원래 주소로 바꿔 엶(정해진 단축 도메인만) |
+| 열 수 없는 주소 안내 | YouTube 홈·채널·검색, 치지직, 유료 OTT(넷플릭스·티빙 등)는 이유와 방법을 안내하고 차단 모드 버튼을 숨김, 최근 본 영상에 남기지 않음 |
 | 주소 입력 | 공유 문구("이거 봐 https://youtu.be/… 재밌음")에서 주소만 추출, `t=1m30s`·`#t=` 시작 위치 인식, [붙여넣기] 버튼, `/?url=주소` 바로 열기 |
 | 광고 링크 차단 | iframe `sandbox="allow-scripts allow-same-origin allow-presentation"` — `allow-popups`·`allow-top-navigation`이 없어 새 창·`window.open`·화면 이동이 모두 막힘. 🔒 화면 잠금(플레이어 위 투명 덮개) |
 | 즐겨찾기 | ☆ 다시 볼 영상 저장, 폴더(칩 필터·추가·삭제), 메모, 시작 위치, 검색(제목·메모), 정렬(저장순·재생순·제목순), 삭제 되돌리기, 재생 횟수 |
@@ -32,7 +35,7 @@ vidbox/
 ```
 npm install && npm test
 npm run build && npm start      # http://localhost:3200
-node tools/e2e.mjs <스크린샷 폴더>  # 아이폰 17 Pro·아이패드 가로, 20개 항목
+node tools/e2e.mjs <스크린샷 폴더>  # 아이폰 17 Pro·아이패드 가로, 24개 항목
 ```
 
 ## 5. 알려진 제약

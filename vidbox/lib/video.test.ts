@@ -90,3 +90,34 @@ test("기본 제목", () => {
   assert.equal(defaultTitle(parseVideoUrl("https://www.twitch.tv/videos/123456789")!), "Twitch 다시보기 123456789");
   assert.equal(defaultTitle(parseVideoUrl("https://cdn.example.com/a/%EC%98%81%EC%83%81.mp4")!), "cdn.example.com · 영상.mp4");
 });
+
+test("TikTok / Instagram / SOOP / Facebook", () => {
+  const tt = parseVideoUrl("https://www.tiktok.com/@someone/video/7312345678901234567?is_from_webapp=1")!;
+  assert.equal(tt.key, "tiktok:7312345678901234567");
+  assert.equal(tt.vertical, true);
+  assert.match(embedUrl(tt, H), /tiktok\.com\/player\/v1\/7312345678901234567/);
+  const ig = parseVideoUrl("https://www.instagram.com/reel/C1abcDEF_gh/?igsh=xyz")!;
+  assert.equal(embedUrl(ig, H), "https://www.instagram.com/reel/C1abcDEF_gh/embed/");
+  assert.equal(parseVideoUrl("https://www.instagram.com/reels/C1abcDEF_gh/")!.key, "instagram:C1abcDEF_gh");
+  const sp = parseVideoUrl("https://vod.sooplive.co.kr/player/123456789")!;
+  assert.match(embedUrl(sp, H), /vod\.sooplive\.co\.kr\/player\/123456789\/embed/);
+  assert.equal(parseVideoUrl("https://vod.afreecatv.com/player/123456789")!.key, "soop:123456789");
+  const fb = parseVideoUrl("https://www.facebook.com/somepage/videos/1234567890123/")!;
+  assert.equal(fb.key, "facebook:1234567890123");
+  assert.match(embedUrl(fb, H), /facebook\.com\/plugins\/video\.php\?href=/);
+});
+
+test("단축 주소·안내 문구", async () => {
+  const { isShortLink, pageHint } = await import("./video.ts");
+  assert.ok(isShortLink("https://naver.me/AbCdEf"));
+  assert.ok(isShortLink("https://vt.tiktok.com/ZSabc/"));
+  assert.ok(!isShortLink("https://youtu.be/dQw4w9WgXcQ"));
+  // 홈·채널 주소 → web + 구체적 안내, 차단 모드 버튼 없음
+  for (const u of ["https://www.youtube.com/", "https://m.youtube.com/@channel", "https://www.youtube.com/results?search_query=a"]) {
+    const v = parseVideoUrl(u)!;
+    assert.equal(v.provider, "web", u);
+    assert.equal(pageHint(v.url)!.canTry, false, u);
+  }
+  assert.match(pageHint("https://www.netflix.com/watch/1")!.title, /OTT/);
+  assert.equal(pageHint("https://some-site.example/v/1"), null);
+});

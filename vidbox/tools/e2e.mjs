@@ -129,6 +129,24 @@ for (const [label, dev] of [
   assert.equal(new URL(page.url()).search, "");
   ok(`${label}: ?url= 바로 열기 + Shorts 세로 화면`);
 
+  // 11) YouTube 홈 주소 → 구체적 안내, 차단 모드 버튼 없음
+  await page.fill('input[aria-label="동영상 주소"]', "https://m.youtube.com/");
+  await page.click("button.go");
+  await page.getByText("YouTube 영상 주소가 아닙니다").waitFor();
+  assert.equal(await page.getByRole("button", { name: "차단 모드로 열기" }).count(), 0);
+  await page.screenshot({ path: `${OUT}/${label}-hint.png` });
+  ok(`${label}: YouTube 홈 주소 안내`);
+
+  // 12) 단축 주소(naver.me) → 원래 주소로 바꿔 재생 (서버 응답은 가짜)
+  await page.route("**/api/resolve**", (r) =>
+    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ url: "https://m.tv.naver.com/v/12345678" }) }),
+  );
+  await page.route(/tv\.naver\.com\/embed/, (r) => r.fulfill({ status: 200, contentType: "text/html", body: FAKE_PLAYER }));
+  await page.fill('input[aria-label="동영상 주소"]', "https://naver.me/AbCdEf");
+  await page.click("button.go");
+  await page.waitForFunction(() => /tv\.naver\.com\/embed\/12345678/.test(document.querySelector(".player iframe")?.getAttribute("src") ?? ""));
+  ok(`${label}: naver.me 단축 주소 → 네이버TV 재생`);
+
   assert.deepEqual(errors, []);
   await ctx.close();
 }

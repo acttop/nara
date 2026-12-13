@@ -5,6 +5,8 @@ import {
   defaultTitle,
   embedUrl,
   formatTime,
+  isShortLink,
+  pageHint,
   parseTime,
   parseVideoUrl,
   PLAYER_ALLOW,
@@ -92,7 +94,10 @@ export default function Browser() {
     setCur({ video, title, thumb, start, nonce: Date.now() });
     setWebConfirmed(false);
     setLocked(false);
-    setLib((l) => recordPlay(l, { key: video.key, provider: video.provider, url: video.url, title, thumb }));
+    // 열 수 없는 페이지(YouTube 홈 등)는 최근 본 영상에 남기지 않음
+    if (!(video.provider === "web" && pageHint(video.url))) {
+      setLib((l) => recordPlay(l, { key: video.key, provider: video.provider, url: video.url, title, thumb }));
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
 
     if (OEMBED.has(video.provider)) {
@@ -116,9 +121,27 @@ export default function Browser() {
         return false;
       }
       setInputError("");
-      const fav = libRef.current.favorites.find((f) => f.key === v.key);
-      play(v, fav ? { title: fav.title, thumb: fav.thumb, start: v.start || fav.start } : undefined);
       setInput("");
+      const go = (video: Video) => {
+        const fav = libRef.current.favorites.find((f) => f.key === video.key);
+        play(video, fav ? { title: fav.title, thumb: fav.thumb, start: video.start || fav.start } : undefined);
+      };
+      // naver.me·vt.tiktok.com 같은 단축 주소는 서버에서 원래 주소를 알아낸 뒤 연다
+      if (v.provider === "web" && isShortLink(v.url)) {
+        setInputError("단축 주소를 여는 중…");
+        fetch(`/api/resolve?url=${encodeURIComponent(v.url)}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((j: { url?: string | null } | null) => {
+            setInputError("");
+            go((j?.url && parseVideoUrl(j.url)) || v);
+          })
+          .catch(() => {
+            setInputError("");
+            go(v);
+          });
+        return true;
+      }
+      go(v);
       return true;
     },
     [play],
@@ -267,17 +290,7 @@ export default function Browser() {
       {cur && v && (
         <section className="now">
           {v.provider === "web" && !webConfirmed ? (
-            <div className="webwarn">
-              <p>
-                <b>지원 목록에 없는 웹페이지</b>입니다.
-                <br />
-                차단 모드(새 창·페이지 이동 금지)로 열어 볼 수 있지만, 사이트가 다른 곳에 끼워 보이는 것을 막으면 빈 화면이 됩니다.
-              </p>
-              <div className="row">
-                <button className="primary" onClick={() => setWebConfirmed(true)}>차단 모드로 열기</button>
-                <button onClick={() => setCur(null)}>닫기</button>
-              </div>
-            </div>
+            <WebWarn url={v.url} onTry={() => setWebConfirmed(true)} onClose={() => setCur(null)} />
           ) : (
             <div className={ratioClass}>
               {v.provider === "file" ? (
@@ -308,6 +321,7 @@ export default function Browser() {
             </div>
           )}
 
+          {!(v.provider === "web" && !webConfirmed) && (
           <div className="nowinfo">
             <h1 className="title">{cur.title === v.url && OEMBED.has(v.provider) ? "제목 불러오는 중…" : cur.title}</h1>
             <div className="meta">
@@ -340,6 +354,7 @@ export default function Browser() {
               <a href={v.url} target="_blank" rel="noopener noreferrer">원본 사이트에서 열기</a>
             </p>
           </div>
+          )}
         </section>
       )}
 
@@ -482,7 +497,7 @@ export default function Browser() {
         <summary>설정 · 백업 · 사용법</summary>
         <div className="morebody">
           <h3>지원 사이트</h3>
-          <p>YouTube(일반·Shorts·재생목록), Vimeo, Dailymotion, Twitch(다시보기·클립·생방송), 네이버TV, Bilibili, 영상 파일 주소(.mp4 등). 그 밖의 주소는 차단 모드로 열어 볼 수 있습니다.</p>
+          <p>YouTube(일반·Shorts·재생목록), Vimeo, Dailymotion, Twitch(다시보기·클립·생방송), 네이버TV, SOOP 다시보기, TikTok, Instagram 릴스, Facebook, Bilibili, 영상 파일 주소(.mp4 등). naver.me 같은 단축 주소도 열립니다. 그 밖의 주소는 차단 모드로 열어 볼 수 있습니다.</p>
           <h3>광고 링크 차단</h3>
           <p>플레이어는 새 창 열기·페이지 이동 권한이 없는 격리 영역에서 돌아갑니다. 광고를 실수로 눌러도 다른 사이트로 넘어가지 않습니다. 아이들에게 보여 줄 때는 <b>🔒 화면 잠금</b>으로 플레이어 터치 자체를 막을 수 있습니다.</p>
           <h3>바로 열기 주소</h3>
@@ -570,6 +585,34 @@ export default function Browser() {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function WebWarn({ url, onTry, onClose }: { url: string; onTry: () => void; onClose: () => void }) {
+  const hint = pageHint(url);
+  return (
+    <div className="webwarn">
+      <p className="srcurl">{url}</p>
+      {hint ? (
+        <>
+          <p><b>{hint.title}</b></p>
+          <p className="pre">{hint.body}</p>
+        </>
+      ) : (
+        <>
+          <p><b>재생 방법을 모르는 주소입니다</b></p>
+          <p>
+            지원 사이트: YouTube, Vimeo, Dailymotion, Twitch, 네이버TV, SOOP, TikTok, Instagram 릴스, Facebook, Bilibili, 영상 파일(.mp4).
+            <br />
+            그 밖의 사이트는 차단 모드(새 창·페이지 이동 금지)로 열어 볼 수 있지만, 사이트가 막으면 빈 화면이 됩니다.
+          </p>
+        </>
+      )}
+      <div className="row">
+        {(!hint || hint.canTry) && <button className="primary" onClick={onTry}>차단 모드로 열기</button>}
+        <button onClick={onClose}>닫기</button>
+      </div>
     </div>
   );
 }
