@@ -387,4 +387,4 @@ ol { padding-left: 20px; margin: 4px 0; }
 .dup-banner .small { flex: 1; }
 .dup-banner .btn { flex: none; }
 .dup-done { margin: 0 0 8px; }
-.token-uses { list-style: none; padding-left: 0; } .token-uses li { margin: 6px 0; }
+ul.plain.token-uses { list-style: none; padding-left: 0; } .token-uses li { margin: 6px 0; }
