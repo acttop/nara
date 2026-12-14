@@ -173,6 +173,22 @@ function ProgressBar({ id }: { id: string }) {
   );
 }
 
+/** 24시간 이내 올라온 영상 */
+function isNew(v: Video): boolean {
+  const t = Date.parse(v.publishedAt);
+  return Number.isFinite(t) && Date.now() - t < 24 * 3600 * 1000;
+}
+
+/** 거의 다 본 영상 (90% 이상 또는 끝 15초 이내) */
+function isWatched(id: string): boolean {
+  const p = getProgress(id);
+  return !!p && p.d > 0 && p.t > 10 && (p.t / p.d >= 0.9 || p.t >= p.d - 15);
+}
+
+function NewBadge({ v }: { v: Video }) {
+  return isNew(v) && !isWatched(v.id) ? <span className="badge new">NEW</span> : null;
+}
+
 type Tab = "feed" | "search" | "manage";
 
 // ───────────────────────── 메인 ─────────────────────────
@@ -585,10 +601,11 @@ function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: num
   return (
     <div className="grid">
       {videos.map((v, i) => (
-        <div key={v.id + i} className="card">
+        <div key={v.id + i} className={isWatched(v.id) ? "card watched" : "card"}>
           <button className="plain" onClick={() => onPlay(i)}>
           <div className="thumb">
             <Thumb src={v.thumbnail} />
+            <NewBadge v={v} />
             {v.isShort ? (
               <span className="badge">Shorts</span>
             ) : (
@@ -755,6 +772,10 @@ function FeedView({
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [unwatchedOnly, setUnwatchedOnly] = useState(() => {
+    try { return localStorage.getItem("mytube:unwatchedOnly") === "1"; } catch { return false; }
+  });
+  const [sort, setSort] = useState<"new" | "views" | "short">("new");
 
   const channels = useMemo(
     () => store.favorites.filter((f) => group === "__all" || f.group === group),
@@ -796,9 +817,20 @@ function FeedView({
 
   const more = useChannelMore(channelId);
   const shown = useMemo(() => {
-    const list = channelId && more.extra.length ? mergeVideos(videos, more.extra) : videos;
-    return store.hideShorts ? list.filter((v) => !v.isShort) : list;
-  }, [videos, more.extra, channelId, store.hideShorts]);
+    let list = channelId && more.extra.length ? mergeVideos(videos, more.extra) : videos;
+    if (store.hideShorts) list = list.filter((v) => !v.isShort);
+    if (unwatchedOnly) list = list.filter((v) => !isWatched(v.id));
+    if (sort === "views") list = [...list].sort((a, b) => (b.views ?? 0) - (a.views ?? 0));
+    else if (sort === "short") list = [...list].sort((a, b) => (a.duration ?? Infinity) - (b.duration ?? Infinity));
+    return list;
+  }, [videos, more.extra, channelId, store.hideShorts, unwatchedOnly, sort]);
+
+  // 채널별 새 영상(24시간 이내, 안 본 것) 개수
+  const newCount = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const v of videos) if (isNew(v) && !isWatched(v.id)) m.set(v.channelId, (m.get(v.channelId) ?? 0) + 1);
+    return m;
+  }, [videos]);
 
   if (store.favorites.length === 0) {
     return (
@@ -838,6 +870,22 @@ function FeedView({
             />
             Shorts 숨기기
           </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={unwatchedOnly}
+              onChange={(e) => {
+                setUnwatchedOnly(e.target.checked);
+                try { localStorage.setItem("mytube:unwatchedOnly", e.target.checked ? "1" : "0"); } catch { /* ignore */ }
+              }}
+            />
+            안 본 영상만
+          </label>
+          <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="정렬">
+            <option value="new">최신순</option>
+            <option value="views">조회수순</option>
+            <option value="short">짧은 순</option>
+          </select>
           <button className={showHistory ? "chip on" : "chip"} onClick={() => setShowHistory((v) => !v)}>
             최근 시청 ({store.history.length})
           </button>
@@ -855,7 +903,10 @@ function FeedView({
             title={c.title}
             onClick={() => setChannelId(channelId === c.id ? null : c.id)}
           >
-            {c.thumbnail ? <img src={c.thumbnail} alt="" /> : <span>{c.title.slice(0, 1)}</span>}
+            <span className="avatar-wrap">
+              {c.thumbnail ? <img src={c.thumbnail} alt="" /> : <span>{c.title.slice(0, 1)}</span>}
+              {(newCount.get(c.id) ?? 0) > 0 && <span className="avatar-count">{newCount.get(c.id)}</span>}
+            </span>
             <small>{c.title}</small>
           </button>
         ))}
@@ -875,7 +926,15 @@ function FeedView({
             <div className="notice">{failed.length}개 채널의 피드를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>
           )}
           {loading && videos.length === 0 ? (
-            <p className="muted center">피드를 불러오는 중…</p>
+            <div className="grid" aria-label="피드를 불러오는 중">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="skel">
+                  <div className="skel-thumb" />
+                  <div className="skel-line" />
+                  <div className="skel-line short" />
+                </div>
+              ))}
+            </div>
           ) : (
             <VideoGrid videos={shown} onPlay={(i) => onPlay(shown, i)} />
           )}
