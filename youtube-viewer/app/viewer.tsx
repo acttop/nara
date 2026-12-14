@@ -314,6 +314,7 @@ export default function App() {
   const sync = useSync(store, setRaw, ready);
   const [tab, setTab] = useState<Tab>("feed");
   const [player, setPlayer] = useState<{ list: Video[]; index: number } | null>(null);
+const[minimized,setMinimized]=useState(false);
   // 영상을 누르기 전에 YouTube 플레이어 스크립트를 미리 받아 둠 → 누르자마자 바로 재생
   useEffect(() => {
     const t = setTimeout(() => void loadYT(), 1500);
@@ -405,6 +406,7 @@ export default function App() {
   const play = useCallback(
     (list: Video[], index: number) => {
       setPlayer({ list, index });
+      setMinimized(false);
       const v = list[index];
       setStore((s) => ({ ...s, history: [v, ...s.history.filter((h) => h.id !== v.id)].slice(0, 50) }));
     },
@@ -473,6 +475,17 @@ export default function App() {
           onToggleFav={toggleFavorite}
           onNavigate={(i) => play(player.list, i)}
           onClose={() => setPlayer(null)}
+          minimized={minimized}
+          onMinimize={() => setMinimized(true)}
+          onExpand={() => setMinimized(false)}
+          onQueueNext={(vid) => {
+            setPlayer((cur) => {
+              if (!cur) return cur;
+              const rest = cur.list.filter((x, i) => i <= cur.index || x.id !== vid.id);
+              return { list: [...rest.slice(0, cur.index + 1), vid, ...rest.slice(cur.index + 1)], index: cur.index };
+            });
+            notify("⏭ 바로 다음에 재생됩니다");
+          }}
           onFinished={onFinished}
         />
       )}
@@ -1697,6 +1710,10 @@ function Player({
   onNavigate,
   onClose,
   onFinished,
+minimized,
+onMinimize,
+onExpand,
+onQueueNext,
 }: {
   list: Video[];
   index: number;
@@ -1705,6 +1722,10 @@ function Player({
   onNavigate: (i: number) => void;
   onClose: () => void;
   onFinished: (id: string) => void;
+  minimized: boolean;
+  onMinimize: () => void;
+  onExpand: () => void;
+  onQueueNext: (v: Video) => void;
 }) {
   const v = list[index];
   const hasPrev = index > 0;
@@ -1797,6 +1818,36 @@ function Player({
       return true;
     }
   });
+  const [rate, setRate] = useState(() => {
+    try { return Number(localStorage.getItem("mytube:rate")) || 1; } catch { return 1; }
+  });
+  const rateRef = useRef(rate);
+  rateRef.current = rate;
+  function cycleRate() {
+    const rates = [1, 1.25, 1.5, 1.75, 2, 0.75];
+    const next = rates[(rates.indexOf(rate) + 1) % rates.length] ?? 1;
+    setRate(next);
+    try { localStorage.setItem("mytube:rate", String(next)); } catch { /* ignore */ }
+    try { playerRef.current?.setPlaybackRate?.(next); } catch { /* ignore */ }
+  }
+  const [sleepMin, setSleepMin] = useState(0);
+  const sleepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function cycleSleep() {
+    const opts = [0, 15, 30, 60];
+    const next = opts[(opts.indexOf(sleepMin) + 1) % opts.length] ?? 0;
+    setSleepMin(next);
+    if (sleepTimer.current) clearTimeout(sleepTimer.current);
+    if (next > 0) {
+      sleepTimer.current = setTimeout(() => {
+        wasPlaying.current = false;
+        try { playerRef.current?.pauseVideo?.(); } catch { /* ignore */ }
+        setSleepMin(0);
+        flashVb("🌙 수면 타이머로 재생을 멈췄어요");
+      }, next * 60 * 1000);
+      flashVb(`🌙 ${next}분 뒤 재생이 멈춰요`);
+    }
+  }
+  useEffect(() => () => { if (sleepTimer.current) clearTimeout(sleepTimer.current); }, []);
   const latest = useRef({ index, list, autoNext, onNavigate, onFinished });
   latest.current = { index, list, autoNext, onNavigate, onFinished };
   const [resumeFrom, setResumeFrom] = useState<number | null>(() => resumeAt(v.id) || null);
@@ -1919,6 +1970,7 @@ function Player({
           },
           onReady: () => {
             try {
+              playerRef.current?.setPlaybackRate?.(rateRef.current);
               playerRef.current?.playVideo?.();
             } catch {
               /* ignore */
@@ -1946,7 +1998,10 @@ function Player({
               }, 150);
               return;
             }
-            if (e.data === YT_PLAYING) wasPlaying.current = true;
+            if (e.data === YT_PLAYING) {
+              wasPlaying.current = true;
+              try { playerRef.current?.setPlaybackRate?.(rateRef.current); } catch { /* ignore */ }
+            }
             else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
             else if (e.data === YT_ENDED) {
               wasPlaying.current = false;
@@ -2183,9 +2238,9 @@ function Player({
   const upNext = list.slice(index + 1, index + 31);
 
   return (
-    <div className="pv" ref={scrollRef} role="dialog" aria-label={v.title}>
+    <div className={minimized ? "pv mini" : "pv"} ref={scrollRef} role="dialog" aria-label={v.title}>
       <div className="pv-bar">
-        <button className="icon" onClick={close} aria-label="닫기">
+        <button className="icon" onClick={onMinimize} aria-label="작게 보기">
           ⌄
         </button>
         <span className="muted small">
@@ -2255,6 +2310,12 @@ function Player({
               </button>
               <button className={autoNext ? "pill on" : "pill"} onClick={toggleAuto}>
                 자동 다음 {autoNext ? "ON" : "OFF"}
+              </button>
+              <button className={rate !== 1 ? "pill on" : "pill"} onClick={cycleRate}>
+                배속 {rate}x
+              </button>
+              <button className={sleepMin ? "pill on" : "pill"} onClick={cycleSleep}>
+                🌙 {sleepMin ? `${sleepMin}분` : "수면 타이머"}
               </button>
               <button className={panel === "tv" ? "pill on" : "pill"} onClick={() => setPanel((x) => (x === "tv" ? null : "tv"))}>
                 📺 TV로 보기
@@ -2376,7 +2437,8 @@ function Player({
             <p className="muted small">마지막 영상입니다.</p>
           ) : (
             upNext.map((n, i) => (
-              <button key={n.id + i} className="next-row" onClick={() => onNavigate(index + 1 + i)}>
+              <div key={n.id + i} className="next-wrap">
+              <button className="next-row" onClick={() => onNavigate(index + 1 + i)}>
                 <span className="nthumb">
                   <Thumb src={n.thumbnail} small />
                   <ProgressBar id={n.id} />
@@ -2389,10 +2451,38 @@ function Player({
                   </span>
                 </span>
               </button>
+              {i > 0 && (
+                <button className="queue-btn" onClick={() => onQueueNext(n)} title="바로 다음에 재생">
+                  ⏭ 다음
+                </button>
+              )}
+              </div>
             ))
           )}
         </aside>
       </div>
+      {minimized && (
+        <div className="mini-bar">
+          <button className="mini-title" onClick={onExpand}>
+            <b>{v.title}</b>
+            <small>{v.channelTitle}</small>
+          </button>
+          <button
+            className="icon"
+            aria-label={isPlaying ? "일시정지" : "재생"}
+            onClick={() => {
+              try {
+                if (isPlaying) { wasPlaying.current = false; playerRef.current?.pauseVideo?.(); }
+                else { wasPlaying.current = true; playerRef.current?.playVideo?.(); }
+              } catch { /* ignore */ }
+            }}
+          >
+            {isPlaying ? "⏸" : "▶"}
+          </button>
+          <button className="icon" aria-label="크게 보기" onClick={onExpand}>⌃</button>
+          <button className="icon" aria-label="닫기" onClick={close}>✕</button>
+        </div>
+      )}
     </div>
   );
 }
