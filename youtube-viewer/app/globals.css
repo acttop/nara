@@ -297,3 +297,15 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 /* 자동 재생이 음소거로만 허용될 때 영상 위 '소리 켜기' 버튼 */
 .unmute-btn { position: absolute; left: 10px; top: 10px; z-index: 4; padding: 8px 14px; border: 0; border-radius: 999px;
   background: rgba(0, 0, 0, .75); color: #fff; font-size: 14px; font-weight: 700; }
+/* ── 피드 UX: NEW 배지·다 본 영상·새 영상 개수·스켈레톤 ── */
+.badge.new { left: 6px; right: auto; top: 6px; bottom: auto; font-weight: 700; letter-spacing: .04em; }
+.card.watched .thumb img { opacity: .45; }
+.card.watched .title, .card.watched .meta { opacity: .55; }
+.avatar-wrap { position: relative; display: block; width: 48px; height: 48px; background: transparent; border: 0; }
+.avatar-count { position: absolute; top: -4px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700;
+  display: grid; place-items: center; border: 2px solid var(--bg); }
+.skel-thumb { aspect-ratio: 16 / 9; border-radius: 12px; background: var(--surface2); animation: skel-pulse 1.2s ease-in-out infinite; }
+.skel-line { height: 14px; margin-top: 10px; border-radius: 4px; background: var(--surface2); animation: skel-pulse 1.2s ease-in-out infinite; }
+.skel-line.short { width: 55%; height: 12px; margin-top: 6px; }
+@keyframes skel-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
