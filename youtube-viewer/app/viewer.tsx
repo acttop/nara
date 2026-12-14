@@ -320,13 +320,15 @@ const[minimized,setMinimized]=useState(false);
     const t = setTimeout(() => void loadYT(), 1500);
     return () => clearTimeout(t);
   }, []);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const favIds = useMemo(() => new Set(store.favorites.map((f) => f.id)), [store.favorites]);
 
-  const notify = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2200);
+  const notify = useCallback((msg: string, undo?: () => void) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ msg, undo });
+    toastTimer.current = setTimeout(() => setToast(null), undo ? 5000 : 2200);
   }, []);
 
   const addFavorite = useCallback(
@@ -378,8 +380,23 @@ const[minimized,setMinimized]=useState(false);
   );
 
   const toggleFavorite = useCallback(
-    (c: Channel) => (favIds.has(c.id) ? (removeFavorite(c.id), notify(`${c.title} 즐겨찾기 해제`)) : addFavorite(c)),
-    [favIds, addFavorite, removeFavorite, notify],
+    (c: Channel) => {
+      if (!favIds.has(c.id)) return addFavorite(c);
+      const prev = store.favorites.find((f) => f.id === c.id);
+      removeFavorite(c.id);
+      notify(
+        `${c.title} 즐겨찾기 해제`,
+        prev
+          ? () =>
+              setStore((s) =>
+                s.favorites.some((f) => f.id === c.id)
+                  ? s
+                  : { ...s, favorites: [...s.favorites, prev], favAt: Date.now() },
+              )
+          : undefined,
+      );
+    },
+    [favIds, addFavorite, removeFavorite, notify, store.favorites, setStore],
   );
 
   const laterIds = useMemo(() => new Set(store.later.map((v) => v.id)), [store.later]);
@@ -388,15 +405,27 @@ const[minimized,setMinimized]=useState(false);
       has: (id) => laterIds.has(id),
       toggle: (v) => {
         if (laterIds.has(v.id)) {
+          const idx = store.later.findIndex((x) => x.id === v.id);
+          const prev = store.later[idx];
           setStore((s) => ({ ...s, later: s.later.filter((x) => x.id !== v.id) }));
-          notify("나중에 볼 영상에서 제거됨");
+          notify(
+            "나중에 볼 영상에서 제거됨",
+            prev
+              ? () =>
+                  setStore((s) =>
+                    s.later.some((x) => x.id === v.id)
+                      ? s
+                      : { ...s, later: [...s.later.slice(0, idx), prev, ...s.later.slice(idx)] },
+                  )
+              : undefined,
+          );
         } else {
           setStore((s) => ({ ...s, later: [...s.later, { ...v, addedAt: Date.now() }].slice(-LATER_MAX) }));
           notify("＋ 나중에 볼 영상에 추가됨");
         }
       },
     }),
-    [laterIds, setStore, notify],
+    [laterIds, setStore, notify, store.later],
   );
   const onFinished = useCallback(
     (id: string) => setStore((s) => (s.later.some((v) => v.id === id) ? { ...s, later: s.later.filter((v) => v.id !== id) } : s)),
@@ -489,7 +518,22 @@ const[minimized,setMinimized]=useState(false);
           onFinished={onFinished}
         />
       )}
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className="toast">
+          <span>{toast.msg}</span>
+          {toast.undo && (
+            <button
+              className="toast-undo"
+              onClick={() => {
+                toast.undo?.();
+                setToast(null);
+              }}
+            >
+              실행 취소
+            </button>
+          )}
+        </div>
+      )}
       {!player && <ToTop />}
     </div>
     </LaterCtx.Provider>
@@ -610,31 +654,108 @@ function ToTop({ target, className = "" }: { target?: React.RefObject<HTMLElemen
 }
 
 function VideoGrid({ videos, onPlay, empty }: { videos: Video[]; onPlay: (i: number) => void; empty?: string }) {
+  const later = useContext(LaterCtx);
+  const [menu, setMenu] = useState<Video | null>(null);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressed = useRef(false);
   if (videos.length === 0) return <p className="muted center">{empty ?? "영상이 없습니다."}</p>;
+  const clearPress = () => {
+    if (pressTimer.current) clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+  };
+  const startPress = (v: Video) => {
+    clearPress();
+    longPressed.current = false;
+    pressTimer.current = setTimeout(() => {
+      longPressed.current = true;
+      setMenu(v);
+    }, 500);
+  };
+  const share = async (v: Video) => {
+    const url = `https://www.youtube.com/watch?v=${v.id}`;
+    setMenu(null);
+    try {
+      if (navigator.share) await navigator.share({ title: v.title, url });
+      else await navigator.clipboard.writeText(url);
+    } catch {
+      /* 공유 취소 */
+    }
+  };
   return (
+    <>
     <div className="grid">
       {videos.map((v, i) => (
-        <div key={v.id + i} className={isWatched(v.id) ? "card watched" : "card"}>
+        <div
+          key={v.id + i}
+          className={isWatched(v.id) ? "card watched" : "card"}
+          onClickCapture={(e) => {
+            if (menu || longPressed.current) {
+              e.preventDefault();
+              e.stopPropagation();
+              longPressed.current = false;
+            }
+          }}
+          onTouchStart={() => startPress(v)}
+          onTouchEnd={clearPress}
+          onTouchMove={clearPress}
+          onTouchCancel={clearPress}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            clearPress();
+            longPressed.current = true;
+            setMenu(v);
+          }}
+        >
           <button className="plain" onClick={() => onPlay(i)}>
-          <div className="thumb">
-            <Thumb src={v.thumbnail} />
-            <NewBadge v={v} />
-            {v.isShort ? (
-              <span className="badge">Shorts</span>
-            ) : (
-              v.duration != null && <span className="badge dark">{fmtTime(v.duration)}</span>
-            )}
-            <ProgressBar id={v.id} />
-          </div>
-          <div className="title">{v.title}</div>
-          <div className="meta">
-            {v.channelTitle} · {[fmtViews(v.views), timeAgo(v.publishedAt)].filter(Boolean).join(" · ")}
-          </div>
+            <div className="thumb">
+              <Thumb src={v.thumbnail} />
+              <NewBadge v={v} />
+              {v.isShort ? (
+                <span className="badge">Shorts</span>
+              ) : (
+                v.duration != null && <span className="badge dark">{fmtTime(v.duration)}</span>
+              )}
+              <ProgressBar id={v.id} />
+            </div>
+            <div className="title">{v.title}</div>
+            <div className="meta">
+              {v.channelTitle} · {[fmtViews(v.views), timeAgo(v.publishedAt)].filter(Boolean).join(" · ")}
+            </div>
           </button>
           <LaterButton v={v} />
         </div>
       ))}
     </div>
+    {menu && (
+      <div
+        className="sheet-back"
+        onClick={() => {
+          if (longPressed.current) {
+            longPressed.current = false;
+            return;
+          }
+          setMenu(null);
+        }}
+      >
+        <div className="sheet" onClick={(e) => e.stopPropagation()}>
+          <div className="sheet-title">{menu.title}</div>
+          <button
+            onClick={() => {
+              later.toggle(menu);
+              setMenu(null);
+            }}
+          >
+            {later.has(menu.id) ? "나중에 보기에서 제거" : "나중에 보기"}
+          </button>
+          <a href={`https://www.youtube.com/watch?v=${menu.id}`} target="_blank" rel="noreferrer">
+            YouTube 열기 ↗
+          </a>
+          <button onClick={() => void share(menu)}>공유하기</button>
+          <button onClick={() => setMenu(null)}>닫기</button>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 
@@ -982,9 +1103,43 @@ function SearchView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
 
-  async function run(pageToken?: string) {
-    const query = q.trim();
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("mytube:recentSearches");
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        setRecent(parsed.filter((x): x is string => typeof x === "string").slice(0, 8));
+      }
+    } catch {
+      /* 저장된 검색 기록을 읽을 수 없음 */
+    }
+  }, []);
+
+  const saveRecent = (query: string) => {
+    setRecent((prev) => {
+      const next = [query, ...prev.filter((x) => x !== query)].slice(0, 8);
+      try {
+        localStorage.setItem("mytube:recentSearches", JSON.stringify(next));
+      } catch {
+        /* 저장 실패 무시 */
+      }
+      return next;
+    });
+  };
+
+  const clearRecent = () => {
+    setRecent([]);
+    try {
+      localStorage.removeItem("mytube:recentSearches");
+    } catch {
+      /* 삭제 실패 무시 */
+    }
+  };
+
+  async function run(pageToken?: string, preset?: string) {
+    const query = (preset ?? q).trim();
     if (!query) return;
     // 영상 URL을 붙여넣으면 바로 재생
     const vid = parseVideoId(query);
@@ -992,6 +1147,7 @@ function SearchView({
       onPlay([{ id: vid, title: "붙여넣은 영상", channelId: "", channelTitle: "", publishedAt: "", thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` }], 0);
       return;
     }
+    if (!pageToken) saveRecent(query);
     setLoading(true);
     setError(null);
     try {
@@ -1026,6 +1182,11 @@ function SearchView({
           placeholder="검색어 또는 YouTube 영상 URL 붙여넣기"
           autoFocus
         />
+        {q && (
+          <button type="button" className="chip" aria-label="검색어 지우기" onClick={() => setQ("")}>
+            ✕
+          </button>
+        )}
         <select value={type} onChange={(e) => setType(e.target.value as "video" | "channel")}>
           <option value="video">영상</option>
           <option value="channel">채널</option>
@@ -1041,6 +1202,27 @@ function SearchView({
           검색
         </button>
       </form>
+      {recent.length > 0 && (
+        <div className="chips recent-chips">
+          {recent.map((term) => (
+            <button
+              key={term}
+              className="chip"
+              onClick={() => {
+                setQ(term);
+                setVideos([]);
+                setChannels([]);
+                run(undefined, term);
+              }}
+            >
+              🕘 {term}
+            </button>
+          ))}
+          <button className="chip" onClick={clearRecent}>
+            기록 지우기
+          </button>
+        </div>
+      )}
 
       {error && <div className="error">{error}</div>}
 
@@ -1260,6 +1442,9 @@ function ManageView({
           {sync.status.state === "error" && "● 동기화 실패 · 다시 시도 ↻"}
           {sync.status.state === "off" && "● 동기화 꺼짐"}
         </button>
+        <form method="post" action="/api/logout" className="logout manage-logout">
+          <button title="로그아웃">로그아웃</button>
+        </form>
       </div>
 
       {addOpen && (
