@@ -313,3 +313,19 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .toolbar .row { flex-wrap: wrap; }
 .check { white-space: nowrap; }
 .avatar .avatar-count { width: auto; height: 18px; min-width: 18px; border-radius: 999px; background: var(--red); font-size: 11px; }
+
+/* ── 미니 플레이어·다음 재생 큐 ── */
+.next-wrap { display: flex; align-items: center; gap: 4px; }
+.next-wrap .next-row { flex: 1; min-width: 0; }
+.queue-btn { flex: none; padding: 6px 9px; font-size: 12px; border-radius: 999px; }
+.pv.mini { inset: auto 12px calc(12px + env(safe-area-inset-bottom, 0px)) 12px; height: 76px;
+  border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: flex;
+  box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+.pv.mini .pv-bar, .pv.mini .pv-info, .pv.mini .pv-next, .pv.mini .to-top { display: none !important; }
+.pv.mini .pv-body { display: block; padding: 0; margin: 0; }
+.pv.mini .pv-frame { position: relative; top: auto; left: auto; width: 128px; height: 76px; aspect-ratio: auto; border-radius: 0; flex: none; }
+.mini-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; background: var(--surface); }
+.mini-title { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  background: transparent; border: 0; padding: 6px 0; text-align: left; }
+.mini-title b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.mini-title small { color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
