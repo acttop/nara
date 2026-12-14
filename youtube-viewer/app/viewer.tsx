@@ -484,7 +484,7 @@ const[minimized,setMinimized]=useState(false);
         </form>
       </header>
 
-      <main className="main">
+      <main className={player && minimized ? "main has-mini" : "main"}>
         {!ready ? (
           <p className="muted">불러오는 중…</p>
         ) : tab === "feed" ? (
@@ -1633,7 +1633,7 @@ function ChannelRow({
         </button>
         <button onClick={toggle}>{open ? "접기" : "영상 보기"}</button>
         <a className="btn" href={`https://www.youtube.com/channel/${fav.id}`} target="_blank" rel="noreferrer">
-          원본
+          YouTube ↗
         </a>
         <button className="danger" onClick={onRemove}>
           삭제
