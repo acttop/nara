@@ -2008,11 +2008,40 @@ function Player({
     };
   }, [isPlaying]);
 
+  // 잠금 화면·제어 센터·이어폰 버튼으로 재생/일시정지/이전·다음 (Media Session)
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: v.title,
+        artist: v.channelTitle || "MyTube",
+        album: "MyTube",
+        artwork: v.thumbnail ? [{ src: v.thumbnail, sizes: "320x180", type: "image/jpeg" }] : [],
+      });
+      navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+      const ms = navigator.mediaSession;
+      ms.setActionHandler("play", () => {
+        wasPlaying.current = true;
+        try { playerRef.current?.playVideo?.(); } catch { /* ignore */ }
+      });
+      ms.setActionHandler("pause", () => {
+        wasPlaying.current = false;
+        try { playerRef.current?.pauseVideo?.(); } catch { /* ignore */ }
+      });
+      ms.setActionHandler("previoustrack", hasPrev ? () => onNavigate(index - 1) : null);
+      ms.setActionHandler("nexttrack", hasNext ? () => onNavigate(index + 1) : null);
+      ms.setActionHandler("seekbackward", (d) => seekTo(Math.max(0, (playerRef.current?.getCurrentTime?.() ?? 0) - (d.seekOffset || 10))));
+      ms.setActionHandler("seekforward", (d) => seekTo((playerRef.current?.getCurrentTime?.() ?? 0) + (d.seekOffset || 10)));
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v.id, v.title, v.channelTitle, v.thumbnail, isPlaying, hasPrev, hasNext, index]);
   // 화면이 꺼지거나 다른 앱으로 전환되면 YouTube가 일시정지하므로 재생을 다시 시도
   useEffect(() => {
     const onVis = () => {
       if (!document.hidden || !wasPlaying.current) return;
-      [150, 700, 1600].forEach((ms) =>
+      [150, 700, 1600, 3000, 5000, 9000].forEach((ms) =>
         setTimeout(() => {
           try {
             const p = playerRef.current;
