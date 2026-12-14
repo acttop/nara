@@ -309,3 +309,7 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .skel-line { height: 14px; margin-top: 10px; border-radius: 4px; background: var(--surface2); animation: skel-pulse 1.2s ease-in-out infinite; }
 .skel-line.short { width: 55%; height: 12px; margin-top: 6px; }
 @keyframes skel-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+/* 피드 툴바·아바타 배지 수정 (휴대폰에서 글자 세로 줄바꿈/배지가 아바타를 덮던 문제) */
+.toolbar .row { flex-wrap: wrap; }
+.check { white-space: nowrap; }
+.avatar .avatar-count { width: auto; height: 18px; min-width: 18px; border-radius: 999px; background: var(--red); font-size: 11px; }
