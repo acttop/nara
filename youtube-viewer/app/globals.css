@@ -351,3 +351,13 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   .toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   .pv.mini { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 }
+
+.main.has-mini { padding-bottom: calc(176px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 640px) {
+  .manage-row { padding: 8px 2px; row-gap: 6px; }
+  .ch-name b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ch-actions { flex-wrap: nowrap; padding-left: 50px; gap: 4px; }
+  .ch-actions button, .ch-actions .btn { padding: 5px 7px; font-size: 12px; white-space: nowrap; }
+  .ch-actions select { padding: 4px 4px; font-size: 13px; max-width: 76px; }
+  .mini-title small { display: none; }
+}
