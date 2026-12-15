@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { embedUrl, parseTakeoutCsv, parseVideoId, type Channel, type Video } from "@/lib/youtube";
-import { DEFAULT_GROUP, LATER_MAX, mergeState, type Favorite, type LaterItem, type Prog, type SyncState } from "@/lib/sync";
+import { DEFAULT_GROUP, LATER_MAX, mergeState, type Favorite, type LaterItem, type MusicList, type Prog, type SyncState } from "@/lib/sync";
 
 // ───────────────────────── 저장소 (localStorage) ─────────────────────────
 
@@ -16,11 +16,13 @@ type Store = {
   tombs: Record<string, number>;
   later: LaterItem[];
   laterAt: number;
+	musicLists: MusicList[];
+	musicAt: number;
 };
 
 const KEY = "mytube:v1";
 const EMPTY: Store = {
-  favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0,
+  favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0,
 };
 
 function load(): Store {
@@ -53,6 +55,7 @@ function useStore() {
         if (removed.length) out.tombs = { ...prev.tombs, ...Object.fromEntries(removed.map((f) => [f.id, now])) };
       }
       if (next.history !== prev.history) out.histAt = now;
+			if (next.musicLists !== prev.musicLists) out.musicAt = now;
       if (next.later !== prev.later) {
         out.laterAt = now;
         const keep = new Set(next.later.map((v) => v.id));
@@ -209,6 +212,8 @@ function toSync(s: Store): SyncState {
     progress: allProgress(),
     later: s.later,
     laterAt: s.laterAt,
+		musicLists: s.musicLists,
+		musicAt: s.musicAt,
   };
 }
 
@@ -259,6 +264,8 @@ function useSync(store: Store, setRaw: SetStore, ready: boolean) {
         histAt: merged.histAt,
         later: merged.later,
         laterAt: merged.laterAt,
+			musicLists: merged.musicLists,
+			musicAt: merged.musicAt,
       }));
       setStatus({ state: "ok", at: Date.now() });
     } catch (e) {
@@ -304,7 +311,7 @@ function useSync(store: Store, setRaw: SetStore, ready: boolean) {
     if (JSON.stringify(toSync(store)) === lastSent.current) return;
     schedule(3000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.favAt, store.histAt, store.laterAt, ready]);
+  }, [store.favAt, store.histAt, store.laterAt, store.musicAt, ready]);
 
   return { status, syncNow };
 }
@@ -493,7 +500,7 @@ const[minimized,setMinimized]=useState(false);
         ) : tab === "search" ? (
           <SearchView favIds={favIds} onToggleFav={toggleFavorite} onPlay={play} />
         				)	:	tab	===	"music"	?	(
-					<MusicView	onPlay={play}	notify={notify}	/>
+					<MusicView onPlay={play} notify={notify} store={store} setStore={setStore} />
 ) : (
           <ManageView store={store} setStore={setStore} addFavorite={addFavorite} notify={notify} onPlay={play} sync={sync} />
         )}
@@ -1088,37 +1095,59 @@ function FeedView({
 
 //	───	음악	───
 const MUSIC_PRESETS: Record<string, string> = {"90년대 한국팝송": "서태지 난 알아요|서태지와 아이들 컴백홈|H.O.T. 캔디|터보 트위스트 킹|S.E.S. I'm Your Girl|조성모 To Heaven", "자기 전 편안한 음악": "Norah Jones Come Away With Me|Norah Jones Don't Know Why|Ed Sheeran Thinking Out Loud|Ed Sheeran Perfect|Sam Smith Stay With Me|Adele Make You Feel My Love|Coldplay The Scientist|BTS 봄날|폴킴 모든 날 모든 순간|볼빨간사춘기 우주를 줄게|John Legend All of Me|Christina Perri A Thousand Years|Lewis Capaldi Someone You Loved|BTS Life Goes On|Coldplay Yellow|James Arthur Say You Won't Let Go|Adele Someone Like You|Jack Johnson Better Together|Jason Mraz I'm Yours|악뮤 어떻게 이별까지 사랑하겠어", "아침 출근길 드라이브": "BTS Dynamite|BTS Butter|BLACKPINK 뚜두뚜두|TWICE FANCY|NewJeans Hype Boy|NewJeans Super Shy|aespa Next Level|SEVENTEEN 손오공|Stray Kids 신메뉴|IVE After LIKE|LE SSERAFIM ANTIFRAGILE|Red Velvet 빨간 맛|EXO Love Shot|Pharrell Williams Happy|Maroon 5 Sugar|Coldplay Viva La Vida|Dua Lipa Levitating|Ed Sheeran Shape of You|Mark Ronson Uptown Funk|Justin Timberlake CAN'T STOP THE FEELING|Katy Perry Roar|Taylor Swift Shake It Off|Imagine Dragons Believer|OneRepublic Counting Stars|Avicii Wake Me Up|Calvin Harris Summer|Queen Don't Stop Me Now|BTS Permission to Dance|BLACKPINK How You Like That|TWICE CHEER UP|Stray Kids 특|aespa Savage|BLACKPINK Pink Venom|Dua Lipa Don't Start Now|Coldplay A Sky Full of Stars|Ed Sheeran Castle on the Hill|Maroon 5 Moves Like Jagger|SEVENTEEN HOT|LE SSERAFIM FEARLESS|EXO 으르렁|ITZY 달라달라|아이들 TOMBOY|TWICE Dance The Night Away|Imagine Dragons Thunder|David Guetta Titanium|WALK THE MOON Shut Up and Dance|Olivia Rodrigo good 4 u|Harry Styles As It Was|Red Velvet Psycho|Red Velvet Bad Boy", "발라드 명곡 50": "김범수 보고싶다|박효신 눈의 꽃|박효신 야생화|성시경 너의 모든 순간|성시경 두 사람|임창정 소주 한 잔|백지영 그 여자|거미 기억상실|다비치 이 사랑|폴킴 너를 만나|박재정 헤어지자 말해요|정승환 너였다면|케이윌 말해 뭐해|이소라 바람이 분다|김광석 사랑했지만|신승훈 I Believe|이문세 사랑이 지나가면|김동률 다시 사랑한다 말할까|윤종신 좋니|휘성 불치병|에일리 첫눈처럼 너에게 가겠다|태연 Fine|김나영 어땠을까|SG워너비 살다가|버즈 가시|장혜진 1994년 어느 늦은 밤|Adele Hello|벤 Can't Go|Celine Dion My Heart Will Go On|Whitney Houston I Will Always Love You|Mariah Carey Hero|Sam Smith Too Good at Goodbyes|Ed Sheeran Photograph|John Legend Ordinary People|Lewis Capaldi Before You Go|Bruno Mars When I Was Your Man|Elton John Your Song|Eric Clapton Tears in Heaven|Boyz II Men End of the Road|Richard Marx Right Here Waiting|Air Supply All Out of Love|Extreme More Than Words|Celine Dion Because You Loved Me|Whitney Houston I Have Nothing|조장혁 중독된 사랑|볼빨간사춘기 좋다고 말해|거미 어른아이|백지영 한참 지나서|성시경 거리에서|Adele Easy On Me", "강원도 저녁 드라이브": "BTS Euphoria|NewJeans Ditto|NewJeans OMG|IVE I AM|TWICE Feel Special|BLACKPINK STAY|SEVENTEEN Darl+ing|aespa Welcome To MY World|Stray Kids Levanter|SEVENTEEN Circles|EXO Universe|BTS Mikrokosmos|BTS Magic Shop|DAY6 한 페이지가 될 수 있게|DAY6 예뻤어|볼빨간사춘기 여행|볼빨간사춘기 썸 탈꺼야|악뮤 Love Lee|10CM 폰서트|멜로망스 선물|N.Flying 옥탑방|로이킴 봄봄봄|Zion.T 양화대교|Crush Beautiful|DEAN instagram|헤이즈 비도 오고 그래서|태연 11:11|태연 I|이하이 한숨|Coldplay Fix You|Coldplay Sparks|Ed Sheeran Give Me Love|John Mayer Slow Dancing in a Burning Room|John Mayer Gravity|The Weeknd Blinding Lights|The Weeknd Save Your Tears|Dua Lipa Love Again|Taylor Swift Lover|Taylor Swift cardigan|Harry Styles Adore You|Maroon 5 Memories|Maroon 5 Payphone|OneRepublic Secrets|Lana Del Rey Summertime Sadness|Lana Del Rey Young and Beautiful|Billie Eilish ocean eyes|Billie Eilish BIRDS OF A FEATHER|Fleetwood Mac Dreams|Eagles Hotel California|Norah Jones Sunrise", "크리스마스 캐롤": "Mariah Carey All I Want for Christmas Is You|Wham Last Christmas|Michael Buble It's Beginning To Look a Lot Like Christmas|Nat King Cole The Christmas Song|Bing Crosby White Christmas|Frank Sinatra Let It Snow|Ariana Grande Santa Tell Me|Kelly Clarkson Underneath the Tree|Justin Bieber Mistletoe|Brenda Lee Rockin' Around the Christmas Tree|Bobby Helms Jingle Bell Rock|Andy Williams It's the Most Wonderful Time of the Year|Jose Feliciano Feliz Navidad|Darlene Love Christmas Baby Please Come Home|The Ronettes Sleigh Ride|Paul McCartney Wonderful Christmastime|John Lennon Happy Xmas|Elton John Step Into Christmas|Band Aid Do They Know It's Christmas|Chris Rea Driving Home for Christmas|Eartha Kitt Santa Baby|Michael Buble Holly Jolly Christmas|Michael Buble Santa Claus Is Coming To Town|Frank Sinatra Have Yourself a Merry Little Christmas|Bing Crosby I'll Be Home for Christmas|Nat King Cole Deck The Halls|Gene Autry Rudolph the Red-Nosed Reindeer|Jimmy Durante Frosty The Snowman|Mariah Carey O Holy Night|Josh Groban Believe|Pentatonix Mary Did You Know|Pentatonix Carol of the Bells|Sia Snowman|Sia Santa's Coming For Us|Taylor Swift Christmas Tree Farm|Ed Sheeran Elton John Merry Christmas|Coldplay Christmas Lights|Elvis Presley Blue Christmas|Chuck Berry Run Rudolph Run|The Beach Boys Little Saint Nick|Stevie Wonder What Christmas Means To Me|Jackson 5 I Saw Mommy Kissing Santa Claus|Frank Sinatra Jingle Bells|Kelly Clarkson Please Come Home for Christmas|Pentatonix Hallelujah|태연 This Christmas|EXO 12월의 기적|TWICE Merry & Happy|Stray Kids Christmas EveL|V Christmas Tree"};
-type MusicList	=	{	name:	string;	tracks:	Video[]	};
 
-function	MusicView({
+function MusicView({
 	onPlay,
 	notify,
-}:	{
-	onPlay:	(list:	Video[],	i:	number)	=>	void;
-	notify:	(m:	string)	=>	void;
-})	{
+	store,
+	setStore,
+}: {
+	onPlay: (list: Video[], i: number) => void;
+	notify: (m: string) => void;
+	store: Store;
+	setStore: SetStore;
+}) {
 	const	[q,	setQ]	=	useState("");
 	const	[results,	setResults]	=	useState<Video[]>([]);
 	const	[busy,	setBusy]	=	useState(false);
-	const	[lists,	setLists]	=	useState<MusicList[]>([]);
+	const lists = store.musicLists;
 	const [importing, setImporting] = useState("");
 	const [sel,	setSel]	=	useState(0);
 
-	useEffect(()	=>	{
-		try	{
-			const	raw	=	localStorage.getItem("mytube:musicLists");
-			if	(raw)	{
-				const	parsed	=	JSON.parse(raw)	as	MusicList[];
-				if	(Array.isArray(parsed))	setLists(parsed);
-			}
-		}	catch	{}
-	},	[]);
+	useEffect(() => {
+		// 동기화 전 로컬 목록은 한 번만 가져온다 (동기화된 목록이 있으면 그쪽 우선)
+		try {
+			const raw = localStorage.getItem("mytube:musicLists");
+			if (!raw) return;
+			localStorage.removeItem("mytube:musicLists");
+			if (store.musicLists.length) return;
+			const parsed = JSON.parse(raw) as MusicList[];
+			if (Array.isArray(parsed) && parsed.length)
+				setStore((s) => (s.musicLists.length ? s : { ...s, musicLists: parsed }));
+		} catch {}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 
-	const	save	=	(next:	MusicList[])	=>	{
-		setLists(next);
-		try	{
-			localStorage.setItem("mytube:musicLists",	JSON.stringify(next));
-		}	catch	{}
+	const save = (next: MusicList[]) => {
+		setStore((s) => ({ ...s, musicLists: next }));
+	};
+
+	const toggleLike = (v: Video) => {
+		const liked = lists.find((l) => l.name === "♥ 좋아요");
+		if (liked?.tracks.some((t) => t.id === v.id)) {
+			save(
+				lists.map((l) =>
+					l.name === "♥ 좋아요" ? { ...l, tracks: l.tracks.filter((t) => t.id !== v.id) } : l,
+				),
+			);
+			notify("좋아요에서 뺐어요");
+		} else if (liked) {
+			save(lists.map((l) => (l.name === "♥ 좋아요" ? { ...l, tracks: [...l.tracks, v] } : l)));
+			notify("♥ 좋아요에 담았어요");
+		} else {
+			save([...lists, { name: "♥ 좋아요", tracks: [v] }]);
+			notify("♥ 좋아요에 담았어요");
+		}
 	};
 
 	const	cur	=	lists[Math.min(sel,	lists.length	-	1)]	as	MusicList	|	undefined;
@@ -1254,8 +1283,17 @@ function	MusicView({
 								</button>
 								<button
 									type="button"
+									className={"chip" + (lists.some((l) => l.name === "♥ 좋아요" && l.tracks.some((t) => t.id === v.id)) ? " on" : "")}
+									onClick={() => toggleLike(v)}
+									aria-label="좋아요"
+									title="좋아요"
+								>
+									♥
+								</button>
+								<button
+									type="button"
 									className="chip"
-									onClick={()	=>	addTrack(v)}
+									onClick={() => addTrack(v)}
 								>
 									＋	담기
 								</button>
@@ -2288,7 +2326,20 @@ onQueueNext,
       return true;
     }
   });
-  const [rate, setRate] = useState(() => {
+  const [repeat, setRepeat] = useState<0 | 1 | 2>(() => {
+		try {
+			const v = Number(localStorage.getItem("mytube:repeat"));
+			return v === 1 || v === 2 ? v : 0;
+		} catch {
+			return 0;
+		}
+	});
+	function cycleRepeat() {
+		const next = ((repeat + 1) % 3) as 0 | 1 | 2;
+		setRepeat(next);
+		try { localStorage.setItem("mytube:repeat", String(next)); } catch { /* ignore */ }
+	}
+	const [rate, setRate] = useState(() => {
     try { return Number(localStorage.getItem("mytube:rate")) || 1; } catch { return 1; }
   });
   const rateRef = useRef(rate);
@@ -2360,8 +2411,8 @@ onQueueNext,
     if (!next) stopKeepAlive();
     flashVb(next ? "🎧 백그라운드 모드 ON — 화면을 꺼도 재생을 유지해요" : "백그라운드 모드 OFF");
   }
-  const latest = useRef({ index, list, autoNext, onNavigate, onFinished });
-  latest.current = { index, list, autoNext, onNavigate, onFinished };
+  const latest = useRef({ index, list, autoNext, repeat, onNavigate, onFinished });
+  latest.current = { index, list, autoNext, repeat, onNavigate, onFinished };
   const [resumeFrom, setResumeFrom] = useState<number | null>(() => resumeAt(v.id) || null);
 
   /** 닫기 전에 위치를 먼저 저장해야 피드의 '이어보기'에 바로 반영됨 */
@@ -2519,7 +2570,12 @@ onQueueNext,
               wasPlaying.current = false;
               latest.current.onFinished(loadedId.current);
               const c = latest.current;
-              if (c.autoNext && c.index < c.list.length - 1) c.onNavigate(c.index + 1);
+              if (c.repeat === 2) {
+					playerRef.current?.seekTo?.(0, true);
+					playerRef.current?.playVideo?.();
+					wasPlaying.current = true;
+				} else if (c.autoNext && c.index < c.list.length - 1) c.onNavigate(c.index + 1);
+				else if (c.repeat === 1 && c.list.length && c.index >= c.list.length - 1) c.onNavigate(0);
             }
           },
         },
@@ -2830,7 +2886,10 @@ onQueueNext,
               <button className={autoNext ? "pill on" : "pill"} onClick={toggleAuto}>
                 자동 다음 {autoNext ? "ON" : "OFF"}
               </button>
-              <button className={rate !== 1 ? "pill on" : "pill"} onClick={cycleRate}>
+              <button className={repeat ? "pill on" : "pill"} onClick={cycleRepeat}>
+				🔁 반복 {repeat === 0 ? "OFF" : repeat === 1 ? "전체" : "한 곡"}
+			</button>
+			<button className={rate !== 1 ? "pill on" : "pill"} onClick={cycleRate}>
                 배속 {rate}x
               </button>
               <button className={sleepMin ? "pill on" : "pill"} onClick={cycleSleep}>
