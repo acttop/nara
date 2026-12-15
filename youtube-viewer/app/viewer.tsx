@@ -1112,6 +1112,7 @@ function MusicView({
 	const	[busy,	setBusy]	=	useState(false);
 	const lists = store.musicLists;
 	const [importing, setImporting] = useState("");
+	const [view, setView] = useState<"list" | "search" | "import">("list");
 	const [appleUrl, setAppleUrl] = useState("");
 	const [sel,	setSel]	=	useState(0);
 
@@ -1278,7 +1279,13 @@ function MusicView({
 
 				return	(
 		<div	className="music">
-			<section	className="panel">
+		<div className="chips" style={{ gridColumn: "1 / -1" }}>
+			<button type="button" className={view === "list" ? "chip on" : "chip"} onClick={() => setView("list")}>내 플레이리스트</button>
+			<button type="button" className={view === "search" ? "chip on" : "chip"} onClick={() => setView("search")}>곡 검색</button>
+			<button type="button" className={view === "import" ? "chip on" : "chip"} onClick={() => setView("import")}>가져오기</button>
+		</div>
+		{view === "search" && (>
+			<section	className="panel" style={{ gridColumn: "1 / -1" }}>
 				<h2>🎵	음악</h2>
 				<form	className="searchbar"	onSubmit={search}>
 					<input
@@ -1331,8 +1338,11 @@ function MusicView({
 					</p>
 				)}
 			</section>
-			<section	className="panel">
-				<h2>내 플레이리스트</h2>
+		)}
+		{view !== "search" && (
+		<section className="panel" style={{ gridColumn: "1 / -1" }}>
+			<h2>{view === "import" ? "가져오기" : "내 플레이리스트"}</h2>
+			{view === "import" && (<>
 			<form className="searchbar" onSubmit={importApple}>
 				<input
 					value={appleUrl}
@@ -1358,7 +1368,9 @@ function MusicView({
 				))}
 			</div>
 			{importing && <p className="muted small">{importing}</p>}
-				<div	className="chips">
+			</>)}
+			{view === "list" && (<>
+			<div className="chips">
 					{lists.map((l,	i)	=>	(
 						<button
 							type="button"
@@ -1428,7 +1440,7 @@ function MusicView({
 							</div>
 						)	:	(
 							<p	className="empty">
-								아직	담긴	곡이	없습니다.	왼쪽에서	곡을	검색해	＋	담기를	눌러	보세요.	예:	아이유
+								아직	담긴	곡이	없습니다.	곡 검색에서	곡을	검색해	＋	담기를	눌러	보세요.	예:	아이유
 							</p>
 						)}
 					</>
@@ -1437,8 +1449,10 @@ function MusicView({
 						아직	플레이리스트가	없습니다.	곡을	검색해	＋	담기를	누르거나	＋	새	플레이리스트로	만들어	보세요.	예:	아이유
 					</p>
 				)}
-			</section>
-		</div>
+			</>)}
+		</section>
+		)}
+	</div>
 	);
 }
 
