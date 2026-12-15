@@ -2033,6 +2033,48 @@ onQueueNext,
     }
   }
   useEffect(() => () => { if (sleepTimer.current) clearTimeout(sleepTimer.current); }, []);
+  // 🎧 백그라운드 모드: 거의 무음인 오디오 세션을 유지해 화면을 꺼도 재생이 이어지게 함 (기본 ON)
+  const [bgMode, setBgMode] = useState(() => {
+    try {
+      return localStorage.getItem("mytube:bgMode") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const bgRef = useRef(bgMode);
+  bgRef.current = bgMode;
+  const keepAlive = useRef<AudioContext | null>(null);
+  function startKeepAlive() {
+    try {
+      if (!keepAlive.current) {
+        const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AC) return;
+        const ctx = new AC();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = 20;
+        gain.gain.value = 0.0001;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        keepAlive.current = ctx;
+      }
+      if (keepAlive.current.state === "suspended") void keepAlive.current.resume();
+    } catch { /* ignore */ }
+  }
+  function stopKeepAlive() {
+    try {
+      if (keepAlive.current?.state === "running") void keepAlive.current.suspend();
+    } catch { /* ignore */ }
+  }
+  function toggleBg() {
+    const next = !bgMode;
+    setBgMode(next);
+    bgRef.current = next;
+    try { localStorage.setItem("mytube:bgMode", next ? "1" : "0"); } catch { /* ignore */ }
+    if (!next) stopKeepAlive();
+    flashVb(next ? "🎧 백그라운드 모드 ON — 화면을 꺼도 재생을 유지해요" : "백그라운드 모드 OFF");
+  }
   const latest = useRef({ index, list, autoNext, onNavigate, onFinished });
   latest.current = { index, list, autoNext, onNavigate, onFinished };
   const [resumeFrom, setResumeFrom] = useState<number | null>(() => resumeAt(v.id) || null);
@@ -2307,6 +2349,12 @@ onQueueNext,
     };
   }, [isPlaying]);
 
+  // 🎧 백그라운드 모드면 재생 중에만 오디오 세션을 유지
+  useEffect(() => {
+    if (bgMode && isPlaying) startKeepAlive();
+    else stopKeepAlive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bgMode, isPlaying]);
   // 잠금 화면·제어 센터·이어폰 버튼으로 재생/일시정지/이전·다음 (Media Session)
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
@@ -2340,7 +2388,8 @@ onQueueNext,
   useEffect(() => {
     const onVis = () => {
       if (!document.hidden || !wasPlaying.current) return;
-      [150, 700, 1600, 3000, 5000, 9000].forEach((ms) =>
+      if (bgRef.current) startKeepAlive();
+      (bgRef.current ? [150, 700, 1600, 3000, 5000, 9000, 14000, 20000, 30000] : [150, 700, 1600]).forEach((ms) =>
         setTimeout(() => {
           try {
             const p = playerRef.current;
@@ -2505,8 +2554,11 @@ onQueueNext,
               <button className={panel === "tv" ? "pill on" : "pill"} onClick={() => setPanel((x) => (x === "tv" ? null : "tv"))}>
                 📺 TV로 보기
               </button>
-              <button className={panel === "bg" ? "pill on" : "pill"} onClick={() => setPanel((x) => (x === "bg" ? null : "bg"))}>
-                🎧 백그라운드 재생
+              <button className={bgMode ? "pill on" : "pill"} onClick={toggleBg}>
+              🎧 백그라운드 {bgMode ? "ON" : "OFF"}
+            </button>
+            <button className={panel === "bg" ? "pill on" : "pill"} onClick={() => setPanel((x) => (x === "bg" ? null : "bg"))}>
+                백그라운드 방법
               </button>
               <a className="pill" href={`https://www.youtube.com/watch?v=${v.id}`} target="_blank" rel="noreferrer">
                 YouTube ↗
