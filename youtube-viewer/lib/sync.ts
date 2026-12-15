@@ -4,6 +4,7 @@ import type { Channel, Video } from "./youtube";
 export type Favorite = Channel & { group: string; addedAt: number };
 export type Prog = { t: number; d: number; at: number };
 export type LaterItem = Video & { addedAt: number };
+export type MusicList = { name: string; tracks: Video[] };
 
 export type SyncState = {
   favorites: Favorite[];
@@ -19,6 +20,9 @@ export type SyncState = {
   /** 나중에 볼 영상 (삭제 기록은 tombs 공유: 채널 id는 UC… 24자, 영상 id는 11자라 겹치지 않음) */
   later: LaterItem[];
   laterAt: number;
+  /** 음악 플레이리스트 */
+  musicLists: MusicList[];
+  musicAt: number;
 };
 
 export const DEFAULT_GROUP = "기본";
@@ -38,6 +42,8 @@ export const EMPTY_SYNC: SyncState = {
   progress: {},
   later: [],
   laterAt: 0,
+  musicLists: [],
+  musicAt: 0,
 };
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -72,6 +78,13 @@ export function sanitize(input: unknown): SyncState {
     .filter((v): v is LaterItem => !!v && isStr(v.id) && isStr(v.title))
     .slice(0, LATER_MAX)
     .map((v) => ({ ...v, addedAt: isNum(v.addedAt) ? v.addedAt : 0 }));
+  const musicLists = (Array.isArray(o.musicLists) ? o.musicLists : [])
+    .filter((l): l is MusicList => !!l && isStr(l.name) && Array.isArray(l.tracks))
+    .slice(0, 100)
+    .map((l) => ({
+      name: l.name,
+      tracks: l.tracks.filter((v) => !!v && isStr(v.id) && isStr(v.title)).slice(0, 500),
+    }));
   return {
     favorites,
     groups: groups.length ? groups : [DEFAULT_GROUP],
@@ -83,6 +96,8 @@ export function sanitize(input: unknown): SyncState {
     progress,
     later,
     laterAt: isNum(o.laterAt) ? o.laterAt : 0,
+    musicLists,
+    musicAt: isNum(o.musicAt) ? o.musicAt : 0,
   };
 }
 
@@ -127,6 +142,8 @@ export function mergeState(a: SyncState, b: SyncState, now = Date.now()): SyncSt
       .slice(0, keys.length - PROGRESS_MAX)
       .forEach((k) => delete progress[k]);
 
+  const music = b.musicAt > a.musicAt ? b : a;
+
   return {
     favorites,
     groups: groups.length ? groups : [DEFAULT_GROUP],
@@ -138,5 +155,7 @@ export function mergeState(a: SyncState, b: SyncState, now = Date.now()): SyncSt
     progress,
     later,
     laterAt: Math.max(a.laterAt, b.laterAt),
+    musicLists: music.musicLists,
+    musicAt: Math.max(a.musicAt, b.musicAt),
   };
 }
