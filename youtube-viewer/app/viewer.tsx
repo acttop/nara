@@ -1284,7 +1284,7 @@ function MusicView({
 			<button type="button" className={view === "search" ? "chip on" : "chip"} onClick={() => setView("search")}>곡 검색</button>
 			<button type="button" className={view === "import" ? "chip on" : "chip"} onClick={() => setView("import")}>가져오기</button>
 		</div>
-		{view === "search" && (>
+		{view === "search" && (
 			<section	className="panel" style={{ gridColumn: "1 / -1" }}>
 				<h2>🎵	음악</h2>
 				<form	className="searchbar"	onSubmit={search}>
