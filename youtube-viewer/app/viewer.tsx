@@ -320,7 +320,7 @@ export default function App() {
   const { store, setStore, setRaw, ready } = useStore();
   const sync = useSync(store, setRaw, ready);
   const [tab, setTab] = useState<Tab>("feed");
-  const [player, setPlayer] = useState<{ list: Video[]; index: number } | null>(null);
+  const [player, setPlayer] = useState<{ list: Video[]; index: number; music?: boolean } | null>(null);
 const[minimized,setMinimized]=useState(false);
   // 영상을 누르기 전에 YouTube 플레이어 스크립트를 미리 받아 둠 → 누르자마자 바로 재생
   useEffect(() => {
@@ -440,11 +440,11 @@ const[minimized,setMinimized]=useState(false);
   );
 
   const play = useCallback(
-    (list: Video[], index: number) => {
-      setPlayer({ list, index });
+    (list: Video[], index: number, music = false) => {
+      setPlayer({ list, index, music });
       setMinimized(false);
       const v = list[index];
-      setStore((s) => ({ ...s, history: [v, ...s.history.filter((h) => h.id !== v.id)].slice(0, 50) }));
+      if (!music) setStore((s) => ({ ...s, history: [v, ...s.history.filter((h) => h.id !== v.id)].slice(0, 50) }));
     },
     [setStore],
   );
@@ -500,7 +500,7 @@ const[minimized,setMinimized]=useState(false);
         ) : tab === "search" ? (
           <SearchView favIds={favIds} onToggleFav={toggleFavorite} onPlay={play} />
         				)	:	tab	===	"music"	?	(
-					<MusicView onPlay={play} notify={notify} store={store} setStore={setStore} />
+					<MusicView onPlay={(l, i) => play(l, i, true)} notify={notify} store={store} setStore={setStore} />
 ) : (
           <ManageView store={store} setStore={setStore} addFavorite={addFavorite} notify={notify} onPlay={play} sync={sync} />
         )}
@@ -512,7 +512,7 @@ const[minimized,setMinimized]=useState(false);
           index={player.index}
           favIds={favIds}
           onToggleFav={toggleFavorite}
-          onNavigate={(i) => play(player.list, i)}
+          onNavigate={(i) => play(player.list, i, player.music)}
           onClose={() => setPlayer(null)}
           minimized={minimized}
           onMinimize={() => setMinimized(true)}
