@@ -1112,6 +1112,7 @@ function MusicView({
 	const	[busy,	setBusy]	=	useState(false);
 	const lists = store.musicLists;
 	const [importing, setImporting] = useState("");
+	const [appleUrl, setAppleUrl] = useState("");
 	const [sel,	setSel]	=	useState(0);
 
 	useEffect(() => {
@@ -1170,9 +1171,8 @@ function MusicView({
 		}
 	};
 
-	const importPreset = async (name: string) => {
-		if (importing) return;
-		const titles = (MUSIC_PRESETS[name] ?? "").split("|").filter(Boolean);
+	const importTitles = async (name: string, titles: string[]) => {
+		if (importing || !titles.length) return;
 		const tracks: Video[] = [];
 		try {
 			for (let i = 0; i < titles.length; i++) {
@@ -1195,6 +1195,31 @@ function MusicView({
 			notify(name + " " + tracks.length + "곡 가져왔습니다.");
 		} finally {
 			setImporting("");
+		}
+	};
+
+	const importPreset = (name: string) =>
+		importTitles(name, (MUSIC_PRESETS[name] ?? "").split("|").filter(Boolean));
+
+	const importApple = async (e: { preventDefault: () => void }) => {
+		e.preventDefault();
+		const url = appleUrl.trim();
+		if (!url || importing) return;
+		setImporting("Apple Music 플레이리스트 불러오는 중…");
+		try {
+			const d = await getJson<{ name: string; titles: string[] }>(
+				"/api/apple?url=" + encodeURIComponent(url),
+			);
+			if (!d.titles?.length) {
+				setImporting("");
+				notify("플레이리스트에서 곡을 찾지 못했습니다.");
+				return;
+			}
+			await importTitles(d.name || "Apple Music 플레이리스트", d.titles);
+			setAppleUrl("");
+		} catch (err) {
+			setImporting("");
+			notify(err instanceof Error ? err.message : "Apple Music 가져오기에 실패했습니다.");
 		}
 	};
 	const addTrack	=	(v:	Video)	=>	{
@@ -1308,6 +1333,17 @@ function MusicView({
 			</section>
 			<section	className="panel">
 				<h2>내 플레이리스트</h2>
+			<form className="searchbar" onSubmit={importApple}>
+				<input
+					value={appleUrl}
+					onChange={(e) => setAppleUrl(e.target.value)}
+					placeholder="Apple Music 플레이리스트 링크 붙여넣기"
+					aria-label="Apple Music 플레이리스트 링크"
+				/>
+				<button className="primary" disabled={!!importing}>
+					가져오기
+				</button>
+			</form>
 			<div className="chips">
 				{Object.keys(MUSIC_PRESETS).map((name) => (
 					<button
