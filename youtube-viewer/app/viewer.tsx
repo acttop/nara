@@ -189,7 +189,7 @@ function NewBadge({ v }: { v: Video }) {
   return isNew(v) && !isWatched(v.id) ? <span className="badge new">NEW</span> : null;
 }
 
-type Tab = "feed" | "search" | "manage";
+type Tab = "feed" | "search" | "manage"	|	"music";
 
 // ───────────────────────── 메인 ─────────────────────────
 
@@ -471,6 +471,7 @@ const[minimized,setMinimized]=useState(false);
             [
               ["feed", "피드"],
               ["search", "검색"],
+			["music",	"🎵\u0020음악"],
               ["manage", `채널 관리 (${store.favorites.length})`],
             ] as [Tab, string][]
           ).map(([k, label]) => (
@@ -491,7 +492,9 @@ const[minimized,setMinimized]=useState(false);
           <FeedView store={store} setStore={setStore} onPlay={play} goManage={() => setTab("manage")} />
         ) : tab === "search" ? (
           <SearchView favIds={favIds} onToggleFav={toggleFavorite} onPlay={play} />
-        ) : (
+        				)	:	tab	===	"music"	?	(
+					<MusicView	onPlay={play}	notify={notify}	/>
+) : (
           <ManageView store={store} setStore={setStore} addFavorite={addFavorite} notify={notify} onPlay={play} sync={sync} />
         )}
       </main>
@@ -1081,6 +1084,245 @@ function FeedView({
       )}
     </>
   );
+}
+
+//	───	음악	───
+type	MusicList	=	{	name:	string;	tracks:	Video[]	};
+
+function	MusicView({
+	onPlay,
+	notify,
+}:	{
+	onPlay:	(list:	Video[],	i:	number)	=>	void;
+	notify:	(m:	string)	=>	void;
+})	{
+	const	[q,	setQ]	=	useState("");
+	const	[results,	setResults]	=	useState<Video[]>([]);
+	const	[busy,	setBusy]	=	useState(false);
+	const	[lists,	setLists]	=	useState<MusicList[]>([]);
+	const	[sel,	setSel]	=	useState(0);
+
+	useEffect(()	=>	{
+		try	{
+			const	raw	=	localStorage.getItem("mytube:musicLists");
+			if	(raw)	{
+				const	parsed	=	JSON.parse(raw)	as	MusicList[];
+				if	(Array.isArray(parsed))	setLists(parsed);
+			}
+		}	catch	{}
+	},	[]);
+
+	const	save	=	(next:	MusicList[])	=>	{
+		setLists(next);
+		try	{
+			localStorage.setItem("mytube:musicLists",	JSON.stringify(next));
+		}	catch	{}
+	};
+
+	const	cur	=	lists[Math.min(sel,	lists.length	-	1)]	as	MusicList	|	undefined;
+
+	const	search	=	async	(e:	{	preventDefault:	()	=>	void	})	=>	{
+		e.preventDefault();
+		const	query	=	q.trim();
+		if	(!query	||	busy)	return;
+		setBusy(true);
+		try	{
+			const	d	=	await	getJson<{	videos:	Video[]	}>(
+				`/api/search?q=${encodeURIComponent(query	+	"\u0020official\u0020audio")}`,
+			);
+			setResults(d.videos	??	[]);
+			if	(!d.videos?.length)	notify("검색\u0020결과가\u0020없습니다.");
+		}	catch	(err)	{
+			notify(err	instanceof	Error	?	err.message	:	"검색에\u0020실패했습니다.");
+		}	finally	{
+			setBusy(false);
+		}
+	};
+
+	const	addTrack	=	(v:	Video)	=>	{
+		if	(!lists.length)	{
+			save([{	name:	"내\u0020플레이리스트",	tracks:	[v]	}]);
+			setSel(0);
+			notify("내\u0020플레이리스트에\u0020담았습니다.");
+			return;
+		}
+		const	i	=	Math.min(sel,	lists.length	-	1);
+		if	(lists[i].tracks.some((t)	=>	t.id	===	v.id))	{
+			notify("이미\u0020플레이리스트에\u0020있는\u0020곡입니다.");
+			return;
+		}
+		save(
+			lists.map((l,	j)	=>
+				j	===	i	?	{	...l,	tracks:	[...l.tracks,	v]	}	:	l,
+			),
+		);
+				notify(`'${lists[i].name}'에\u0020담았습니다.`);
+	};
+
+	const	createList	=	()	=>	{
+		const	name	=	prompt("새\u0020플레이리스트\u0020이름")?.trim();
+		if	(!name)	return;
+		save([...lists,	{	name,	tracks:	[]	}]);
+		setSel(lists.length);
+	};
+
+	const	deleteList	=	()	=>	{
+		if	(!cur)	return;
+		if	(!confirm(`'${cur.name}'\u0020플레이리스트를\u0020삭제할까요?`))	return;
+		save(lists.filter((_,	i)	=>	i	!==	sel));
+		setSel(0);
+	};
+
+	const	removeTrack	=	(index:	number)	=>	{
+		save(
+			lists.map((l,	i)	=>
+				i	===	sel
+					?	{	...l,	tracks:	l.tracks.filter((_,	j)	=>	j	!==	index)	}
+					:	l,
+			),
+		);
+	};
+
+	const	shufflePlay	=	()	=>	{
+		if	(!cur?.tracks.length)	return;
+		const	shuffled	=	[...cur.tracks];
+		for	(let	i	=	shuffled.length	-	1;	i	>	0;	i--)	{
+			const	j	=	Math.floor(Math.random()	*	(i	+	1));
+			[shuffled[i],	shuffled[j]]	=	[shuffled[j],	shuffled[i]];
+		}
+		onPlay(shuffled,	0);
+	};
+
+				return	(
+		<div	className="music">
+			<section	className="panel">
+				<h2>🎵	음악</h2>
+				<form	className="searchbar"	onSubmit={search}>
+					<input
+						value={q}
+						onChange={(e)	=>	setQ(e.target.value)}
+						placeholder="곡	또는	가수	검색	(예:	아이유	밤편지)"
+						aria-label="곡	검색"
+					/>
+					<button	className="primary"	disabled={busy}>
+						{busy	?	"검색\u0020중…"	:	"검색"}
+					</button>
+				</form>
+				{results.length	?	(
+					<div>
+						{results.map((v,	i)	=>	(
+							<div	className="track-row"	key={v.id}>
+								<button
+									type="button"
+									className="track-main"
+									onClick={()	=>	onPlay(results,	i)}
+								>
+									<img	src={v.thumbnail}	alt=""	loading="lazy"	/>
+									<span>
+										<strong>{v.title}</strong>
+										<small>{v.channelTitle}</small>
+									</span>
+								</button>
+								<button
+									type="button"
+									className="chip"
+									onClick={()	=>	addTrack(v)}
+								>
+									＋	담기
+								</button>
+							</div>
+						))}
+					</div>
+				)	:	(
+					<p	className="empty">
+						곡을	검색해	보세요.	예:	아이유,	뉴진스.	검색	결과에서	＋	담기를	누르면	내	플레이리스트에	저장됩니다.
+					</p>
+				)}
+			</section>
+			<section	className="panel">
+				<h2>내	플레이리스트</h2>
+				<div	className="chips">
+					{lists.map((l,	i)	=>	(
+						<button
+							type="button"
+							key={`${l.name}-${i}`}
+							className={i	===	sel	?	"chip	on"	:	"chip"}
+							onClick={()	=>	setSel(i)}
+						>
+							{l.name}	·	{l.tracks.length}곡
+						</button>
+					))}
+					<button	type="button"	className="chip"	onClick={createList}>
+						＋	새	플레이리스트
+					</button>
+				</div>
+				{cur	?	(
+					<>
+						<div	className="chips">
+							<button
+								type="button"
+								className="chip"
+								disabled={!cur.tracks.length}
+								onClick={()	=>	onPlay(cur.tracks,	0)}
+							>
+								▶	전체	재생
+							</button>
+							<button
+								type="button"
+								className="chip"
+								disabled={!cur.tracks.length}
+								onClick={shufflePlay}
+							>
+								🔀	셔플
+							</button>
+							<button
+								type="button"
+								className="chip	danger"
+								onClick={deleteList}
+							>
+								삭제
+							</button>
+						</div>
+						{cur.tracks.length	?	(
+							<div>
+								{cur.tracks.map((v,	i)	=>	(
+									<div	className="track-row"	key={`${v.id}-${i}`}>
+										<button
+											type="button"
+											className="track-main"
+											onClick={()	=>	onPlay(cur.tracks,	i)}
+										>
+											<img	src={v.thumbnail}	alt=""	loading="lazy"	/>
+											<span>
+												<strong>{v.title}</strong>
+												<small>{v.channelTitle}</small>
+											</span>
+										</button>
+										<button
+											type="button"
+											className="chip	danger"
+											aria-label="곡	삭제"
+											onClick={()	=>	removeTrack(i)}
+										>
+											✕
+										</button>
+									</div>
+								))}
+							</div>
+						)	:	(
+							<p	className="empty">
+								아직	담긴	곡이	없습니다.	왼쪽에서	곡을	검색해	＋	담기를	눌러	보세요.	예:	아이유
+							</p>
+						)}
+					</>
+				)	:	(
+					<p	className="empty">
+						아직	플레이리스트가	없습니다.	곡을	검색해	＋	담기를	누르거나	＋	새	플레이리스트로	만들어	보세요.	예:	아이유
+					</p>
+				)}
+			</section>
+		</div>
+	);
 }
 
 // ───────────────────────── 검색 ─────────────────────────
