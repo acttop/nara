@@ -510,6 +510,7 @@ const[minimized,setMinimized]=useState(false);
         <Player
           list={player.list}
           index={player.index}
+		music={player.music}
           favIds={favIds}
           onToggleFav={toggleFavorite}
           onNavigate={(i) => play(player.list, i, player.music)}
@@ -2268,6 +2269,7 @@ function Comments({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) 
 function Player({
   list,
   index,
+	music = false,
   favIds,
   onToggleFav,
   onNavigate,
@@ -2280,6 +2282,7 @@ onQueueNext,
 }: {
   list: Video[];
   index: number;
+	music?: boolean;
   favIds: Set<string>;
   onToggleFav: (c: Channel) => void;
   onNavigate: (i: number) => void;
@@ -2466,8 +2469,8 @@ onQueueNext,
     if (!next) stopKeepAlive();
     flashVb(next ? "🎧 백그라운드 모드 ON — 화면을 꺼도 재생을 유지해요" : "백그라운드 모드 OFF");
   }
-  const latest = useRef({ index, list, autoNext, repeat, onNavigate, onFinished });
-  latest.current = { index, list, autoNext, repeat, onNavigate, onFinished };
+  const latest = useRef({ index, list, autoNext: autoNext || music, repeat, onNavigate, onFinished });
+  latest.current = { index, list, autoNext: autoNext || music, repeat, onNavigate, onFinished };
   const [resumeFrom, setResumeFrom] = useState<number | null>(() => resumeAt(v.id) || null);
 
   /** 닫기 전에 위치를 먼저 저장해야 피드의 '이어보기'에 바로 반영됨 */
@@ -2751,7 +2754,7 @@ onQueueNext,
     else stopKeepAlive();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bgMode, isPlaying]);
-  // 잠금 화면·제어 센터·이어폰 버튼으로 재생/일시정지/이전·다음 (Media Session)
+  // 잠금 화면·제어 센터·이어폰 버튼으로 재생/일시정지/이전·다음 (Media Session) — 이전·다음은 항상 등록하고 목록 끝에서는 반대쪽으로 순환
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
     try {
@@ -2771,15 +2774,15 @@ onQueueNext,
         wasPlaying.current = false;
         try { playerRef.current?.pauseVideo?.(); } catch { /* ignore */ }
       });
-      ms.setActionHandler("previoustrack", hasPrev ? () => onNavigate(index - 1) : null);
-      ms.setActionHandler("nexttrack", hasNext ? () => onNavigate(index + 1) : null);
+      ms.setActionHandler("previoustrack", () => onNavigate(index > 0 ? index - 1 : list.length - 1));
+      ms.setActionHandler("nexttrack", () => onNavigate(index < list.length - 1 ? index + 1 : 0));
       ms.setActionHandler("seekbackward", (d) => seekTo(Math.max(0, (playerRef.current?.getCurrentTime?.() ?? 0) - (d.seekOffset || 10))));
       ms.setActionHandler("seekforward", (d) => seekTo((playerRef.current?.getCurrentTime?.() ?? 0) + (d.seekOffset || 10)));
     } catch {
       /* ignore */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [v.id, v.title, v.channelTitle, v.thumbnail, isPlaying, hasPrev, hasNext, index]);
+  }, [v.id, v.title, v.channelTitle, v.thumbnail, isPlaying, index, list.length]);
   // 화면이 꺼지거나 다른 앱으로 전환되면 YouTube가 일시정지하므로 재생을 다시 시도
   useEffect(() => {
     const onVis = () => {
