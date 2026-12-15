@@ -2557,6 +2557,7 @@ onQueueNext,
               <button className={bgMode ? "pill on" : "pill"} onClick={toggleBg}>
               🎧 백그라운드 {bgMode ? "ON" : "OFF"}
             </button>
+            {platform === "ios" && (<a className="pill" href="brave://open-url" onClick={openInBrave}>🦁 Brave로 이어 듣기</a>)}
             <button className={panel === "bg" ? "pill on" : "pill"} onClick={() => setPanel((x) => (x === "bg" ? null : "bg"))}>
                 백그라운드 방법
               </button>
