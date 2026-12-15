@@ -424,3 +424,7 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 		grid-template-columns:	1fr;
 	}
 }
+.searchbar{display:flex;gap:8px}
+.searchbar input{flex:1;min-width:0}
+.music .panel{min-height:0}
+
