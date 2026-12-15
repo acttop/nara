@@ -920,6 +920,11 @@ function FeedView({
     try { return localStorage.getItem("mytube:unwatchedOnly") === "1"; } catch { return false; }
   });
   const [sort, setSort] = useState<"new" | "views" | "short">("new");
+  // 음악 플레이리스트 곡은 이어보기·최근 시청에서 제외
+  const history = useMemo(() => {
+    const musicIds = new Set(store.musicLists.flatMap((l) => l.tracks.map((t) => t.id)));
+    return store.history.filter((v) => !musicIds.has(v.id));
+  }, [store.history, store.musicLists]);
 
   const channels = useMemo(
     () => store.favorites.filter((f) => group === "__all" || f.group === group),
@@ -1031,7 +1036,7 @@ function FeedView({
             <option value="short">짧은 순</option>
           </select>
           <button className={showHistory ? "chip on" : "chip"} onClick={() => setShowHistory((v) => !v)}>
-            최근 시청 ({store.history.length})
+            최근 시청 ({history.length})
           </button>
           <button onClick={reload} disabled={loading}>
             {loading ? "불러오는 중…" : "새로고침"}
@@ -1059,12 +1064,12 @@ function FeedView({
       {showHistory ? (
         <>
           <h3 className="section">최근 시청한 영상</h3>
-          <VideoGrid videos={store.history} onPlay={(i) => onPlay(store.history, i)} empty="시청 기록이 없습니다." />
+          <VideoGrid videos={history} onPlay={(i) => onPlay(history, i)} empty="시청 기록이 없습니다." />
         </>
       ) : (
         <>
           <LaterRow later={store.later} onPlay={onPlay} />
-          <ContinueRow history={store.history} onPlay={onPlay} />
+          <ContinueRow history={history} onPlay={onPlay} />
           {error && <div className="error">{error}</div>}
           {failed.length > 0 && (
             <div className="notice">{failed.length}개 채널의 피드를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.</div>
