@@ -2438,6 +2438,22 @@ onQueueNext,
   const bgRef = useRef(bgMode);
   bgRef.current = bgMode;
   const keepAlive = useRef<AudioContext | null>(null);
+  const silentAudio = useRef<HTMLAudioElement | null>(null);
+  // iOS는 페이지 안에 재생 중인 미디어 요소가 있어야 차·이어폰 버튼을 이 페이지로 보냄 (YouTube iframe이 가져가면 다음 곡이 무시됨)
+  function startSilentAudio() {
+    try {
+      if (!silentAudio.current) {
+        const a = new Audio("data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=");
+        a.loop = true;
+        a.volume = 0.01;
+        silentAudio.current = a;
+      }
+      if (silentAudio.current.paused) void silentAudio.current.play().catch(() => {});
+    } catch { /* ignore */ }
+  }
+  function stopSilentAudio() {
+    try { silentAudio.current?.pause(); } catch { /* ignore */ }
+  }
   function startKeepAlive() {
     try {
       if (!keepAlive.current) {
@@ -2750,6 +2766,8 @@ onQueueNext,
 
   // 🎧 백그라운드 모드면 재생 중에만 오디오 세션을 유지
   useEffect(() => {
+    if (isPlaying) startSilentAudio();
+    else stopSilentAudio();
     if (bgMode && isPlaying) startKeepAlive();
     else stopKeepAlive();
     // eslint-disable-next-line react-hooks/exhaustive-deps
