@@ -931,10 +931,9 @@ function FeedView({
     () => store.favorites.filter((f) => group === "__all" || f.group === group),
     [store.favorites, group],
   );
-  const targetIds = useMemo(
-    () => (channelId ? [channelId] : channels.map((c) => c.id)),
-    [channelId, channels],
-  );
+  // 항상 그룹 내 전체 채널을 불러온다. 채널 선택은 shown에서만 거르므로
+  // 다른 채널의 새 영상 배지가 사라지지 않고 재요청도 없다.
+  const targetIds = useMemo(() => channels.map((c) => c.id), [channels]);
   const idsKey = targetIds.join(",");
 
   const reload = useCallback(async () => {
@@ -967,7 +966,8 @@ function FeedView({
 
   const more = useChannelMore(channelId);
   const shown = useMemo(() => {
-    let list = channelId && more.extra.length ? mergeVideos(videos, more.extra) : videos;
+    let list = channelId ? videos.filter((v) => v.channelId === channelId) : videos;
+    if (channelId && more.extra.length) list = mergeVideos(list, more.extra);
     if (store.hideShorts) list = list.filter((v) => !v.isShort);
     if (unwatchedOnly) list = list.filter((v) => !isWatched(v.id));
     if (sort === "views") list = [...list].sort((a, b) => (b.views ?? 0) - (a.views ?? 0));
