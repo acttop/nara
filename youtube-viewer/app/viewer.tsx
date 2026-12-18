@@ -1547,7 +1547,7 @@ function SearchView({
   return (
     <>
       <form
-        className="searchbar"
+        className="searchbar search-main"
         onSubmit={(e) => {
           e.preventDefault();
           setVideos([]);
@@ -1558,7 +1558,7 @@ function SearchView({
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="검색어 또는 YouTube 영상 URL 붙여넣기"
+          placeholder="검색어"
           autoFocus
         />
         {q && (

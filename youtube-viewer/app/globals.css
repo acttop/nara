@@ -438,12 +438,12 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   .topbar { padding: 0; border-bottom: 0; background: transparent; }
   .brand { display: none; }
   .main { padding-top: calc(12px + var(--sat)); }
-  /* 검색: 입력창+검색 버튼 한 줄 넓게, 셀렉트 2개는 아래 줄 */
-  .searchbar { flex-wrap: wrap; margin-bottom: 12px; }
-  .searchbar input { flex: 1 1 0; min-width: 0; }
-  .searchbar .chip { order: 1; }
-  .searchbar .primary { order: 2; }
-  .searchbar select { order: 3; flex: 1; }
+  /* 검색: 입력창+셀렉트+검색 버튼 맨 위 한 줄 (셀렉트 compact) */
+  .search-main { flex-wrap: nowrap; gap: 6px; margin-bottom: 12px; }
+  .search-main input { flex: 1 1 0; min-width: 0; padding: 10px 12px; }
+  .search-main .chip { flex: 0 0 auto; padding: 8px; }
+  .search-main select { flex: 0 1 auto; min-width: 0; padding: 8px 2px; font-size: 14px; }
+  .search-main .primary { flex: 0 0 auto; padding: 8px 12px; }
   .recent-chips { justify-content: flex-start; margin-bottom: 12px; align-items: center; }
   .recent-label { color: var(--muted); font-size: 12px; }
 }
