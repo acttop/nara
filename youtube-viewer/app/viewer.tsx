@@ -1583,6 +1583,7 @@ function SearchView({
       </form>
       {recent.length > 0 && (
         <div className="chips recent-chips">
+          <span className="recent-label">최근 검색</span>
           {recent.map((term) => (
             <button
               key={term}

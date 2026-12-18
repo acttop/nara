@@ -432,3 +432,18 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .searchbar input{flex:1;min-width:0}
 .music .panel{min-height:0}
 
+
+/* 모바일: 탭은 하단 고정, 로그아웃 숨김이라 상단 헤더엔 로고만 남아 공간 낭비 → 로고 줄 제거 (탭바는 header 안이라 header 자체는 유지) */
+@media (max-width: 640px) {
+  .topbar { padding: 0; border-bottom: 0; background: transparent; }
+  .brand { display: none; }
+  .main { padding-top: calc(12px + var(--sat)); }
+  /* 검색: 입력창+검색 버튼 한 줄 넓게, 셀렉트 2개는 아래 줄 */
+  .searchbar { flex-wrap: wrap; margin-bottom: 12px; }
+  .searchbar input { flex: 1 1 0; min-width: 0; }
+  .searchbar .chip { order: 1; }
+  .searchbar .primary { order: 2; }
+  .searchbar select { order: 3; flex: 1; }
+  .recent-chips { justify-content: flex-start; margin-bottom: 12px; align-items: center; }
+  .recent-label { color: var(--muted); font-size: 12px; }
+}
