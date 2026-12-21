@@ -325,6 +325,33 @@ export default function Browser() {
     return () => document.removeEventListener("visibilitychange", pull);
   }, [loaded, showToast]);
 
+  // 미리보기(썸네일) 없는 기존 영상도 목록에 보이게: 한 번씩 다시 조회해 채움
+  const thumbTried = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!loaded) return;
+    const missing = [...lib.favorites, ...lib.history].filter(
+      (it) => !it.thumb && OEMBED.has(it.provider) && !parseVideoUrl(it.url)?.thumb && !thumbTried.current.has(it.key),
+    );
+    if (!missing.length) return;
+    let stop = false;
+    (async () => {
+      for (const it of missing.slice(0, 30)) {
+        if (stop) return;
+        thumbTried.current.add(it.key);
+        try {
+          const r = await fetch(`/api/oembed?url=${encodeURIComponent(it.url)}`);
+          const j = r.ok ? ((await r.json()) as { title?: string | null; thumb?: string | null }) : null;
+          if (j?.thumb || j?.title) setLib((l) => fillTitle(l, it.key, j.title ?? "", j.thumb ?? undefined));
+        } catch {
+          /* 다음 실행 때 다시 */
+        }
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [loaded, lib.favorites, lib.history]);
+
   // 주소창 ?url= 로 열기 (아이폰 단축어·북마클릿용)
   useEffect(() => {
     if (!loaded) return;
@@ -787,7 +814,7 @@ export default function Browser() {
                     }}
                   >
                     {selecting && <span className={picked.has(f.key) ? "check on" : "check"} aria-hidden>{picked.has(f.key) ? "✓" : ""}</span>}
-                    <Thumb src={f.thumb} label={PROVIDER_LABEL[f.provider]} />
+                    <Thumb src={f.thumb} url={f.url} label={PROVIDER_LABEL[f.provider]} />
                     <span className="ctext">
                       <span className="ctitle">{f.title}</span>
                       <span className="cmeta">
@@ -823,7 +850,7 @@ export default function Browser() {
                           if (pv) play(pv, { title: h.title, thumb: h.thumb, start: 0 });
                         }}
                       >
-                        <Thumb src={h.thumb} label={PROVIDER_LABEL[h.provider]} />
+                        <Thumb src={h.thumb} url={h.url} label={PROVIDER_LABEL[h.provider]} />
                         <span className="ctext">
                           <span className="ctitle">{h.title}</span>
                           <span className="cmeta">
@@ -1150,12 +1177,20 @@ function Preview({
   );
 }
 
-function Thumb({ src, label }: { src?: string; label: string }) {
+function Thumb({ src, url, label }: { src?: string; url?: string; label: string }) {
   const [broken, setBroken] = useState(false);
-  if (!src || broken) return <span className="thumb ph">{label}</span>;
+  // 저장된 썸네일이 없어도 주소에서 알 수 있으면(YouTube 등) 그걸로 표시
+  const derived = src ?? (url ? parseVideoUrl(url)?.thumb : undefined);
+  if (!derived || broken)
+    return (
+      <span className="thumb ph" aria-hidden>
+        <span className="phplay">▶</span>
+        <span>{label}</span>
+      </span>
+    );
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img className="thumb" src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+    <img className="thumb" src={derived} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
   );
 }
 

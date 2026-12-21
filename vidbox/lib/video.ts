@@ -127,7 +127,7 @@ export function parseVideoUrl(input: string): Video | null {
         url: `https://www.youtube.com/${vertical ? `shorts/${id}` : `watch?v=${id}`}`,
         start,
         vertical,
-        thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+        thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
       };
     }
     const list = q.get("list");
