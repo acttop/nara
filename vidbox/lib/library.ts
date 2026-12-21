@@ -90,6 +90,25 @@ export function removeFavorite(lib: Library, key: string): Library {
   return { ...lib, favorites: lib.favorites.filter((f) => f.key !== key) };
 }
 
+/** 선택한 영상들을 한 번에 삭제 */
+export function removeFavorites(lib: Library, keys: Iterable<string>): Library {
+  const set = new Set(keys);
+  if (!set.size) return lib;
+  return { ...lib, favorites: lib.favorites.filter((f) => !set.has(f.key)) };
+}
+
+/** 선택한 영상들을 한 번에 폴더 지정("" = 폴더 없음). 없는 폴더면 새로 만든다. */
+export function setFavoritesFolder(lib: Library, keys: Iterable<string>, folder: string): Library {
+  const set = new Set(keys);
+  const name = folder.trim().slice(0, 40);
+  if (!set.size) return lib;
+  return {
+    ...lib,
+    favorites: lib.favorites.map((f) => (set.has(f.key) ? { ...f, folder: name } : f)),
+    folders: name && !lib.folders.includes(name) ? [...lib.folders, name] : lib.folders,
+  };
+}
+
 export function updateFavorite(lib: Library, key: string, patch: Partial<Favorite>): Library {
   const folder = patch.folder?.trim();
   return {

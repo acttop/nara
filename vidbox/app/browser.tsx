@@ -34,6 +34,8 @@ import {
   normalizeLibrary,
   recordPlay,
   removeFavorite,
+  removeFavorites,
+  setFavoritesFolder,
   removeFolder,
   setFolderLock,
   visibleLibrary,
@@ -70,6 +72,9 @@ export default function Browser() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("added");
   const [editing, setEditing] = useState<Favorite | null>(null);
+  // 일괄 선택 모드: 고른 영상들을 한 번에 폴더 지정/삭제
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   // 폴더 잠금: 잠긴 폴더는 로그인 비밀번호를 넣어 그 폴더를 보는 동안만 열림.
   // 전체·다른 폴더·최근 본 영상으로 옮기거나, 앱을 5분 넘게 떠나거나, [🔒 잠그기]를 누르면 다시 잠김
   const [openLocked, setOpenLocked] = useState<string | null>(null);
@@ -419,6 +424,37 @@ export default function Browser() {
     showToast({ msg: `'${short(f.title)}' 삭제`, undo: before });
   };
 
+  const togglePick = (key: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const exitSelecting = () => {
+    setSelecting(false);
+    setPicked(new Set());
+  };
+  const bulkFolder = (name: string) => {
+    if (!picked.size) return;
+    const before = lib;
+    setLib(setFavoritesFolder(lib, picked, name));
+    showToast({ msg: `${picked.size}개를 ${name ? `📁 '${name}' 폴더로` : "폴더 없음으로"} 옮겼습니다`, undo: before });
+    exitSelecting();
+  };
+  const bulkNewFolder = () => {
+    const name = window.prompt("새 폴더 이름 (예: 요리, 운동, 강의)")?.trim();
+    if (name) bulkFolder(name.slice(0, 40));
+  };
+  const bulkDelete = () => {
+    if (!picked.size) return;
+    if (!window.confirm(`선택한 영상 ${picked.size}개를 삭제할까요?`)) return;
+    const before = lib;
+    setLib(removeFavorites(lib, picked));
+    showToast({ msg: `${picked.size}개 삭제`, undo: before });
+    exitSelecting();
+  };
+
   const vis = useMemo(() => visibleLibrary(lib, openLocked), [lib, openLocked]);
   const lockedSet = useMemo(() => new Set(lib.locked ?? []), [lib.locked]);
   const counts = useMemo(() => {
@@ -678,6 +714,46 @@ export default function Browser() {
               >
                 📤
               </button>
+              <button
+                className={selecting ? "sharelist on" : "sharelist"}
+                onClick={() => (selecting ? exitSelecting() : setSelecting(true))}
+                aria-pressed={selecting}
+                title="여러 개 골라 폴더 지정·삭제"
+              >
+                {selecting ? "✕" : "☑"}
+              </button>
+            </div>
+          )}
+          {selecting && (
+            <div className="bulkbar">
+              <span className="bulkcount">{picked.size}개 선택</span>
+              <button onClick={() => setPicked(new Set(shown.map((f) => f.key)))} disabled={!shown.length}>
+                보이는 것 모두
+              </button>
+              <select
+                value=""
+                disabled={!picked.size}
+                aria-label="선택한 영상 폴더 지정"
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === "__new") bulkNewFolder();
+                  else if (v) bulkFolder(v === NO_FOLDER ? "" : v);
+                }}
+              >
+                <option value="">📁 폴더 지정…</option>
+                <option value={NO_FOLDER}>폴더 없음</option>
+                {lib.folders
+                  .filter((f) => !(lockedSet.has(f) && openLocked !== f))
+                  .map((f) => (
+                    <option key={f} value={f}>
+                      📁 {f}
+                    </option>
+                  ))}
+                <option value="__new">＋ 새 폴더…</option>
+              </select>
+              <button className="bulkdel" onClick={bulkDelete} disabled={!picked.size}>
+                🗑 삭제
+              </button>
             </div>
           )}
           {vis.favorites.length === 0 ? (
@@ -690,14 +766,20 @@ export default function Browser() {
           ) : (
             <ul className="cards">
               {shown.map((f) => (
-                <li key={f.key} className={cur?.video.key === f.key ? "card playing" : "card"}>
+                <li
+                  key={f.key}
+                  className={`card${cur?.video.key === f.key ? " playing" : ""}${selecting && picked.has(f.key) ? " picked" : ""}`}
+                >
                   <button
                     className="cardmain"
+                    aria-pressed={selecting ? picked.has(f.key) : undefined}
                     onClick={() => {
+                      if (selecting) return togglePick(f.key);
                       const pv = parseVideoUrl(f.url);
                       if (pv) play(f.vertical === undefined ? pv : { ...pv, vertical: f.vertical }, { title: f.title, thumb: f.thumb, start: f.start });
                     }}
                   >
+                    {selecting && <span className={picked.has(f.key) ? "check on" : "check"} aria-hidden>{picked.has(f.key) ? "✓" : ""}</span>}
                     <Thumb src={f.thumb} label={PROVIDER_LABEL[f.provider]} />
                     <span className="ctext">
                       <span className="ctitle">{f.title}</span>
@@ -710,7 +792,7 @@ export default function Browser() {
                       {f.note && <span className="cnote">{f.note}</span>}
                     </span>
                   </button>
-                  <button className="edit" onClick={() => setEditing(f)} aria-label={`${f.title} 편집`}>✎</button>
+                  {!selecting && <button className="edit" onClick={() => setEditing(f)} aria-label={`${f.title} 편집`}>✎</button>}
                 </li>
               ))}
             </ul>

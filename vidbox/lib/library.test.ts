@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  emptyLibrary, addFavorite, removeFavorite, updateFavorite, addFolder, removeFolder,
+  emptyLibrary, addFavorite, removeFavorite, removeFavorites, setFavoritesFolder, updateFavorite, addFolder, removeFolder,
   recordPlay, fillTitle, filterFavorites, normalizeLibrary, mergeLibrary, NO_FOLDER, HISTORY_MAX,
 } from "./library.ts";
 
@@ -115,4 +115,18 @@ test("폴더 잠금: 잠긴 폴더 영상은 열기 전까지 즐겨찾기·최�
   assert.deepEqual(removeFolder(lib, "비밀").locked, []);
   // 없는 폴더는 잠글 수 없음
   assert.equal(setFolderLock(lib, "없는폴더", true).locked?.includes("없는폴더"), false);
+});
+
+test("일괄 폴더 지정·삭제", () => {
+  let lib = emptyLibrary();
+  for (const [key, title] of [["a", "A"], ["b", "B"], ["c", "C"]] as const)
+    lib = addFavorite(lib, { key, provider: "youtube", url: `https://youtu.be/${key}`, title, start: 0 });
+  lib = setFavoritesFolder(lib, ["a", "b"], "요리");
+  assert.deepEqual(lib.favorites.filter((f) => f.folder === "요리").map((f) => f.key).sort(), ["a", "b"]);
+  assert.ok(lib.folders.includes("요리"));
+  lib = setFavoritesFolder(lib, ["a"], "");
+  assert.equal(lib.favorites.find((f) => f.key === "a")?.folder, "");
+  lib = removeFavorites(lib, ["b", "c"]);
+  assert.deepEqual(lib.favorites.map((f) => f.key), ["a"]);
+  assert.equal(removeFavorites(lib, []), lib);
 });
