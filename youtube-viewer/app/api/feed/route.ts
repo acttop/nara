@@ -13,9 +13,15 @@ export async function GET(req: NextRequest) {
     .slice(0, MAX_IDS);
   if (ids.length === 0) return NextResponse.json({ videos: [], errors: [] });
 
-  const results = await Promise.allSettled(
-    ids.map((id) => fetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`)),
-  );
+  // 유튜브 RSS가 동시 요청을 503으로 막는 일이 있어 8개씩 나눠 조회
+  const results: PromiseSettledResult<string>[] = [];
+  for (let i = 0; i < ids.length; i += 8) {
+    results.push(
+      ...(await Promise.allSettled(
+        ids.slice(i, i + 8).map((id) => fetchText(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`)),
+      )),
+    );
+  }
   const videos: Video[] = [];
   const errors: string[] = [];
   results.forEach((r, i) => {
