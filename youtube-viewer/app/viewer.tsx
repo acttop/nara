@@ -964,8 +964,12 @@ function FeedView({
     reload();
   }, [reload]);
 
-  // 채널 아바타 무한 루프 스크롤: 목록을 3벌 복제해 가운데 벌에서 시작하고,
+  // 채널 아바타 무한 루프 스크롤: 목록을 9벌 복제해 가운데(4번째) 벌에서 시작하고,
   // 경계를 넘으면 한 벌 너비만큼 scrollLeft를 보정해 양방향 모두 이어지게 한다.
+  // iOS는 관성 스크롤 중 scrollLeft 보정을 무시할 수 있어, 빠른 플릭이
+  // 물리적 끝에 닿아 빈 구간이 보이지 않도록 양쪽에 4벌 분량 버퍼를 둔다.
+  const AVATAR_COPIES = 9;
+  const AVATAR_CENTER = 4;
   const avatarsRef = useRef<HTMLDivElement>(null);
   const loopChannels = channels.length >= 6;
   const setWidth = useCallback(() => {
@@ -979,15 +983,19 @@ function FeedView({
     const el = avatarsRef.current;
     if (!el || !loopChannels) return;
     const w = setWidth();
-    if (w > 0) el.scrollLeft = w;
+    if (w > 0) el.scrollLeft = w * AVATAR_CENTER;
   }, [loopChannels, setWidth, group]);
   const onAvatarsScroll = () => {
     const el = avatarsRef.current;
     if (!el || !loopChannels) return;
     const w = setWidth();
     if (w <= 0) return;
-    if (el.scrollLeft < w * 0.5) el.scrollLeft += w;
-    else if (el.scrollLeft > w * 1.5) el.scrollLeft -= w;
+    // 가운데 벌을 벗어나면 한 벌씩 되돌린다. 빠른 플릭으로 여러 벌을
+    // 한 번에 건너뛴 경우에도 while로 한 번에 가운데 구간으로 복귀시킨다.
+    let x = el.scrollLeft;
+    while (x < w * (AVATAR_CENTER - 0.5)) x += w;
+    while (x > w * (AVATAR_CENTER + 0.5)) x -= w;
+    if (x !== el.scrollLeft) el.scrollLeft = x;
   };
 
   const more = useChannelMore(channelId);
@@ -1072,12 +1080,12 @@ function FeedView({
       </div>
 
       <div className="avatars" ref={avatarsRef} onScroll={onAvatarsScroll}>
-        {(loopChannels ? [0, 1, 2] : [1]).flatMap((copy) =>
+        {(loopChannels ? Array.from({ length: AVATAR_COPIES }, (_, i) => i) : [AVATAR_CENTER]).flatMap((copy) =>
           channels.map((c) => (
           <button
             key={`${copy}-${c.id}`}
-            tabIndex={copy === 1 ? undefined : -1}
-            aria-hidden={copy === 1 ? undefined : true}
+            tabIndex={copy === AVATAR_CENTER ? undefined : -1}
+            aria-hidden={copy === AVATAR_CENTER ? undefined : true}
             className={channelId === c.id ? "avatar on" : "avatar"}
             title={c.title}
             onClick={() => setChannelId(channelId === c.id ? null : c.id)}
