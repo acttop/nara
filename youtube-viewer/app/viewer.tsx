@@ -964,6 +964,32 @@ function FeedView({
     reload();
   }, [reload]);
 
+  // 채널 아바타 무한 루프 스크롤: 목록을 3벌 복제해 가운데 벌에서 시작하고,
+  // 경계를 넘으면 한 벌 너비만큼 scrollLeft를 보정해 양방향 모두 이어지게 한다.
+  const avatarsRef = useRef<HTMLDivElement>(null);
+  const loopChannels = channels.length >= 6;
+  const setWidth = useCallback(() => {
+    const el = avatarsRef.current;
+    if (!el || el.children.length < 2) return 0;
+    const first = el.children[0] as HTMLElement;
+    const second = el.children[channels.length] as HTMLElement | undefined;
+    return second ? second.offsetLeft - first.offsetLeft : 0;
+  }, [channels.length]);
+  useEffect(() => {
+    const el = avatarsRef.current;
+    if (!el || !loopChannels) return;
+    const w = setWidth();
+    if (w > 0) el.scrollLeft = w;
+  }, [loopChannels, setWidth, group]);
+  const onAvatarsScroll = () => {
+    const el = avatarsRef.current;
+    if (!el || !loopChannels) return;
+    const w = setWidth();
+    if (w <= 0) return;
+    if (el.scrollLeft < w * 0.5) el.scrollLeft += w;
+    else if (el.scrollLeft > w * 1.5) el.scrollLeft -= w;
+  };
+
   const more = useChannelMore(channelId);
   const shown = useMemo(() => {
     let list = channelId ? videos.filter((v) => v.channelId === channelId) : videos;
@@ -1045,10 +1071,13 @@ function FeedView({
         </div>
       </div>
 
-      <div className="avatars">
-        {channels.map((c) => (
+      <div className="avatars" ref={avatarsRef} onScroll={onAvatarsScroll}>
+        {(loopChannels ? [0, 1, 2] : [1]).flatMap((copy) =>
+          channels.map((c) => (
           <button
-            key={c.id}
+            key={`${copy}-${c.id}`}
+            tabIndex={copy === 1 ? undefined : -1}
+            aria-hidden={copy === 1 ? undefined : true}
             className={channelId === c.id ? "avatar on" : "avatar"}
             title={c.title}
             onClick={() => setChannelId(channelId === c.id ? null : c.id)}
@@ -1059,7 +1088,8 @@ function FeedView({
             </span>
             <small>{c.title}</small>
           </button>
-        ))}
+          )),
+        )}
       </div>
 
       {showHistory ? (
