@@ -435,12 +435,21 @@ export default function Browser() {
     setSelecting(false);
     setPicked(new Set());
   };
-  const bulkFolder = (name: string) => {
-    if (!picked.size) return;
+  const doBulkFolder = (name: string) => {
     const before = lib;
     setLib(setFavoritesFolder(lib, picked, name));
-    showToast({ msg: `${picked.size}개를 ${name ? `📁 '${name}' 폴더로` : "폴더 없음으로"} 옮겼습니다`, undo: before });
+    const icon = (lib.locked ?? []).includes(name) ? "🔒" : "📁";
+    showToast({ msg: `${picked.size}개를 ${name ? `${icon} '${name}' 폴더로` : "폴더 없음으로"} 옮겼습니다`, undo: before });
     exitSelecting();
+  };
+  const bulkFolder = (name: string) => {
+    if (!picked.size) return;
+    // 잠긴 폴더에 저장할 때도 확인(비밀번호/Face ID). 저장이 끝나도 폴더는 열지 않음
+    if ((lib.locked ?? []).includes(name) && openLocked !== name) {
+      askUnlock({ saveTo: name, then: () => doBulkFolder(name) });
+      return;
+    }
+    doBulkFolder(name);
   };
   const bulkNewFolder = () => {
     const name = window.prompt("새 폴더 이름 (예: 요리, 운동, 강의)")?.trim();
@@ -742,13 +751,11 @@ export default function Browser() {
               >
                 <option value="">📁 폴더 지정…</option>
                 <option value={NO_FOLDER}>폴더 없음</option>
-                {lib.folders
-                  .filter((f) => !(lockedSet.has(f) && openLocked !== f))
-                  .map((f) => (
-                    <option key={f} value={f}>
-                      📁 {f}
-                    </option>
-                  ))}
+                {lib.folders.map((f) => (
+                  <option key={f} value={f}>
+                    {lockedSet.has(f) ? "🔒" : "📁"} {f}
+                  </option>
+                ))}
                 <option value="__new">＋ 새 폴더…</option>
               </select>
               <button className="bulkdel" onClick={bulkDelete} disabled={!picked.size}>
@@ -996,6 +1003,7 @@ export default function Browser() {
       {unlockFor && (
         <UnlockSheet
           folder={unlockFor.folder}
+          saveTo={unlockFor.saveTo}
           note={unlockFor.note}
           face={faceOn}
           onFace={() => unlockWithFaceId().then((r) => (r.ok ? finishUnlock(unlockFor) : faceFailed(r)))}
@@ -1022,9 +1030,17 @@ export default function Browser() {
           locked={lockedSet}
           onClose={() => setEditing(null)}
           onSave={(patch) => {
-            setLib((l) => updateFavorite(l, editing.key, patch));
-            setEditing(null);
-            showToast({ msg: "저장했습니다" });
+            const apply = () => {
+              setLib((l) => updateFavorite(l, editing.key, patch));
+              setEditing(null);
+              showToast({ msg: "저장했습니다" });
+            };
+            // 잠긴 폴더로 새로 옮길 때는 확인 후 저장(폴더는 열지 않음)
+            if (patch.folder && patch.folder !== editing.folder && lockedSet.has(patch.folder) && openLocked !== patch.folder) {
+              askUnlock({ saveTo: patch.folder, then: apply });
+              return;
+            }
+            apply();
           }}
           onDelete={() => deleteFav(editing)}
           onShare={(f) => shareOne(f)}
@@ -1143,10 +1159,11 @@ function Thumb({ src, label }: { src?: string; label: string }) {
   );
 }
 
-type UnlockReq = { folder?: string; then?: () => void; note?: string };
+type UnlockReq = { folder?: string; saveTo?: string; then?: () => void; note?: string };
 
 function UnlockSheet({
   folder,
+  saveTo,
   note,
   face,
   onFace,
@@ -1154,6 +1171,7 @@ function UnlockSheet({
   onOpen,
 }: {
   folder?: string;
+  saveTo?: string;
   note?: string;
   face: boolean;
   onFace: () => Promise<string | void>;
@@ -1198,7 +1216,7 @@ function UnlockSheet({
           }
         }}
       >
-        <h2>🔒 {folder ? `잠긴 폴더 '${folder}'` : "잠긴 폴더"}</h2>
+        <h2>🔒 {saveTo ? `잠긴 폴더 '${saveTo}'에 저장` : folder ? `잠긴 폴더 '${folder}'` : "잠긴 폴더"}</h2>
         {face && (
           <button
             type="button"
@@ -1230,7 +1248,7 @@ function UnlockSheet({
         {err && <p className="error" role="alert" style={{ margin: 0 }}>{err}</p>}
         <div className="row">
           <button type="submit" className="primary" disabled={!pw || busy}>
-            {busy ? "확인 중…" : "열기"}
+            {busy ? "확인 중…" : saveTo ? "확인하고 저장" : "열기"}
           </button>
           <button type="button" onClick={onClose}>취소</button>
         </div>
