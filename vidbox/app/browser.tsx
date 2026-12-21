@@ -60,6 +60,7 @@ export default function Browser() {
   const [loaded, setLoaded] = useState(false);
   const [input, setInput] = useState("");
   const [inputError, setInputError] = useState("");
+  const [showUrl, setShowUrl] = useState(false);
   const [cur, setCur] = useState<Current | null>(null);
   const curRef = useRef<Current | null>(null);
   curRef.current = cur;
@@ -551,6 +552,18 @@ export default function Browser() {
         <button className="logo" onClick={() => setCur(null)} aria-label="처음 화면">
           <span aria-hidden>🎬</span> VidBox
         </button>
+        <button
+          type="button"
+          className="addlink"
+          aria-expanded={showUrl}
+          onClick={() => {
+            setShowUrl((s) => !s);
+            setInputError("");
+          }}
+        >
+          {showUrl ? "닫기" : "＋ 링크 추가"}
+        </button>
+        {showUrl && (
         <form
           className="urlbar"
           noValidate
@@ -560,6 +573,7 @@ export default function Browser() {
           }}
         >
           <input
+            autoFocus
             type="text"
             inputMode="url"
             enterKeyHint="go"
@@ -580,6 +594,7 @@ export default function Browser() {
             <button type="button" className="go" onClick={pasteAndPlay}>붙여넣기</button>
           )}
         </form>
+        )}
       </header>
       {inputError && <p className="error" role="alert">{inputError}</p>}
 

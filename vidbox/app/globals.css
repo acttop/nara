@@ -42,13 +42,14 @@ a { color: #7fb3ff; }
 
 .top {
   position: sticky; top: 0; z-index: 20;
-  display: flex; gap: 8px; align-items: center;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
   padding: 10px 12px; background: rgba(17, 18, 20, 0.94);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
 .logo { border: 0; background: none; padding: 4px 2px; font-weight: 800; font-size: 17px; white-space: nowrap; }
-.urlbar { flex: 1; display: flex; gap: 6px; min-width: 0; }
+.addlink { margin-left: auto; white-space: nowrap; font-weight: 700; }
+.urlbar { flex: 1 1 100%; display: flex; gap: 6px; min-width: 0; }
 .urlbar input { flex: 1; }
 .go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; white-space: nowrap; }
 .error { color: #ff8a8a; margin: 8px 14px 0; font-size: 14px; }
