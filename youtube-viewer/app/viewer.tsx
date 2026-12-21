@@ -965,12 +965,15 @@ function FeedView({
   }, [reload]);
 
   // 채널 아바타 무한 루프 스크롤: 목록을 9벌 복제해 가운데(4번째) 벌에서 시작하고,
-  // 경계를 넘으면 한 벌 너비만큼 scrollLeft를 보정해 양방향 모두 이어지게 한다.
-  // iOS는 관성 스크롤 중 scrollLeft 보정을 무시할 수 있어, 빠른 플릭이
-  // 물리적 끝에 닿아 빈 구간이 보이지 않도록 양쪽에 4벌 분량 버퍼를 둔다.
+  // 가운데 구간을 벗어나면 한 벌 너비의 배수만큼 scrollLeft를 보정해 이어지게 한다.
+  // 단, 손가락을 대고 미는 중이나 관성 스크롤 중에 scrollLeft를 바꾸면 iOS에서
+  // 스크롤이 끊기고 내용이 사라져 보이므로, 보정은 스크롤이 멈춘 뒤에만 한다.
+  // 양쪽 4벌 버퍼가 있어 보정을 미뤄도 물리적 끝에 닿지 않는다.
   const AVATAR_COPIES = 9;
   const AVATAR_CENTER = 4;
   const avatarsRef = useRef<HTMLDivElement>(null);
+  const avatarsTouching = useRef(false);
+  const avatarsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loopChannels = channels.length >= 6;
   const setWidth = useCallback(() => {
     const el = avatarsRef.current;
@@ -985,17 +988,29 @@ function FeedView({
     const w = setWidth();
     if (w > 0) el.scrollLeft = w * AVATAR_CENTER;
   }, [loopChannels, setWidth, group]);
-  const onAvatarsScroll = () => {
+  useEffect(() => () => {
+    if (avatarsTimer.current) clearTimeout(avatarsTimer.current);
+  }, []);
+  const correctAvatars = useCallback(() => {
     const el = avatarsRef.current;
-    if (!el || !loopChannels) return;
+    if (!el || !loopChannels || avatarsTouching.current) return;
     const w = setWidth();
     if (w <= 0) return;
-    // 가운데 벌을 벗어나면 한 벌씩 되돌린다. 빠른 플릭으로 여러 벌을
-    // 한 번에 건너뛴 경우에도 while로 한 번에 가운데 구간으로 복귀시킨다.
+    // 가운데 구간[3.5벌, 4.5벌] 밖이면 한 벌 너비의 배수만큼 옮긴다.
+    // 복제본이 동일하므로 화면에 보이는 채널은 그대로다.
     let x = el.scrollLeft;
     while (x < w * (AVATAR_CENTER - 0.5)) x += w;
     while (x > w * (AVATAR_CENTER + 0.5)) x -= w;
     if (x !== el.scrollLeft) el.scrollLeft = x;
+  }, [loopChannels, setWidth]);
+  const scheduleAvatarsCorrect = useCallback(() => {
+    if (avatarsTimer.current) clearTimeout(avatarsTimer.current);
+    // 마지막 스크롤 이벤트 후 160ms 동안 조용하면 멈춘 것으로 보고 보정한다.
+    avatarsTimer.current = setTimeout(correctAvatars, 160);
+  }, [correctAvatars]);
+  const onAvatarsScroll = () => {
+    if (!loopChannels) return;
+    scheduleAvatarsCorrect();
   };
 
   const more = useChannelMore(channelId);
@@ -1079,7 +1094,23 @@ function FeedView({
         </div>
       </div>
 
-      <div className="avatars" ref={avatarsRef} onScroll={onAvatarsScroll}>
+      <div
+        className="avatars"
+        ref={avatarsRef}
+        onScroll={onAvatarsScroll}
+        onTouchStart={() => {
+          avatarsTouching.current = true;
+          if (avatarsTimer.current) clearTimeout(avatarsTimer.current);
+        }}
+        onTouchEnd={() => {
+          avatarsTouching.current = false;
+          scheduleAvatarsCorrect();
+        }}
+        onTouchCancel={() => {
+          avatarsTouching.current = false;
+          scheduleAvatarsCorrect();
+        }}
+      >
         {(loopChannels ? Array.from({ length: AVATAR_COPIES }, (_, i) => i) : [AVATAR_CENTER]).flatMap((copy) =>
           channels.map((c) => (
           <button
