@@ -1,0 +1,23 @@
+{
+  "name": "youtube-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "즐겨찾기 채널 관리 + 검색 + 광고 최소화 임베드 재생 YouTube 뷰어",
+  "scripts": {
+    "dev": "next dev -p 3100",
+    "build": "next build",
+    "start": "next start -p 3100"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "next": "^15.3.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.0"
+  }
+}
