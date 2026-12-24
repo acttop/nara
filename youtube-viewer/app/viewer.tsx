@@ -2555,9 +2555,10 @@ onQueueNext,
     if (!next) stopKeepAlive();
     flashVb(next ? "🎧 백그라운드 모드 ON — 화면을 꺼도 재생을 유지해요" : "백그라운드 모드 OFF");
   }
+  const errStreak = useRef(0);
   const latest = useRef({ index, list, autoNext: autoNext || music, repeat, onNavigate, onFinished });
   latest.current = { index, list, autoNext: autoNext || music, repeat, onNavigate, onFinished };
-  const [resumeFrom, setResumeFrom] = useState<number | null>(() => resumeAt(v.id) || null);
+  const [resumeFrom, setResumeFrom] = useState<number | null>(() => (music ? null : resumeAt(v.id) || null));
 
   /** 닫기 전에 위치를 먼저 저장해야 피드의 '이어보기'에 바로 반영됨 */
   function close() {
@@ -2636,6 +2637,7 @@ onQueueNext,
 
   /** 현재 영상의 재생 위치 저장 (notify=false: 서버 동기화 생략) */
   function savePos(notify = true) {
+    if (music) return; // 음악 탭 재생은 이어보기 위치를 저장하지 않음
     try {
       const p = playerRef.current;
       const t = p?.getCurrentTime?.();
@@ -2662,7 +2664,7 @@ onQueueNext,
         videoId: loadedId.current,
         playerVars: {
           autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3,
-          ...(resumeAt(loadedId.current) ? { start: resumeAt(loadedId.current) } : {}),
+          ...(!music && resumeAt(loadedId.current) ? { start: resumeAt(loadedId.current) } : {}),
         },
         events: {
           // 브라우저(아이폰 등)가 소리 있는 자동 재생을 실제로 막았을 때만: 음소거로 재생 + '소리 켜기' 버튼
@@ -2683,6 +2685,18 @@ onQueueNext,
               /* ignore */
             }
             ensurePlaying();
+          },
+          onError: (e: { data: number }) => {
+            // 100 삭제·비공개, 101·150 임베드 금지 → 안내 후 다음 곡, 연속 3개면 멈춤
+            if (![100, 101, 150].includes(e.data)) return;
+            errStreak.current += 1;
+            const c = latest.current;
+            if (errStreak.current >= 3 || c.index >= c.list.length - 1) {
+              flashVb("⚠️ 재생할 수 없는 영상이에요");
+              return;
+            }
+            flashVb("⚠️ 재생 불가 영상이라 다음으로 넘어가요");
+            setTimeout(() => c.onNavigate(c.index + 1), 600);
           },
           onStateChange: (e: { data: number }) => {
             if (e.data === YT_PLAYING && !playerRef.current?.isMuted?.()) setMutedStart(false);
@@ -2706,6 +2720,7 @@ onQueueNext,
               return;
             }
             if (e.data === YT_PLAYING) {
+              errStreak.current = 0;
               wasPlaying.current = true;
               try { playerRef.current?.setPlaybackRate?.(rateRef.current); } catch { /* ignore */ }
             }
@@ -2744,7 +2759,7 @@ onQueueNext,
     scrollRef.current?.scrollTo({ top: 0 });
     mainRef.current?.scrollTo({ top: 0 });
     nextRef.current?.scrollTo({ top: 0 });
-    const start = resumeAt(v.id);
+    const start = music ? 0 : resumeAt(v.id);
     setResumeFrom(start || null);
     if (v.id === loadedId.current) return;
     savePos(); // 이전 영상 위치 저장
