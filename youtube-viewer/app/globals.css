@@ -327,8 +327,12 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: flex;
   box-shadow: 0 10px 30px rgba(0,0,0,.55); }
 .pv.mini .pv-bar, .pv.mini .pv-info, .pv.mini .pv-next, .pv.mini .to-top { display: none !important; }
-.pv.mini .pv-body { display: block; padding: 0; margin: 0; }
-.pv.mini .pv-frame { position: relative; top: auto; left: auto; width: 128px; height: 76px; aspect-ratio: auto; border-radius: 0; flex: none; }
+/* 미니: 영상 영역만 남기고 폭을 고정해 제목 바가 영상을 덮지 않게 한다 */
+.pv.mini .pv-body { display: block; padding: 0; margin: 0; flex: none; width: 128px; min-width: 128px; overflow: hidden; }
+.pv.mini .pv-main { width: 128px; height: 76px; overflow: hidden; }
+.pv.mini .pv-main > :not(.pv-frame) { display: none !important; }
+.pv.mini .pv-frame { position: relative; top: auto; left: auto; right: auto; width: 128px; height: 76px; aspect-ratio: auto; border-radius: 0; flex: none; }
+.mini-tap { position: absolute; inset: 0; z-index: 5; border: 0; padding: 0; background: transparent; cursor: pointer; }
 .mini-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 12px; background: var(--surface); }
 .mini-title { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   background: transparent; border: 0; padding: 6px 0; text-align: left; }

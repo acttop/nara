@@ -2986,10 +2986,13 @@ onQueueNext,
             ) : (
               <div ref={wrapRef} className="pv-host" />
             )}
-            {mutedStart && (
+            {mutedStart && !minimized && (
               <button className="unmute-btn" onClick={unmute}>
                 🔇 눌러서 소리 켜기
               </button>
+            )}
+            {minimized && (
+              <button className="mini-tap" aria-label="크게 보기" onClick={onExpand} />
             )}
           </div>
 
@@ -3190,7 +3193,7 @@ onQueueNext,
         </aside>
       </div>
       {minimized && (
-        <div className="mini-bar">
+        <div className="mini-bar" onClick={onExpand}>
           <button className="mini-title" onClick={onExpand}>
             <b>{v.title}</b>
             <small>{v.channelTitle}</small>
@@ -3198,7 +3201,8 @@ onQueueNext,
           <button
             className="icon"
             aria-label={isPlaying ? "일시정지" : "재생"}
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               try {
                 if (isPlaying) { wasPlaying.current = false; playerRef.current?.pauseVideo?.(); }
                 else { wasPlaying.current = true; playerRef.current?.playVideo?.(); }
@@ -3208,7 +3212,7 @@ onQueueNext,
             {isPlaying ? "⏸" : "▶"}
           </button>
           <button className="icon" aria-label="크게 보기" onClick={onExpand}>⌃</button>
-          <button className="icon" aria-label="닫기" onClick={close}>✕</button>
+          <button className="icon" aria-label="닫기" onClick={(e) => { e.stopPropagation(); close(); }}>✕</button>
         </div>
       )}
     </div>
