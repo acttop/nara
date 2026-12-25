@@ -138,6 +138,7 @@ export default function MusicScreen() {
   const [toast, setToast] = useState("");
   const [appleSaves, setAppleSaves] = useState<AppleSaveReq[]>([]);
   const [appleSaving, setAppleSaving] = useState(false);
+  const [removedTrack, setRemovedTrack] = useState<{ playlistId: string; track: MusicItem; index: number } | null>(null);
   // 미리듣기
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<MusicItem | null>(null);
@@ -170,6 +171,11 @@ export default function MusicScreen() {
   useEffect(() => {
     if (playlists.length) save(LS_PLAYLISTS, playlists);
   }, [playlists]);
+  useEffect(() => {
+    if (!removedTrack) return;
+    const timer = window.setTimeout(() => setRemovedTrack(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [removedTrack]);
   // 애플뮤직 저장 대기/처리 중이면 10초마다 완료 여부 확인 (새로고침 없이 상태 반영)
   const applePendingKey = appleSaves
     .filter((r) => r.status === "pending" || r.status === "processing")
@@ -426,6 +432,26 @@ export default function MusicScreen() {
       [t[idx], t[j]] = [t[j], t[idx]];
       return { ...p, tracks: t };
     });
+  }
+  function removeTrack(idx: number) {
+    if (!active) return;
+    const track = active.tracks[idx];
+    if (!track) return;
+    setRemovedTrack({ playlistId: active.id, track, index: idx });
+    updateActive((p) => ({ ...p, tracks: p.tracks.filter((_, j) => j !== idx) }));
+  }
+  function undoRemoveTrack() {
+    if (!removedTrack) return;
+    const { playlistId, track, index } = removedTrack;
+    setPlaylists((cur) =>
+      cur.map((p) => {
+        if (p.id !== playlistId) return p;
+        const tracks = [...p.tracks];
+        tracks.splice(Math.min(index, tracks.length), 0, track);
+        return { ...p, tracks, updatedAt: Date.now() };
+      }),
+    );
+    setRemovedTrack(null);
   }
   const appleReq = active ? appleSaves.find((r) => r.playlistId === active.id && r.status !== "cancelled") : undefined;
   function storeAppleSaves(next: AppleSaveReq[]) {
@@ -886,7 +912,7 @@ export default function MusicScreen() {
                           <>
                             <button className={s.iconBtn} onClick={() => move(i, -1)} disabled={i === 0} aria-label="위로"><Icon d={I.up} size={16} /></button>
                             <button className={s.iconBtn} onClick={() => move(i, 1)} disabled={i === active.tracks.length - 1} aria-label="아래로"><Icon d={I.down} size={16} /></button>
-                            <button className={s.iconBtn} onClick={() => updateActive((p) => ({ ...p, tracks: p.tracks.filter((x) => x.id !== t.id) }))} aria-label="빼기"><Icon d={I.x} size={16} /></button>
+                            <button className={s.removeBtn} onClick={() => removeTrack(i)} aria-label={`${t.title} 삭제`}>삭제</button>
                           </>
                         ) : (
                           playInApp(t)
@@ -1034,6 +1060,13 @@ export default function MusicScreen() {
         </nav>
       </div>
       {toast && <div className={s.toast} role="status">{toast}</div>}
+      {removedTrack && (
+        <div className={s.undoBar} role="status">
+          <span>‘{removedTrack.track.title}’ 삭제했어요</span>
+          <button onClick={undoRemoveTrack}>실행 취소</button>
+          <button onClick={() => setRemovedTrack(null)} aria-label="닫기"><Icon d={I.x} size={14} /></button>
+        </div>
+      )}
     </div>
   );
 }

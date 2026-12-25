@@ -253,3 +253,8 @@
 .sync + .sync { margin-top: 0; }
 .emptyBox { display: block; }
 .emptyBox .textLink { display: block; margin: 4px auto 0; }
+
+.removeBtn { padding: 7px 12px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent) !important; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.undoBar { position: fixed; left: 50%; transform: translateX(-50%); z-index: 11; bottom: calc(var(--tabbar-h) + 84px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); background: var(--ink); color: var(--bg); padding: 9px 8px 9px 16px; border-radius: 999px; font-size: 14px; box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
+.undoBar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.undoBar button { color: inherit; font-weight: 700; white-space: nowrap; padding: 4px 6px; }
