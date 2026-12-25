@@ -159,6 +159,9 @@
 .plHead h2 { margin: 0; font-size: 24px; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plNameInput { flex: 1; font-size: 20px !important; font-weight: 700; }
 .library > .muted { margin: 2px 0 8px; }
+.appleSave { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 4px 0 10px; font-size: 13px; color: var(--muted); }
+.appleSaveBtn { padding: 9px 16px; border-radius: 999px; background: var(--accent) !important; color: #fff !important; font-size: 14px; font-weight: 700; }
+.appleSaveBtn:disabled { opacity: .55; }
 .noteInput { width: 100%; margin-bottom: 8px; font-size: 15px !important; }
 .editTools { display: grid; gap: 2px; margin-top: 12px; border-radius: 12px; overflow: hidden; }
 .editTools > button, .editTools > label, .confirm {
