@@ -786,7 +786,7 @@ export default function MusicScreen() {
                 ) : (
                   <h2>{active.name}</h2>
                 )}
-                <button className={s.textLink} onClick={() => { setEditing((v) => !v); setConfirmDelete(false); }}>
+                <button className={s.editBtn} onClick={() => { setEditing((v) => !v); setConfirmDelete(false); }}>
                   {editing ? "완료" : "편집"}
                 </button>
               </div>
@@ -798,25 +798,42 @@ export default function MusicScreen() {
                 <div className={s.appleSave}>
                   {appleReq?.status === "pending" ? (
                     <>
-                      <span>🍎 애플뮤직 저장 대기 중 — 몇 분 안에 만들어져요 (iPhone 온라인 필요)</span>
-                      <button className={s.textLink} onClick={cancelAppleSave}>취소</button>
+                      <div className={s.appleStatus}>
+                        <strong>애플뮤직 저장 대기 중</strong>
+                        <span>몇 분 안에 만들어져요 · iPhone 온라인 필요</span>
+                      </div>
+                      <div className={s.appleBtns}>
+                        <button className={s.appleBtnGhost} onClick={cancelAppleSave}>요청 취소</button>
+                      </div>
                     </>
                   ) : appleReq?.status === "done" ? (
                     <>
-                      <span>
-                        🍎 애플뮤직에 저장됨
-                        {appleReq.excluded?.length ? ` · 못 찾은 곡 ${appleReq.excluded.length}곡 제외` : ""}
-                      </span>
-                      {appleReq.appleUrl && (
-                        <a className={s.textLink} href={appleReq.appleUrl} target="_blank" rel="noreferrer">열기</a>
-                      )}
-                      <button className={s.textLink} onClick={saveToApple} disabled={appleSaving}>다시 저장</button>
+                      <div className={s.appleStatus}>
+                        <strong>애플뮤직에 저장됨</strong>
+                        <span>
+                          {appleReq.excluded?.length
+                            ? `못 찾은 곡 ${appleReq.excluded.length}곡은 제외했어요`
+                            : "모든 곡을 담았어요"}
+                        </span>
+                      </div>
+                      <div className={s.appleBtns}>
+                        {appleReq.appleUrl && (
+                          <a className={s.appleBtnPrimary} href={appleReq.appleUrl} target="_blank" rel="noreferrer">
+                            애플뮤직에서 열기
+                          </a>
+                        )}
+                        <button className={s.appleBtnGhost} onClick={saveToApple} disabled={appleSaving}>
+                          {appleSaving ? "요청 중…" : "다시 저장"}
+                        </button>
+                      </div>
                     </>
                   ) : (
                     <>
-                      <button className={s.appleSaveBtn} onClick={saveToApple} disabled={appleSaving}>
-                        {appleSaving ? "요청 중…" : "🍎 애플뮤직에 저장"}
-                      </button>
+                      <div className={s.appleBtns}>
+                        <button className={s.appleBtnPrimary} onClick={saveToApple} disabled={appleSaving}>
+                          {appleSaving ? "요청 중…" : "애플뮤직에 저장"}
+                        </button>
+                      </div>
                       {appleReq?.status === "failed" && (
                         <span className={s.errText}>저장 실패{appleReq.note ? `: ${appleReq.note}` : ""}</span>
                       )}
