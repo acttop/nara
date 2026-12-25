@@ -800,7 +800,7 @@ export default function MusicScreen() {
                     <>
                       <div className={s.appleStatus}>
                         <strong>애플뮤직 저장 대기 중</strong>
-                        <span>몇 분 안에 만들어져요 · iPhone 온라인 필요</span>
+                        <span>최대 5분 후 시작해요 · iPhone 온라인 필요</span>
                       </div>
                       <div className={s.appleBtns}>
                         <button className={s.appleBtnGhost} onClick={cancelAppleSave}>요청 취소</button>
@@ -816,6 +816,16 @@ export default function MusicScreen() {
                             : "모든 곡을 담았어요"}
                         </span>
                       </div>
+                      {!!appleReq.excluded?.length && (
+                        <details className={s.excludedList}>
+                          <summary>제외된 곡 보기</summary>
+                          <ul>
+                            {appleReq.excluded.map((x) => (
+                              <li key={x}>{x}</li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                       <div className={s.appleBtns}>
                         {appleReq.appleUrl && (
                           <a className={s.appleBtnPrimary} href={appleReq.appleUrl} target="_blank" rel="noreferrer">

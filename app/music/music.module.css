@@ -177,6 +177,9 @@
 .appleBtnGhost { background: var(--elev) !important; color: var(--ink) !important; border: 1px solid var(--line) !important; }
 .appleBtnPrimary:active, .appleBtnGhost:active { opacity: .75; }
 .appleBtnPrimary:disabled, .appleBtnGhost:disabled { opacity: .55; }
+.excludedList { font-size: 13px; color: var(--muted); }
+.excludedList summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: 2px 0; }
+.excludedList ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
 .noteInput { width: 100%; margin-bottom: 8px; font-size: 15px !important; }
 .editTools { display: grid; gap: 2px; margin-top: 12px; border-radius: 12px; overflow: hidden; }
 .editTools > button, .editTools > label, .confirm {
