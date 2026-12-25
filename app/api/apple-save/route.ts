@@ -163,7 +163,7 @@ export async function PUT(request: NextRequest) {
   const id = typeof body.id === "string" ? body.id : "";
   const status = body.status;
   if (!ID_RE.test(id)) return fail(400, "요청 id 형식이 올바르지 않습니다.");
-  if (status !== "processing" && status !== "done" && status !== "failed" && status !== "cancelled") return fail(400, "상태 값이 올바르지 않습니다.");
+  if (status !== "pending" && status !== "processing" && status !== "done" && status !== "failed" && status !== "cancelled") return fail(400, "상태 값이 올바르지 않습니다.");
 
   try {
     const all = await readAll();
