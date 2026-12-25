@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { embedUrl, parseTakeoutCsv, parseVideoId, type Channel, type Video } from "@/lib/youtube";
-import { DEFAULT_GROUP, LATER_MAX, mergeState, type Favorite, type LaterItem, type MusicList, type Prog, type SyncState } from "@/lib/sync";
+import { DEFAULT_GROUP, LATER_MAX, mergeState, type Favorite, type LaterItem, type AppleSaveRequest, type MusicList, type Prog, type SyncState } from "@/lib/sync";
 
 // ───────────────────────── 저장소 (localStorage) ─────────────────────────
 
@@ -18,11 +18,13 @@ type Store = {
   laterAt: number;
 	musicLists: MusicList[];
 	musicAt: number;
+	appleSaveRequests: AppleSaveRequest[];
+	appleSaveAt: number;
 };
 
 const KEY = "mytube:v1";
 const EMPTY: Store = {
-  favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0,
+  favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
 
 function load(): Store {
@@ -56,6 +58,7 @@ function useStore() {
       }
       if (next.history !== prev.history) out.histAt = now;
 			if (next.musicLists !== prev.musicLists) out.musicAt = now;
+			if (next.appleSaveRequests !== prev.appleSaveRequests) out.appleSaveAt = now;
       if (next.later !== prev.later) {
         out.laterAt = now;
         const keep = new Set(next.later.map((v) => v.id));
@@ -214,6 +217,8 @@ function toSync(s: Store): SyncState {
     laterAt: s.laterAt,
 		musicLists: s.musicLists,
 		musicAt: s.musicAt,
+		appleSaveRequests: s.appleSaveRequests,
+		appleSaveAt: s.appleSaveAt,
   };
 }
 
@@ -266,6 +271,8 @@ function useSync(store: Store, setRaw: SetStore, ready: boolean) {
         laterAt: merged.laterAt,
 			musicLists: merged.musicLists,
 			musicAt: merged.musicAt,
+			appleSaveRequests: merged.appleSaveRequests,
+			appleSaveAt: merged.appleSaveAt,
       }));
       setStatus({ state: "ok", at: Date.now() });
     } catch (e) {
@@ -311,7 +318,7 @@ function useSync(store: Store, setRaw: SetStore, ready: boolean) {
     if (JSON.stringify(toSync(store)) === lastSent.current) return;
     schedule(3000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.favAt, store.histAt, store.laterAt, store.musicAt, ready]);
+  }, [store.favAt, store.histAt, store.laterAt, store.musicAt, store.appleSaveAt, ready]);
 
   return { status, syncNow };
 }
@@ -1352,6 +1359,39 @@ function MusicView({
 		onPlay(shuffled,	0);
 	};
 
+	// Muse가 애플뮤직 저장을 끝내면 ?appleDone=<요청id>&appleUrl=<링크>&excluded=<곡|곡> 로 열어 완료 표시
+	useEffect(() => {
+		try {
+			const q = new URLSearchParams(location.search);
+			const doneId = q.get("appleDone"); const failId = q.get("appleFailed");
+			if (!doneId && !failId) return;
+			setStore((s) => ({ ...s, appleSaveRequests: s.appleSaveRequests.map((r) =>
+				r.id === doneId ? { ...r, status: "done" as const, doneAt: Date.now(), appleUrl: q.get("appleUrl") || undefined, excluded: (q.get("excluded") || "").split("|").filter(Boolean) }
+				: r.id === failId ? { ...r, status: "failed" as const, doneAt: Date.now(), note: q.get("note") || undefined } : r) }));
+			history.replaceState(null, "", location.pathname);
+		} catch {}
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
+	const appleReq = cur ? store.appleSaveRequests.filter((r) => r.name === cur.name).sort((x, y) => y.requestedAt - x.requestedAt)[0] : undefined;
+	const saveToApple = () => {
+		if (!cur?.tracks.length) return;
+		if (appleReq?.status === "pending") { notify("이미 애플뮤직 저장 대기 중이에요. iPhone이 온라인이면 Muse가 만들어요."); return; }
+		if (!confirm(`'${cur.name}' ${cur.tracks.length}곡을 애플뮤직 내 플레이리스트로 저장할까요? iPhone이 온라인일 때 Muse가 원곡만 찾아 만들어요.`)) return;
+		const req: AppleSaveRequest = {
+			id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+			name: cur.name,
+			tracks: cur.tracks.slice(0, 100).map((t) => ({ title: t.title, channelTitle: t.channelTitle })),
+			status: "pending", requestedAt: Date.now(),
+		};
+		setStore((s) => ({ ...s, appleSaveRequests: [req, ...s.appleSaveRequests].slice(0, 50) }));
+		notify("애플뮤직 저장 요청을 넣었어요. iPhone 온라인이면 5분 안에 만들어요.");
+	};
+	const cancelAppleSave = () => {
+		if (!appleReq) return;
+		setStore((s) => ({ ...s, appleSaveRequests: s.appleSaveRequests.filter((r) => r.id !== appleReq.id) }));
+		notify("애플뮤직 저장 요청을 취소했어요.");
+	};
+
 				return	(
 		<div	className="music">
 		<div className="chips" style={{ gridColumn: "1 / -1" }}>
@@ -1479,6 +1519,7 @@ function MusicView({
 							>
 								🔀	셔플
 							</button>
+							<button type="button" className="chip" disabled={!cur.tracks.length || appleReq?.status === "pending"} onClick={saveToApple}>🍎 애플뮤직에 저장</button>
 							<button
 								type="button"
 								className="chip	danger"
@@ -1487,6 +1528,13 @@ function MusicView({
 								삭제
 							</button>
 						</div>
+						{appleReq && (
+							<p className="muted small">
+								{appleReq.status === "pending" && <>🍎 애플뮤직 저장 대기 중 — iPhone이 온라인이면 Muse가 만들어요. <button type="button" className="chip" onClick={cancelAppleSave}>취소</button></>}
+								{appleReq.status === "done" && <>🍎 애플뮤직에 저장됨{appleReq.excluded?.length ? ` · 못 찾은 곡 ${appleReq.excluded.length}곡 제외` : ""}{appleReq.appleUrl && <> · <a href={appleReq.appleUrl} target="_blank" rel="noreferrer">열기</a></>}</>}
+								{appleReq.status === "failed" && <>🍎 애플뮤직 저장 실패{appleReq.note ? `: ${appleReq.note}` : ""} <button type="button" className="chip" onClick={saveToApple}>다시 시도</button></>}
+							</p>
+						)}
 						{cur.tracks.length	?	(
 							<div>
 								{cur.tracks.map((v,	i)	=>	(

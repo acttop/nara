@@ -5,6 +5,18 @@ export type Favorite = Channel & { group: string; addedAt: number };
 export type Prog = { t: number; d: number; at: number };
 export type LaterItem = Video & { addedAt: number };
 export type MusicList = { name: string; tracks: Video[] };
+/** 내 플레이리스트를 Apple Music 내 플레이리스트로 저장해 달라는 요청 (Muse가 처리) */
+export type AppleSaveRequest = {
+  id: string;
+  name: string;
+  tracks: { title: string; channelTitle?: string }[];
+  status: "pending" | "done" | "failed";
+  requestedAt: number;
+  doneAt?: number;
+  appleUrl?: string;
+  excluded?: string[];
+  note?: string;
+};
 
 export type SyncState = {
   favorites: Favorite[];
@@ -23,6 +35,8 @@ export type SyncState = {
   /** 음악 플레이리스트 */
   musicLists: MusicList[];
   musicAt: number;
+  appleSaveRequests: AppleSaveRequest[];
+  appleSaveAt: number;
 };
 
 export const DEFAULT_GROUP = "기본";
@@ -44,6 +58,8 @@ export const EMPTY_SYNC: SyncState = {
   laterAt: 0,
   musicLists: [],
   musicAt: 0,
+  appleSaveRequests: [],
+  appleSaveAt: 0,
 };
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -85,6 +101,20 @@ export function sanitize(input: unknown): SyncState {
       name: l.name,
       tracks: l.tracks.filter((v) => !!v && isStr(v.id) && isStr(v.title)).slice(0, 500),
     }));
+  const appleSaveRequests = (Array.isArray(o.appleSaveRequests) ? o.appleSaveRequests : [])
+    .filter((r): r is AppleSaveRequest => !!r && isStr(r.id) && isStr(r.name) && Array.isArray(r.tracks))
+    .slice(0, 50)
+    .map((r) => ({
+      id: r.id, name: r.name,
+      tracks: r.tracks.filter((t) => !!t && isStr(t.title)).slice(0, 100)
+        .map((t) => ({ title: t.title, ...(isStr(t.channelTitle) ? { channelTitle: t.channelTitle } : {}) })),
+      status: r.status === "done" || r.status === "failed" ? r.status : "pending" as const,
+      requestedAt: isNum(r.requestedAt) ? r.requestedAt : 0,
+      ...(isNum(r.doneAt) ? { doneAt: r.doneAt } : {}),
+      ...(isStr(r.appleUrl) ? { appleUrl: r.appleUrl } : {}),
+      ...(Array.isArray(r.excluded) ? { excluded: r.excluded.filter(isStr).slice(0, 100) } : {}),
+      ...(isStr(r.note) ? { note: r.note } : {}),
+    }));
   return {
     favorites,
     groups: groups.length ? groups : [DEFAULT_GROUP],
@@ -98,6 +128,8 @@ export function sanitize(input: unknown): SyncState {
     laterAt: isNum(o.laterAt) ? o.laterAt : 0,
     musicLists,
     musicAt: isNum(o.musicAt) ? o.musicAt : 0,
+    appleSaveRequests,
+    appleSaveAt: isNum(o.appleSaveAt) ? o.appleSaveAt : 0,
   };
 }
 
@@ -143,6 +175,7 @@ export function mergeState(a: SyncState, b: SyncState, now = Date.now()): SyncSt
       .forEach((k) => delete progress[k]);
 
   const music = b.musicAt > a.musicAt ? b : a;
+  const appleSave = b.appleSaveAt > a.appleSaveAt ? b : a;
 
   return {
     favorites,
@@ -157,5 +190,7 @@ export function mergeState(a: SyncState, b: SyncState, now = Date.now()): SyncSt
     laterAt: Math.max(a.laterAt, b.laterAt),
     musicLists: music.musicLists,
     musicAt: Math.max(a.musicAt, b.musicAt),
+    appleSaveRequests: appleSave.appleSaveRequests,
+    appleSaveAt: Math.max(a.appleSaveAt, b.appleSaveAt),
   };
 }
