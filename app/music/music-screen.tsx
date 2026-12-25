@@ -49,6 +49,21 @@ const LS_SYNC = "music.sync.v1";
 const LS_PLAYER = "music.player.v1"; // ▶ 버튼으로 열 음악 앱 (기기별 설정)
 const LS_STOREFRONT = "music.storefront.v1"; // Apple Music 계정 국가 (링크의 /kr/ 부분)
 const LS_DELETED = "music.deleted.v1";
+const LS_APPLE_SAVE = "music.appleSave.v1"; // 애플뮤직 저장 요청 상태 (플레이리스트별)
+
+// 애플뮤직 저장 요청: 버튼을 누르면 현재 플레이리스트 곡 목록 스냅샷이 서버 큐(/api/apple-save)에
+// 등록되고, Muse가 주기 확인으로 Apple Music에 같은 이름의 플레이리스트를 만든 뒤 완료 표시한다.
+interface AppleSaveReq {
+  id: string;
+  playlistId: string;
+  name: string;
+  trackCount: number;
+  status: "pending" | "done" | "failed" | "cancelled";
+  appleUrl?: string;
+  excluded?: string[];
+  note?: string;
+  createdAt: number;
+}
 // 기본 플레이리스트는 고정 ID로 만들어 여러 기기에서 동기화해도 중복되지 않게 한다
 const defaultPlaylist = (): Playlist => ({ id: "default", name: "즐겨 듣는 곡", note: "", tracks: [], updatedAt: 0 });
 
@@ -121,6 +136,8 @@ export default function MusicScreen() {
   const [player, setPlayer] = useState<Player>("apple");
   const [storefront, setStorefront] = useState<string>("kr");
   const [toast, setToast] = useState("");
+  const [appleSaves, setAppleSaves] = useState<AppleSaveReq[]>([]);
+  const [appleSaving, setAppleSaving] = useState(false);
   // 미리듣기
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<MusicItem | null>(null);
@@ -144,6 +161,10 @@ export default function MusicScreen() {
     if (savedStorefront in STOREFRONT_LABEL) setStorefront(savedStorefront);
     setDeleted(load<Record<string, number>>(LS_DELETED, {}));
     setSyncCode(load<string>(LS_SYNC, ""));
+    const saves = load<AppleSaveReq[]>(LS_APPLE_SAVE, []);
+    setAppleSaves(saves);
+    // 대기 중이던 요청이 완료됐는지 서버에서 확인
+    saves.filter((r) => r.status === "pending").forEach((r) => refreshAppleSave(r.id));
     loadedRef.current = true;
   }, []);
   useEffect(() => {
@@ -393,6 +414,64 @@ export default function MusicScreen() {
       [t[idx], t[j]] = [t[j], t[idx]];
       return { ...p, tracks: t };
     });
+  }
+  const appleReq = active ? appleSaves.find((r) => r.playlistId === active.id && r.status !== "cancelled") : undefined;
+  function storeAppleSaves(next: AppleSaveReq[]) {
+    setAppleSaves(next);
+    save(LS_APPLE_SAVE, next);
+  }
+  async function refreshAppleSave(id: string) {
+    try {
+      const res = await fetch(`/api/apple-save?id=${encodeURIComponent(id)}`);
+      if (!res.ok) return;
+      const body = await res.json();
+      if (!body?.request) return;
+      setAppleSaves((cur) => {
+        const next = cur.map((r) => (r.id === id ? { ...r, ...body.request } : r));
+        save(LS_APPLE_SAVE, next);
+        return next;
+      });
+    } catch {
+      /* 오프라인이면 다음에 다시 확인 */
+    }
+  }
+  async function saveToApple() {
+    if (!active || !active.tracks.length || appleSaving) return;
+    if (appleReq?.status === "pending") return;
+    setAppleSaving(true);
+    try {
+      const res = await fetch("/api/apple-save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playlistId: active.id,
+          name: active.name,
+          tracks: active.tracks.slice(0, 100).map((x) => ({ title: x.title, artist: x.artist, album: x.album ?? "" })),
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok || !body?.request) throw new Error(body?.message ?? "저장 요청에 실패했습니다.");
+      storeAppleSaves([...appleSaves.filter((r) => r.playlistId !== active.id), body.request]);
+      flash("애플뮤직 저장 요청했어요. 몇 분 안에 만들어져요");
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "저장 요청에 실패했습니다.");
+    } finally {
+      setAppleSaving(false);
+    }
+  }
+  async function cancelAppleSave() {
+    if (!appleReq) return;
+    try {
+      await fetch("/api/apple-save", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: appleReq.id, status: "cancelled" }),
+      });
+    } catch {
+      /* 서버 취소 실패해도 화면에서는 지운다 */
+    }
+    storeAppleSaves(appleSaves.filter((r) => r.id !== appleReq.id));
+    flash("애플뮤직 저장 요청을 취소했어요");
   }
   async function copyList() {
     if (!active) return;
@@ -715,6 +794,36 @@ export default function MusicScreen() {
                 {active.tracks.length}곡{totalMin ? ` · ${totalMin}분` : ""}
                 {active.note && !editing ? ` · ${active.note}` : ""}
               </p>
+              {active.tracks.length > 0 && (
+                <div className={s.appleSave}>
+                  {appleReq?.status === "pending" ? (
+                    <>
+                      <span>🍎 애플뮤직 저장 대기 중 — 몇 분 안에 만들어져요 (iPhone 온라인 필요)</span>
+                      <button className={s.textLink} onClick={cancelAppleSave}>취소</button>
+                    </>
+                  ) : appleReq?.status === "done" ? (
+                    <>
+                      <span>
+                        🍎 애플뮤직에 저장됨
+                        {appleReq.excluded?.length ? ` · 못 찾은 곡 ${appleReq.excluded.length}곡 제외` : ""}
+                      </span>
+                      {appleReq.appleUrl && (
+                        <a className={s.textLink} href={appleReq.appleUrl} target="_blank" rel="noreferrer">열기</a>
+                      )}
+                      <button className={s.textLink} onClick={saveToApple} disabled={appleSaving}>다시 저장</button>
+                    </>
+                  ) : (
+                    <>
+                      <button className={s.appleSaveBtn} onClick={saveToApple} disabled={appleSaving}>
+                        {appleSaving ? "요청 중…" : "🍎 애플뮤직에 저장"}
+                      </button>
+                      {appleReq?.status === "failed" && (
+                        <span className={s.errText}>저장 실패{appleReq.note ? `: ${appleReq.note}` : ""}</span>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
               {editing && (
                 <input id="pl-note" className={s.noteInput} value={active.note} onChange={(e) => updateActive((p) => ({ ...p, note: e.target.value }))} placeholder="메모 (예: 출근길)" />
               )}
