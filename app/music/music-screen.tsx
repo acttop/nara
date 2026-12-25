@@ -58,7 +58,7 @@ interface AppleSaveReq {
   playlistId: string;
   name: string;
   trackCount: number;
-  status: "pending" | "done" | "failed" | "cancelled";
+  status: "pending" | "processing" | "done" | "failed" | "cancelled";
   appleUrl?: string;
   excluded?: string[];
   note?: string;
@@ -164,12 +164,24 @@ export default function MusicScreen() {
     const saves = load<AppleSaveReq[]>(LS_APPLE_SAVE, []);
     setAppleSaves(saves);
     // 대기 중이던 요청이 완료됐는지 서버에서 확인
-    saves.filter((r) => r.status === "pending").forEach((r) => refreshAppleSave(r.id));
+    saves.filter((r) => r.status === "pending" || r.status === "processing").forEach((r) => refreshAppleSave(r.id));
     loadedRef.current = true;
   }, []);
   useEffect(() => {
     if (playlists.length) save(LS_PLAYLISTS, playlists);
   }, [playlists]);
+  // 애플뮤직 저장 대기/처리 중이면 10초마다 완료 여부 확인 (새로고침 없이 상태 반영)
+  const applePendingKey = appleSaves
+    .filter((r) => r.status === "pending" || r.status === "processing")
+    .map((r) => r.id)
+    .join(",");
+  useEffect(() => {
+    if (!applePendingKey) return;
+    const ids = applePendingKey.split(",");
+    const timer = window.setInterval(() => ids.forEach((id) => refreshAppleSave(id)), 10000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applePendingKey]);
 
   /* ── 기기 간 동기화 ─────────────────────────── */
   const [syncCode, setSyncCode] = useState("");
@@ -437,7 +449,7 @@ export default function MusicScreen() {
   }
   async function saveToApple() {
     if (!active || !active.tracks.length || appleSaving) return;
-    if (appleReq?.status === "pending") return;
+    if (appleReq?.status === "pending" || appleReq?.status === "processing") return;
     setAppleSaving(true);
     try {
       const res = await fetch("/api/apple-save", {
@@ -446,13 +458,13 @@ export default function MusicScreen() {
         body: JSON.stringify({
           playlistId: active.id,
           name: active.name,
-          tracks: active.tracks.slice(0, 100).map((x) => ({ title: x.title, artist: x.artist, album: x.album ?? "" })),
+          tracks: active.tracks.slice(0, 100).map((x) => ({ title: x.title, artist: x.artist, album: x.album ?? "", appleId: x.id })),
         }),
       });
       const body = await res.json();
       if (!res.ok || !body?.request) throw new Error(body?.message ?? "저장 요청에 실패했습니다.");
       storeAppleSaves([...appleSaves.filter((r) => r.playlistId !== active.id), body.request]);
-      flash("애플뮤직 저장 요청했어요. 몇 분 안에 만들어져요");
+      flash("애플뮤직 저장 요청했어요. 보통 1분 안에 시작해요");
     } catch (e) {
       flash(e instanceof Error ? e.message : "저장 요청에 실패했습니다.");
     } finally {
@@ -796,11 +808,11 @@ export default function MusicScreen() {
               </p>
               {active.tracks.length > 0 && (
                 <div className={s.appleSave}>
-                  {appleReq?.status === "pending" ? (
+                  {appleReq?.status === "pending" || appleReq?.status === "processing" ? (
                     <>
                       <div className={s.appleStatus}>
-                        <strong>애플뮤직 저장 대기 중</strong>
-                        <span>최대 5분 후 시작해요 · iPhone 온라인 필요</span>
+                        <strong>{appleReq.status === "processing" ? "애플뮤직 저장 중" : "애플뮤직 저장 대기 중"}</strong>
+                        <span>{appleReq.status === "processing" ? "곡을 담고 있어요 · 잠시만 기다려주세요" : "보통 1분 안에 시작해요 · iPhone 온라인 필요"}</span>
                       </div>
                       <div className={s.appleBtns}>
                         <button className={s.appleBtnGhost} onClick={cancelAppleSave}>요청 취소</button>
