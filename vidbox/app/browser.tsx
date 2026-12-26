@@ -47,11 +47,11 @@ import {
 
 type Current = { video: Video; title: string; thumb?: string; start: number; nonce: number };
 /** 재생 전에 미리보기(썸네일·제목)를 먼저 보여 주는 곳: 외부 재생이 자주 막히는 SNS */
-const PREVIEW_FIRST = new Set(["facebook", "instagram"]);
+const PREVIEW_FIRST = new Set(["facebook", "instagram", "threads"]);
 const UNLOCK_IDLE = 5 * 60_000; // 열어 둔 채 앱을 5분 넘게 떠나 있으면 다시 잠금
 type Toast = { msg: string; undo?: Library; action?: { label: string; run: () => void } };
 
-const OEMBED = new Set(["youtube", "vimeo", "dailymotion", "facebook", "instagram"]);
+const OEMBED = new Set(["youtube", "vimeo", "dailymotion", "facebook", "instagram", "threads"]);
 
 const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? "dev";
 

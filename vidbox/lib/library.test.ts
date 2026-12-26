@@ -130,3 +130,17 @@ test("일괄 폴더 지정·삭제", () => {
   assert.deepEqual(lib.favorites.map((f) => f.key), ["a"]);
   assert.equal(removeFavorites(lib, []), lib);
 });
+
+test("예전에 web으로 저장된 Threads 링크는 읽을 때 바로잡음", () => {
+  const lib = normalizeLibrary({
+    favorites: [
+      { key: "web:https://www.threads.com/share/D8Kh7_btK", provider: "web", url: "https://www.threads.com/share/D8Kh7_btK", title: "threads.com · D8Kh7_btK" },
+      { key: "web:https://example.com/v/1", provider: "web", url: "https://example.com/v/1", title: "예시" },
+    ],
+    history: [{ key: "web:https://www.threads.com/@a/post/AbCdEfGh", provider: "web", url: "https://www.threads.com/@a/post/AbCdEfGh", title: "x" }],
+  });
+  assert.equal(lib.favorites[0].provider, "threads");
+  assert.equal(lib.favorites[0].key, "threads:share:D8Kh7_btK");
+  assert.equal(lib.favorites[1].provider, "web");
+  assert.equal(lib.history[0].key, "threads:AbCdEfGh");
+});

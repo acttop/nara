@@ -13,7 +13,7 @@ const UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /** 페이지 미리보기 정보를 읽어도 되는 곳 (oEmbed가 없는 SNS만) */
-const PAGE_META_HOSTS = ["facebook.com", "instagram.com"];
+const PAGE_META_HOSTS = ["facebook.com", "instagram.com", "threads.com", "threads.net"];
 const hostOf = (u: string) => {
   try {
     return new URL(u).hostname.toLowerCase().replace(/^(www\.|m\.|web\.)/, "");
@@ -22,7 +22,7 @@ const hostOf = (u: string) => {
   }
 };
 
-export type PageMeta = { url: string | null; title: string | null; thumb: string | null };
+export type PageMeta = { url: string | null; title: string | null; desc: string | null; thumb: string | null };
 
 function decodeEntities(s: string) {
   return s
@@ -49,16 +49,18 @@ export function parseOgTags(html: string): PageMeta {
   const url = get("og:url");
   const thumb = get("og:image");
   const title = get("og:title") ?? get("og:description");
+  const desc = get("og:description");
   return {
     url: url && /^https:\/\//.test(url) ? url : null,
     title: title ? title.slice(0, 300) : null,
+    desc: desc ? desc.slice(0, 300) : null,
     thumb: thumb && /^https:\/\//.test(thumb) ? thumb : null,
   };
 }
 
-/** Facebook·Instagram 페이지의 미리보기 정보(원래 주소·제목·썸네일). 그 두 곳 주소만 받고, 리디렉션도 그 안에서만 따라감 */
+/** Facebook·Instagram·Threads 페이지의 미리보기 정보(원래 주소·제목·썸네일). 그 두 곳 주소만 받고, 리디렉션도 그 안에서만 따라감 */
 export async function fetchPageMeta(start: string): Promise<PageMeta> {
-  const none = { url: null, title: null, thumb: null };
+  const none = { url: null, title: null, desc: null, thumb: null };
   if (!PAGE_META_HOSTS.includes(hostOf(start))) return none;
   let cur = start;
   const trail: string[] = [];
@@ -102,7 +104,7 @@ export async function fetchPageMeta(start: string): Promise<PageMeta> {
       }
       const m = parseOgTags(html);
       console.log("[page-meta]", start, trail.join(" | "), m.url ? "og:url ok" : "no og:url", m.thumb ? "og:image ok" : "no og:image");
-      return { url: m.url ?? (cur !== start ? cur : null), title: m.title, thumb: m.thumb };
+      return { url: m.url ?? (cur !== start ? cur : null), title: m.title, desc: m.desc, thumb: m.thumb };
     }
   } catch (e) {
     trail.push(String(e).slice(0, 80));
@@ -111,12 +113,13 @@ export async function fetchPageMeta(start: string): Promise<PageMeta> {
   return { ...none, url: cur !== start ? cur : null };
 }
 
-/** 정해진 oEmbed 주소로만 요청 (임의 주소를 서버가 대신 열지 않음). Facebook·Instagram은 페이지 미리보기 정보 */
+/** 정해진 oEmbed 주소로만 요청 (임의 주소를 서버가 대신 열지 않음). Facebook·Instagram·Threads는 페이지 미리보기 정보 */
 export async function fetchMeta(v: Video): Promise<Meta> {
   const none = { title: null, author: null, thumb: null };
-  if (v.provider === "facebook" || v.provider === "instagram") {
+  if (v.provider === "facebook" || v.provider === "instagram" || v.provider === "threads") {
     const m = await fetchPageMeta(v.url);
-    return { title: m.title, author: null, thumb: m.thumb };
+    // Threads og:title은 "Threads의 ○○(@사용자)님"이라 게시물 글(og:description)이 제목으로 낫다
+    return { title: v.provider === "threads" ? (m.desc ?? m.title) : m.title, author: null, thumb: m.thumb };
   }
   if (!OEMBED[v.provider]) return none;
   try {
@@ -167,7 +170,7 @@ export async function resolveShortLink(start: string): Promise<string | null> {
   } catch {
     /* 실패하면 지금까지 알아낸 주소 */
   }
-  // Facebook·Instagram 공유 주소가 리디렉션으로 안 풀리면 페이지의 og:url로
+  // Facebook·Instagram·Threads 공유 주소가 리디렉션으로 안 풀리면 페이지의 og:url로
   if (isShortLink(cur) && PAGE_META_HOSTS.includes(hostOf(cur))) {
     const m = await fetchPageMeta(cur);
     if (m.url && !isShortLink(m.url)) cur = m.url;

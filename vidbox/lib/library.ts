@@ -1,6 +1,6 @@
 // 즐겨찾기(다시 볼 영상)·최근 본 영상 데이터와 순수 함수. 저장은 화면 쪽에서 localStorage에 한다.
 
-import type { Provider } from "./video.ts";
+import { parseVideoUrl, type Provider } from "./video.ts";
 
 export type Favorite = {
   key: string;
@@ -79,7 +79,7 @@ export function addFavorite(
 
 /** 제목을 못 받아 임시로 붙인 이름 (예: "Facebook 릴스") — 진짜 제목이 오면 바꿈 */
 export function isPlaceholderTitle(t: string) {
-  return /^(Facebook 릴스|Facebook 영상 \S+|Instagram 릴스 \S+|TikTok 영상 \S+)$/.test(t);
+  return /^(Facebook 릴스|Facebook 영상 \S+|Instagram 릴스 \S+|TikTok 영상 \S+|Threads 게시물( \S+)?)$/.test(t);
 }
 
 function isBetterTitle(next: string, prev: string, url: string) {
@@ -201,6 +201,13 @@ export function filterFavorites(
   return sorted;
 }
 
+/** 예전에 "web"으로 저장됐지만 지금은 알아보는 주소(예: Threads 공유 링크)면 키·제공자를 바로잡음 */
+function reclassify(key: string, provider: Provider, url: string): { key: string; provider: Provider; url: string } {
+  if (provider !== "web") return { key, provider, url };
+  const v = parseVideoUrl(url);
+  return v && v.provider !== "web" ? { key: v.key, provider: v.provider, url: v.url } : { key, provider, url };
+}
+
 /** 백업 파일·localStorage에서 읽은 값을 검사해 안전한 Library로 만든다. */
 export function normalizeLibrary(data: unknown): Library {
   const lib = emptyLibrary();
@@ -212,12 +219,14 @@ export function normalizeLibrary(data: unknown): Library {
   if (Array.isArray(d.favorites)) {
     const seen = new Set<string>();
     for (const x of d.favorites as Record<string, unknown>[]) {
-      if (!x || typeof x !== "object" || !str(x.key) || !okUrl(x.url) || seen.has(str(x.key))) continue;
-      seen.add(str(x.key));
+      if (!x || typeof x !== "object" || !str(x.key) || !okUrl(x.url)) continue;
+      const rc = reclassify(str(x.key), (str(x.provider) || "web") as Provider, str(x.url));
+      if (seen.has(rc.key)) continue;
+      seen.add(rc.key);
       lib.favorites.push({
-        key: str(x.key),
-        provider: (str(x.provider) || "web") as Provider,
-        url: str(x.url),
+        key: rc.key,
+        provider: rc.provider,
+        url: rc.url,
         title: str(x.title, 300) || str(x.url),
         thumb: okUrl(x.thumb) ? str(x.thumb) : undefined,
         folder: str(x.folder, 40).trim(),
@@ -244,10 +253,11 @@ export function normalizeLibrary(data: unknown): Library {
   if (Array.isArray(d.history)) {
     for (const x of (d.history as Record<string, unknown>[]).slice(0, HISTORY_MAX)) {
       if (!x || typeof x !== "object" || !str(x.key) || !okUrl(x.url)) continue;
+      const rc = reclassify(str(x.key), (str(x.provider) || "web") as Provider, str(x.url));
       lib.history.push({
-        key: str(x.key),
-        provider: (str(x.provider) || "web") as Provider,
-        url: str(x.url),
+        key: rc.key,
+        provider: rc.provider,
+        url: rc.url,
         title: str(x.title, 300) || str(x.url),
         thumb: okUrl(x.thumb) ? str(x.thumb) : undefined,
         at: num(x.at),

@@ -9,6 +9,7 @@ export type Provider =
   | "bilibili"
   | "tiktok"
   | "instagram"
+  | "threads"
   | "soop"
   | "facebook"
   | "file"
@@ -38,6 +39,7 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
   bilibili: "Bilibili",
   tiktok: "TikTok",
   instagram: "Instagram",
+  threads: "Threads",
   soop: "SOOP",
   facebook: "Facebook",
   file: "영상 파일",
@@ -227,6 +229,24 @@ export function parseVideoUrl(input: string): Video | null {
     }
   }
 
+  // ── Threads 게시물 영상 ──
+  if (host === "threads.com" || host === "threads.net") {
+    const m = path.match(/^\/@([A-Za-z0-9._]+)\/post\/([A-Za-z0-9_-]{5,})/);
+    if (m) {
+      return { key: `threads:${m[2]}`, provider: "threads", id: `${m[1]}:${m[2]}`, url: `https://www.threads.com/@${m[1]}/post/${m[2]}`, start: 0, vertical: true };
+    }
+    const t = path.match(/^\/t\/([A-Za-z0-9_-]{5,})/);
+    if (t) {
+      return { key: `threads:${t[1]}`, provider: "threads", id: `t:${t[1]}`, url: `https://www.threads.com/t/${t[1]}`, start: 0, vertical: true };
+    }
+    // 앱 공유 주소: threads.com/share/AbCd… → 원래 게시물 주소로 넘어가는 리디렉션 주소.
+    // 서버가 원래 주소(/@사용자/post/…)로 풀어 보고, 못 풀면 이 주소 그대로 둔다(공유 주소 자체는 embed 불가).
+    const share = path.match(/^\/share\/([A-Za-z0-9_-]{5,})/);
+    if (share) {
+      return { key: `threads:share:${share[1]}`, provider: "threads", id: `share:${share[1]}`, url: `https://www.threads.com/share/${share[1]}`, start: 0, vertical: true };
+    }
+  }
+
   // ── SOOP(구 아프리카TV) 다시보기 ──
   if (host === "vod.sooplive.co.kr" || host === "vod.afreecatv.com") {
     const id = path.match(/^\/player\/(\d+)/)?.[1];
@@ -328,6 +348,14 @@ export function embedUrl(v: Video, opts: { hostname: string; start?: number; aut
       const [kind, code] = v.id.split(":");
       return `https://www.instagram.com/${kind}/${code}/embed/`;
     }
+    case "threads": {
+      if (v.id.startsWith("t:")) return `https://www.threads.com/t/${v.id.slice(2)}/embed`;
+      if (v.id.startsWith("share:")) return v.url; // 공유 주소는 embed가 없어 원래 주소로 풀린 뒤에만 재생됨
+      const [user, code] = v.id.split(":");
+      return `https://www.threads.com/@${user}/post/${code}/embed`;
+    }
+    case "threads":
+      return v.id.startsWith("share:") ? "Threads 게시물" : `Threads 게시물 ${v.id.split(":").pop()}`;
     case "soop":
       return `https://vod.sooplive.co.kr/player/${v.id}/embed?autoPlay=${auto ? "true" : "false"}&showChat=false`;
     case "facebook":
@@ -386,8 +414,8 @@ export function isShortLink(url: string): boolean {
     const h = u.hostname.toLowerCase().replace(/^(www\.|m\.)/, "");
     if (SHORTENERS.includes(h)) return true;
     // 앱 공유 전용 주소: 원래 영상 주소로 넘어가는 리디렉션 주소
-    // 예: facebook.com/share/r/AbCd/ → facebook.com/reel/123…, instagram.com/share/reel/BAx/ → instagram.com/reel/C1…/
-    return (h === "facebook.com" || h === "instagram.com") && u.pathname.startsWith("/share/");
+    // 예: facebook.com/share/r/AbCd/ → facebook.com/reel/123…, instagram.com/share/reel/BAx/ → instagram.com/reel/C1…, threads.com/share/AbCd → threads.com/@사용자/post/…
+    return ((h === "facebook.com" || h === "instagram.com" || h === "threads.com" || h === "threads.net") && u.pathname.startsWith("/share/")) || ((h === "threads.com" || h === "threads.net") && u.pathname.startsWith("/t/"));
   } catch {
     return false;
   }
@@ -429,6 +457,9 @@ export function pageHint(url: string): { title: string; body: string; canTry: bo
   }
   if (host === "instagram.com" && u.pathname.startsWith("/share/")) {
     return { title: "Instagram 공유 주소를 열지 못했습니다", body: `원래 영상 주소로 바꾸지 못했습니다. 잠시 뒤 다시 시도하거나, 릴스 화면에서 [공유] → [링크 복사]로 받은 주소를 붙여 넣어 주세요.`, canTry: false };
+  }
+  if (host === "threads.com" || host === "threads.net") {
+    return { title: "Threads 게시물 주소가 아닙니다", body: `프로필·홈 화면 주소는 열 수 없습니다. ${share}\n예: https://www.threads.com/@사용자/post/게시물코드`, canTry: false };
   }
   if (host === "tiktok.com" || host === "instagram.com" || host === "facebook.com" || host === "twitch.tv" || host === "vimeo.com" || host === "dailymotion.com") {
     return { title: "영상 한 편의 주소가 아닙니다", body: `프로필·홈 화면 주소는 열 수 없습니다. ${share}`, canTry: false };

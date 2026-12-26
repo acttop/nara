@@ -165,3 +165,30 @@ test("Facebook 릴스는 세로 화면 · 공유 주소가 watch?v=로 풀려도
   const v2 = mergeResolved(parseVideoUrl("https://www.facebook.com/share/v/9ZyXwV/")!, parseVideoUrl("https://www.facebook.com/watch/?v=123456789")!);
   assert.ok(!v2.vertical);
 });
+
+test("Threads 게시물·공유 주소", async () => {
+  const { isShortLink, pageHint } = await import("./video.ts");
+  const post = parseVideoUrl("https://www.threads.com/@buzzfeiten/post/DhWnO3UGeQM?xmt=abc&slof=1")!;
+  assert.equal(post.provider, "threads");
+  assert.equal(post.key, "threads:DhWnO3UGeQM");
+  assert.equal(post.url, "https://www.threads.com/@buzzfeiten/post/DhWnO3UGeQM");
+  assert.equal(post.vertical, true);
+  assert.equal(embedUrl(post, H), "https://www.threads.com/@buzzfeiten/post/DhWnO3UGeQM/embed");
+  assert.equal(parseVideoUrl("https://www.threads.net/@buzzfeiten/post/DhWnO3UGeQM")!.key, "threads:DhWnO3UGeQM");
+  const t = parseVideoUrl("https://www.threads.com/t/DhWnO3UGeQM")!;
+  assert.equal(t.key, "threads:DhWnO3UGeQM");
+  assert.equal(embedUrl(t, H), "https://www.threads.com/t/DhWnO3UGeQM/embed");
+  assert.ok(isShortLink(t.url));
+  // 실제 사례: threads.com/share/D8Kh7_btK → threads.com/@buzzfeiten/post/DhWnO3UGeQM 로 리디렉션
+  const share = parseVideoUrl("https://www.threads.com/share/D8Kh7_btK")!;
+  assert.equal(share.provider, "threads");
+  assert.equal(share.key, "threads:share:D8Kh7_btK");
+  assert.ok(isShortLink(share.url)); // 서버가 원래 게시물 주소로 풀어 봄
+  const merged = mergeResolved(share, post);
+  assert.equal(merged.key, "threads:DhWnO3UGeQM");
+  assert.equal(merged.vertical, true);
+  // 프로필 주소는 게시물이 아님
+  const prof = parseVideoUrl("https://www.threads.com/@buzzfeiten")!;
+  assert.equal(prof.provider, "web");
+  assert.equal(pageHint(prof.url)!.canTry, false);
+});
