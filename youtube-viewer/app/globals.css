@@ -452,3 +452,23 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   .recent-chips { justify-content: flex-start; margin-bottom: 12px; align-items: center; }
   .recent-label { color: var(--muted); font-size: 12px; }
 }
+
+/* ── 하단 탭 터치·채널 정렬·검색 입력 (2026-12-27) ── */
+/* viewport-fit=cover와 함께 safe-area가 실제로 잡히므로, 홈 인디케이터 영역을 비우고 버튼 높이를 키움 */
+input[type="search"] { -webkit-appearance: none; appearance: none; }
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
+.list-tools { flex: 1 1 320px; justify-content: flex-end; min-width: 0; }
+.list-tools input { flex: 1 1 160px; min-width: 0; max-width: 260px; }
+.sort-select { flex: 0 0 auto; }
+@media (max-width: 640px) {
+  .tabs { padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); gap: 4px; }
+  .tabs button { min-height: 52px; padding: 12px 4px; font-size: 15px; border-radius: 10px; }
+  .main { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .main.has-mini { padding-bottom: calc(188px + env(safe-area-inset-bottom, 0px)); }
+  .toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  /* 맨 위로 버튼이 하단 탭(채널 관리)을 덮어 터치를 막던 문제: 탭바 위로 올림 */
+  .to-top { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .pv.mini { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+  .list-tools { flex-basis: 100%; }
+  .list-tools input { max-width: none; }
+}

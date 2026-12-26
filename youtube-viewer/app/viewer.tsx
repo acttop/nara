@@ -1406,7 +1406,7 @@ function MusicView({
 					<input
 						value={q}
 						onChange={(e)	=>	setQ(e.target.value)}
-						placeholder="곡	또는	가수	검색	(예:	아이유	밤편지)"
+						type="search" inputMode="search" enterKeyHint="search" lang="ko" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} placeholder="곡 또는 가수 검색 (예: 아이유 밤편지)"
 						aria-label="곡	검색"
 					/>
 					<button	className="primary"	disabled={busy}>
@@ -1673,10 +1673,18 @@ function SearchView({
         }}
       >
         <input
+          type="search"
+          inputMode="search"
+          enterKeyHint="search"
+          lang="ko"
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="검색어"
-          autoFocus
+          aria-label="검색어"
         />
         {q && (
           <button type="button" className="chip" aria-label="검색어 지우기" onClick={() => setQ("")}>
@@ -1811,6 +1819,12 @@ function ManageView({
   const [newGroup, setNewGroup] = useState("");
   const [filter, setFilter] = useState("");
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
+  const [sort, setSort] = useState<string>(() => {
+    try { return localStorage.getItem("mytube:channelSort") || "manual"; } catch { return "manual"; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem("mytube:channelSort", sort); } catch { /* 무시 */ }
+  }, [sort]);
   // 선택한 그룹이 삭제되면 전체로
   useEffect(() => {
     if (groupFilter && !store.groups.includes(groupFilter)) setGroupFilter(null);
@@ -1911,9 +1925,18 @@ function ManageView({
     }
   }
 
-  const list = store.favorites.filter(
+  const filtered = store.favorites.filter(
     (f) => (!groupFilter || f.group === groupFilter) && (!filter || f.title.toLowerCase().includes(filter.toLowerCase())),
   );
+  const byName = (a: Favorite, b: Favorite) => a.title.localeCompare(b.title, "ko", { numeric: true, sensitivity: "base" });
+  const list = [...filtered].sort((a, b) => {
+    if (sort === "name") return byName(a, b);
+    if (sort === "name-desc") return byName(b, a);
+    if (sort === "recent") return (b.addedAt || 0) - (a.addedAt || 0) || byName(a, b);
+    if (sort === "oldest") return (a.addedAt || 0) - (b.addedAt || 0) || byName(a, b);
+    if (sort === "group") return a.group.localeCompare(b.group, "ko") || byName(a, b);
+    return 0; // manual: 저장된 순서 그대로 (위/아래 버튼으로 조정)
+  });
 
   return (
     <div className="manage">
@@ -1949,7 +1972,10 @@ function ManageView({
           <form className="row wrap add-form" onSubmit={add}>
             <input
               className="grow"
-              autoFocus
+              autoCapitalize="none"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="채널 URL 또는 @핸들 (예: @SBSNEWS)"
@@ -2027,7 +2053,17 @@ function ManageView({
               `(${store.favorites.length})`
             )}
           </h3>
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="채널 이름 필터" />
+          <div className="row list-tools">
+            <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="채널 정렬 기준">
+              <option value="manual">기본 순서</option>
+              <option value="name">이름순</option>
+              <option value="name-desc">이름 역순</option>
+              <option value="recent">최근 추가순</option>
+              <option value="oldest">오래된 추가순</option>
+              <option value="group">그룹순</option>
+            </select>
+            <input type="search" inputMode="search" enterKeyHint="search" lang="ko" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="채널 이름 필터" aria-label="채널 이름 필터" />
+          </div>
         </div>
         {list.length === 0 ? (
           <p className="muted">{groupFilter || filter ? "조건에 맞는 채널이 없습니다." : "등록된 채널이 없습니다."}</p>
@@ -2039,7 +2075,7 @@ function ManageView({
                 fav={f}
                 groups={store.groups}
                 onGroup={(g) => update(f.id, { group: g })}
-                onMove={(d) => move(f.id, d)}
+                onMove={sort === "manual" ? (d) => move(f.id, d) : undefined}
                 onRemove={() => {
                   if (confirm(`'${f.title}' 채널을 즐겨찾기에서 삭제할까요?`))
                     setStore((s) => ({ ...s, favorites: s.favorites.filter((x) => x.id !== f.id) }));
@@ -2086,7 +2122,7 @@ function ChannelRow({
   fav: Favorite;
   groups: string[];
   onGroup: (g: string) => void;
-  onMove: (d: -1 | 1) => void;
+  onMove?: (d: -1 | 1) => void;
   onRemove: () => void;
   onPlay: (list: Video[], i: number) => void;
 }) {
@@ -2122,12 +2158,16 @@ function ChannelRow({
             <option key={g}>{g}</option>
           ))}
         </select>
-        <button onClick={() => onMove(-1)} title="위로">
-          ↑
-        </button>
-        <button onClick={() => onMove(1)} title="아래로">
-          ↓
-        </button>
+        {onMove && (
+          <>
+            <button onClick={() => onMove(-1)} title="위로" aria-label="위로">
+              ↑
+            </button>
+            <button onClick={() => onMove(1)} title="아래로" aria-label="아래로">
+              ↓
+            </button>
+          </>
+        )}
         <button onClick={toggle}>{open ? "접기" : "영상 보기"}</button>
         <a className="btn" href={`https://www.youtube.com/channel/${fav.id}`} target="_blank" rel="noreferrer">
           YouTube ↗
