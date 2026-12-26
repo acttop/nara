@@ -7,6 +7,13 @@ import { sanitizeInboxItem, type InboxItem } from "./inbox.ts";
 const PREFIX = "vidbox/inbox/";
 const dir = () => process.env.INBOX_DIR;
 
+// 앱이 열릴 때·화면으로 돌아올 때마다 보관함을 확인하면 Blob 조회가 쌓여
+// 무료 한도를 넘긴다(2026-12-26 저장소 정지). 빈 결과는 10분간 기억해
+// 그 사이 확인은 Blob을 부르지 않는다. 단축어로 새로 저장하면(putItem)
+// 기억을 지우므로 다음 확인에서 바로 받아 간다.
+const EMPTY_CACHE_MS = 10 * 60 * 1000;
+let emptyUntil = 0;
+
 export function inboxEnabled() {
   return !!(dir() || process.env.BLOB_READ_WRITE_TOKEN);
 }
@@ -20,6 +27,7 @@ export async function putItem(item: InboxItem) {
     return;
   }
   await put(PREFIX + name, JSON.stringify(item), { access: "private", addRandomSuffix: false, contentType: "application/json" });
+  emptyUntil = 0;
 }
 
 export async function listItems(): Promise<(InboxItem & { id: string })[]> {
@@ -32,6 +40,7 @@ export async function listItems(): Promise<(InboxItem & { id: string })[]> {
       if (it) out.push({ ...it, id: PREFIX + f });
     }
   } else {
+    if (Date.now() < emptyUntil) return [];
     const { blobs } = await list({ prefix: PREFIX, limit: 100 });
     for (const b of blobs) {
       try {
@@ -43,6 +52,7 @@ export async function listItems(): Promise<(InboxItem & { id: string })[]> {
         /* 깨진 파일은 건너뜀 */
       }
     }
+    emptyUntil = out.length ? 0 : Date.now() + EMPTY_CACHE_MS;
   }
   return out.sort((a, b) => a.savedAt - b.savedAt);
 }
@@ -53,6 +63,10 @@ export async function removeItems(ids: string[]) {
   if (!ok.length) return 0;
   const d = dir();
   if (d) await Promise.all(ok.map((p) => rm(path.join(d, p.slice(PREFIX.length)), { force: true })));
-  else await del(ok);
+  else {
+    await del(ok);
+    // 방금 비웠으니 한동안 다시 조회하지 않는다. 새 저장이 오면 putItem이 지운다.
+    emptyUntil = Date.now() + EMPTY_CACHE_MS;
+  }
   return ok.length;
 }
