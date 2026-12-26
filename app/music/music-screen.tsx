@@ -13,6 +13,7 @@ import {
   type MusicItem,
 } from "@/lib/music";
 import { mergeDocs, normalizeCode, type Playlist, type SyncDoc } from "@/lib/playlists";
+import { SEED_PLAYLISTS } from "@/lib/seed-playlists";
 import s from "./music.module.css";
 
 type Sort = "relevance" | "newest" | "oldest" | "title";
@@ -50,6 +51,7 @@ const LS_PLAYER = "music.player.v1"; // ▶ 버튼으로 열 음악 앱 (기기�
 const LS_STOREFRONT = "music.storefront.v1"; // Apple Music 계정 국가 (링크의 /kr/ 부분)
 const LS_DELETED = "music.deleted.v1";
 const LS_APPLE_SAVE = "music.appleSave.v1"; // 애플뮤직 저장 요청 상태 (플레이리스트별)
+const LS_SEEDED = "music.seeded.v1"; // 기본 제공 플레이리스트를 이미 합쳤는지 (삭제 후 되살아남 방지)
 
 // 애플뮤직 저장 요청: 버튼을 누르면 현재 플레이리스트 곡 목록 스냅샷이 서버 큐(/api/apple-save)에
 // 등록되고, Muse가 주기 확인으로 Apple Music에 같은 이름의 플레이리스트를 만든 뒤 완료 표시한다.
@@ -152,7 +154,14 @@ export default function MusicScreen() {
 
   useEffect(() => {
     const pls = load<Playlist[]>(LS_PLAYLISTS, []);
-    const initial = pls.length ? pls : [defaultPlaylist()];
+    let initial = pls.length ? pls : [defaultPlaylist()];
+    // 기본 제공 플레이리스트 3개는 처음 한 번만 합친다 (이미 있거나 지운 경우 제외)
+    if (!load<boolean>(LS_SEEDED, false)) {
+      const deletedMap = load<Record<string, number>>(LS_DELETED, {});
+      const add = SEED_PLAYLISTS.filter((s) => !initial.some((p) => p.id === s.id) && !deletedMap[s.id]);
+      if (add.length) initial = [...initial, ...add.map((s) => ({ ...s, updatedAt: Date.now() }))];
+      save(LS_SEEDED, true);
+    }
     setPlaylists(initial);
     setActiveId(initial[0].id);
     setRecent(load<string[]>(LS_RECENT, []));
