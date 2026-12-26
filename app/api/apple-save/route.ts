@@ -24,6 +24,7 @@ interface SaveRequest {
   trackCount: number;
   status: "pending" | "processing" | "done" | "failed" | "cancelled";
   appleUrl?: string;
+  existingAppleUrl?: string; // 재저장 시 업데이트할 기존 애플뮤직 플레이리스트 (새로 만들지 않음)
   excluded?: string[];
   note?: string;
   createdAt: number;
@@ -108,7 +109,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const raw = await request.text();
   if (raw.length > MAX_BYTES) return fail(413, "플레이리스트가 너무 큽니다.");
-  let body: { playlistId?: unknown; name?: unknown; tracks?: unknown };
+  let body: { playlistId?: unknown; name?: unknown; tracks?: unknown; existingAppleUrl?: unknown };
   try {
     body = JSON.parse(raw);
   } catch {
@@ -132,6 +133,12 @@ export async function POST(request: NextRequest) {
       return fail(429, "이 플레이리스트는 이미 저장 대기 중입니다.");
     }
     if (pending.length >= MAX_PENDING) return fail(429, "대기 중인 저장 요청이 너무 많습니다. 잠시 뒤 다시 시도해주세요.");
+    // 재저장 업데이트 대상: 클라이언트가 보낸 기존 주소 우선, 없으면 같은 플레이리스트의 최근 완료 주소
+    const sent = typeof body.existingAppleUrl === "string" ? body.existingAppleUrl.slice(0, 500) : "";
+    const prevDone = all
+      .filter((x) => x.req.playlistId === playlistId && x.req.status === "done" && x.req.appleUrl)
+      .sort((a, b) => b.req.updatedAt - a.req.updatedAt)[0]?.req.appleUrl;
+    const existingAppleUrl = /^https:\/\/music\.apple\.com\//.test(sent) ? sent : prevDone;
     const now = Date.now();
     const req: SaveRequest = {
       id: randomBytes(8).toString("hex"),
@@ -140,6 +147,7 @@ export async function POST(request: NextRequest) {
       tracks,
       trackCount: tracks.length,
       status: "pending",
+      ...(existingAppleUrl ? { existingAppleUrl } : {}),
       createdAt: now,
       updatedAt: now,
     };

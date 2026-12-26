@@ -485,12 +485,14 @@ export default function MusicScreen() {
           playlistId: active.id,
           name: active.name,
           tracks: active.tracks.slice(0, 100).map((x) => ({ title: x.title, artist: x.artist, album: x.album ?? "", appleId: x.id })),
+          // 이미 저장한 적 있으면 그 플레이리스트를 업데이트 (중복 생성 방지)
+          ...(appleReq?.appleUrl ? { existingAppleUrl: appleReq.appleUrl } : {}),
         }),
       });
       const body = await res.json();
       if (!res.ok || !body?.request) throw new Error(body?.message ?? "저장 요청에 실패했습니다.");
       storeAppleSaves([...appleSaves.filter((r) => r.playlistId !== active.id), body.request]);
-      flash("애플뮤직 저장 요청했어요. 보통 1분 안에 시작해요");
+      flash(appleReq?.appleUrl ? "애플뮤직 업데이트 요청했어요. 새 곡만 추가해요" : "애플뮤직 저장 요청했어요. 보통 1분 안에 시작해요");
     } catch (e) {
       flash(e instanceof Error ? e.message : "저장 요청에 실패했습니다.");
     } finally {
@@ -871,7 +873,7 @@ export default function MusicScreen() {
                           </a>
                         )}
                         <button className={s.appleBtnGhost} onClick={saveToApple} disabled={appleSaving}>
-                          {appleSaving ? "요청 중…" : "다시 저장"}
+                          {appleSaving ? "요청 중…" : "업데이트"}
                         </button>
                       </div>
                     </>
