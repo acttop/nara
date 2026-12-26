@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { del, list, put } from "@vercel/blob";
+import { redis, redisScanValues } from "@/lib/redis";
 
 // 애플뮤직 저장 요청 큐 (음악 찾기 → Muse가 주기 확인으로 Apple Music에 플레이리스트 생성)
 // POST /api/apple-save {playlistId,name,tracks:[{title,artist,album}]} → 요청 등록
 // GET  /api/apple-save            → 대기 중 요청 목록 (곡 목록 포함, 처리용)
 // GET  /api/apple-save?id=XXXX    → 요청 1건 상태
 // PUT  /api/apple-save {id,status,appleUrl?,excluded?,note?} → 완료/실패/취소 표시
-// 저장소: Vercel Blob. 요청마다 새 파일을 만들어 CDN 캐시 지연을 피한다 (sync와 같은 방식).
+// 저장소: Upstash Redis (2026-12-26 Blob 한도 초과 정지로 이동). 요청 id마다 키 1개.
 // 개인용 앱이라 별도 인증은 없고, 곡 제목/아티스트만 담는다. 크기·곡 수 상한으로 남용을 줄인다.
 
 interface SaveTrack {
@@ -31,7 +31,7 @@ interface SaveRequest {
   updatedAt: number;
 }
 
-const PREFIX = "apple-save/";
+const PREFIX = "music/apple-save/";
 const MAX_BYTES = 128 * 1024;
 const MAX_TRACKS = 100;
 const MAX_PENDING = 5;
@@ -41,33 +41,23 @@ function fail(status: number, message: string) {
   return NextResponse.json({ error: "apple_save_error", message }, { status });
 }
 
-async function readAll(): Promise<{ req: SaveRequest; url: string; pathname: string }[]> {
-  const { blobs } = await list({ prefix: PREFIX, limit: 100 });
-  const sorted = [...blobs].sort((a, b) => b.pathname.localeCompare(a.pathname));
-  const out: { req: SaveRequest; url: string; pathname: string }[] = [];
-  for (const b of sorted) {
+async function readAll(): Promise<{ req: SaveRequest }[]> {
+  const values = await redisScanValues(PREFIX);
+  const out: { req: SaveRequest }[] = [];
+  for (const v of values) {
     try {
-      const res = await fetch(b.url, { cache: "no-store" });
-      if (!res.ok) continue;
-      const req = (await res.json()) as SaveRequest;
-      if (req && typeof req.id === "string") out.push({ req, url: b.url, pathname: b.pathname });
+      const req = JSON.parse(v) as SaveRequest;
+      if (req && typeof req.id === "string") out.push({ req });
     } catch {
-      /* 깨진 파일은 건너뜀 */
+      /* 깨진 항목은 건너뜀 */
     }
   }
-  // 같은 id는 가장 최근 파일만
-  const seen = new Set<string>();
-  return out.filter((x) => (seen.has(x.req.id) ? false : (seen.add(x.req.id), true)));
+  return out.sort((a, b) => b.req.updatedAt - a.req.updatedAt);
 }
 
 async function writeReq(req: SaveRequest) {
-  const pathname = `${PREFIX}${String(Date.now()).padStart(15, "0")}-${req.id}.json`;
-  await put(pathname, JSON.stringify(req), {
-    access: "public",
-    addRandomSuffix: false,
-    contentType: "application/json",
-    cacheControlMaxAge: 60,
-  });
+  // 완료 기록은 재저장 업데이트 대상 조회에 쓰이므로 90일 보관
+  await redis([["SET", PREFIX + req.id, JSON.stringify(req), "EX", String(90 * 24 * 3600)]]);
 }
 
 function cleanTracks(x: unknown): SaveTrack[] | null {
@@ -195,9 +185,6 @@ export async function PUT(request: NextRequest) {
       updatedAt: Date.now(),
     };
     await writeReq(next);
-    // 같은 id의 옛 파일 정리 (최신본만 남김)
-    const stale = all.filter((x) => x.req.id === id).map((x) => x.url);
-    if (stale.length) await del(stale).catch((e) => console.error("[apple-save] cleanup failed:", e));
     return NextResponse.json({ request: next });
   } catch (e) {
     console.error("[apple-save] update failed:", e);
