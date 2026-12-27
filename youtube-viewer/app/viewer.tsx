@@ -23,6 +23,8 @@ type Store = {
 };
 
 const KEY = "mytube:v1";
+// 화면에 보이는 버전 표시 — 폰이 구버전(캐시)인지 한눈에 확인용. 배포마다 올림
+export const APP_VERSION = "2026.12.27-2";
 const EMPTY: Store = {
   favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
@@ -2452,16 +2454,18 @@ function fetchSummary(videoId: string, force = false): Promise<SummaryData> {
 
 function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) => void }) {
   const [state, setState] = useState<"loading" | "done" | "error">("loading");
-  const [data, setData] = useState<SummaryData | null>(null);
+  // 데이터에 영상 id를 함께 저장해, 다른 영상으로 넘어간 뒤 이전 요약이 보이는 일을 구조적으로 막음
+  const [data, setData] = useState<{ videoId: string; data: SummaryData } | null>(null);
   const [err, setErr] = useState("");
   const [tryNo, setTryNo] = useState(0);
 
   useEffect(() => {
     let alive = true;
     setState("loading");
+    setData(null);
     setErr("");
     fetchSummary(videoId, tryNo > 0)
-      .then((d) => alive && (setData(d), setState("done")))
+      .then((d) => alive && (setData({ videoId, data: d }), setState("done")))
       .catch((e) => alive && (setErr((e as Error).message), setState("error")));
     return () => {
       alive = false;
@@ -2469,8 +2473,8 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
   }, [videoId, tryNo]);
 
   return (
-    <section className="sum-wrap" aria-label="영상 요약">
-      <h3 className="sum-head">📝 영상 요약</h3>
+    <section className="sum-wrap" aria-label="영상 요약" data-video-id={videoId} data-app-version={APP_VERSION}>
+      <h3 className="sum-head">📝 영상 요약 <span className="muted small">v{APP_VERSION}</span></h3>
       {state === "loading" && <p className="muted small">자막을 읽어 요약하는 중…</p>}
       {state === "error" && (
         <p className="muted small">
@@ -2480,16 +2484,16 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
           </button>
         </p>
       )}
-      {state === "done" && data && (
+      {state === "done" && data && data.videoId === videoId && (
         <>
           <p className="muted small sum-note">
-            {data.source === "captions"
-              ? `${data.auto ? "자동 생성 " : ""}자막(${data.lang})에서 핵심 문장을 뽑았어요. 문장은 자막 원문이라 어색할 수 있어요.`
+            {data.data.source === "captions"
+              ? `${data.data.auto ? "자동 생성 " : ""}자막(${data.data.lang})에서 핵심 문장을 뽑았어요. 문장은 자막 원문이라 어색할 수 있어요.`
               : "자막이 없어 영상 설명으로 정리했어요."}
           </p>
-          {data.keywords.length > 0 && (
+          {data.data.keywords.length > 0 && (
             <div className="sum-keys">
-              {data.keywords.map((k) => (
+              {data.data.keywords.map((k) => (
                 <span key={k} className="sum-key">
                   #{k}
                 </span>
@@ -2497,9 +2501,9 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
             </div>
           )}
           <ul className="sum-points">
-            {data.points.map((p, i) => (
+            {data.data.points.map((p, i) => (
               <li key={i}>
-                {data.source === "captions" && (
+                {data.data.source === "captions" && (
                   <button className="cm-ts" onClick={() => onSeek(p.t)}>
                     {fmtTime(p.t)}
                   </button>
@@ -2508,11 +2512,11 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
               </li>
             ))}
           </ul>
-          {data.sections.length > 0 && (
+          {data.data.sections.length > 0 && (
             <>
               <h4 className="sum-sub">구간별 흐름</h4>
               <ul className="sum-points">
-                {data.sections.map((p, i) => (
+                {data.data.sections.map((p, i) => (
                   <li key={i}>
                     <button className="cm-ts" onClick={() => onSeek(p.t)}>
                       {fmtTime(p.t)}
@@ -2523,11 +2527,11 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
               </ul>
             </>
           )}
-          {data.chapters.length > 0 && (
+          {data.data.chapters.length > 0 && (
             <>
               <h4 className="sum-sub">챕터</h4>
               <div className="sum-chapters">
-                {data.chapters.map((c, i) => (
+                {data.data.chapters.map((c, i) => (
                   <button key={i} className="pill" onClick={() => onSeek(c.t)}>
                     {fmtTime(c.t)} {c.label}
                   </button>
@@ -2647,6 +2651,11 @@ onQueueNext,
   }
   const [expanded, setExpanded] = useState(false);
   const [panel, setPanel] = useState<null | "bg" | "tv" | "summary">(null);
+  // 영상이 바뀌면 열린 패널(요약 포함)을 닫아 이전 영상 요약이 남지 않게 함
+  useEffect(() => {
+    setPanel(null);
+    setExpanded(false);
+  }, [v.id]);
   const [platform, setPlatform] = useState<"ios" | "android" | "desktop">("desktop");
   useEffect(() => {
     const ua = navigator.userAgent;
@@ -3218,7 +3227,7 @@ onQueueNext,
           ⌄
         </button>
         <span className="muted small">
-          {index + 1} / {list.length}
+          {index + 1} / {list.length} · v{APP_VERSION}
         </span>
         <button className="icon" onClick={close} aria-label="닫기">
           ✕
@@ -3257,7 +3266,7 @@ onQueueNext,
               </button>
             </div>
           )}
-          <div className="pv-info" ref={infoRef}>
+          <div className="pv-info" ref={infoRef} key={v.id} data-video-id={v.id}>
             <h2 className={expanded ? "pv-title open" : "pv-title"} onClick={() => setExpanded((x) => !x)}>
               {v.title}
             </h2>
