@@ -7,6 +7,7 @@ import { EMPTY_SYNC, mergeState, sanitize, type SyncState } from "@/lib/sync";
 // Advanced Operations 무료 한도(월 2,000건)를 금방 소진하므로 Redis로 옮겼다.
 // (1인 사용 앱, 비밀번호 미들웨어로 보호됨)
 const KEY = "mytube:state";
+const PREV_KEY = "mytube:state:prev"; // 직전 상태 백업 (채널이 줄거나 이름이 바뀐 덮어쓰기 복구용)
 // 기존 Blob 파일 경로 — Redis가 비어 있을 때 처음 한 번만 읽어 옮긴다.
 const LEGACY_PATH = "mytube/state.json";
 
@@ -45,15 +46,35 @@ async function readLegacyBlob(): Promise<SyncState | null> {
   }
 }
 
-async function readStored(): Promise<{ state: SyncState; fromLegacy: boolean }> {
+async function readStored(): Promise<{ state: SyncState; raw: string | null; fromLegacy: boolean }> {
   const raw = await redis(["GET", KEY]);
   if (typeof raw === "string" && raw) {
-    return { state: sanitize(JSON.parse(raw)), fromLegacy: false };
+    return { state: sanitize(JSON.parse(raw)), raw, fromLegacy: false };
   }
   // Redis가 아직 비어 있으면 기존 Blob 상태를 옮겨 온다 (최초 1회).
   const legacy = await readLegacyBlob();
-  if (legacy) return { state: legacy, fromLegacy: true };
-  return { state: EMPTY_SYNC, fromLegacy: false };
+  if (legacy) return { state: legacy, raw: null, fromLegacy: true };
+  return { state: EMPTY_SYNC, raw: null, fromLegacy: false };
+}
+
+/**
+ * 읽은 값 그대로일 때만 교체(CAS). 두 기기가 동시에 동기화하면
+ * 나중에 쓴 쪽이 먼저 쓴 쪽의 채널 추가·이름 변경을 통째로 덮는 경합을 막는다.
+ * 채널 목록이 달라지는 교체면 직전 상태를 PREV_KEY에 백업한다.
+ */
+async function casSet(oldRaw: string | null, body: string, prevBody: string | null): Promise<boolean> {
+  const script = `
+local cur = redis.call('GET', KEYS[1])
+if ARGV[1] == '' then
+  if cur then return 0 end
+elseif cur ~= ARGV[1] then
+  return 0
+end
+if ARGV[3] ~= '' then redis.call('SET', KEYS[2], ARGV[3]) end
+redis.call('SET', KEYS[1], ARGV[2])
+return 1`;
+  const r = await redis(["EVAL", script, 2, KEY, PREV_KEY, oldRaw ?? "", body, prevBody ?? ""]);
+  return r === 1;
 }
 
 /** POST /api/sync  body: 이 기기의 상태 → 서버 상태와 병합해 저장하고 병합 결과를 돌려줌 */
@@ -68,16 +89,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "잘못된 요청입니다." }, { status: 400 });
   }
   try {
-    const { state: stored, fromLegacy } = await readStored();
-    const merged = mergeState(stored, client);
-    const body = JSON.stringify(merged);
-    let saved = false;
-    // 바뀐 게 없으면 쓰지 않는다. 단, Blob에서 옮겨 온 첫 회에는 Redis에 반드시 쓴다.
-    if (fromLegacy || body !== JSON.stringify(stored)) {
-      await redis(["SET", KEY, body]);
-      saved = true;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { state: stored, raw, fromLegacy } = await readStored();
+      const merged = mergeState(stored, client);
+      const body = JSON.stringify(merged);
+      if (!fromLegacy && body === JSON.stringify(stored)) {
+        return NextResponse.json({ state: merged, saved: false, at: Date.now() });
+      }
+      const favChanged = JSON.stringify(stored.favorites) !== JSON.stringify(merged.favorites);
+      const ok = await casSet(raw, body, favChanged && raw ? raw : null);
+      if (ok) return NextResponse.json({ state: merged, saved: true, at: Date.now() });
+      // 경합: 다른 기기가 먼저 썼다. 다시 읽어 병합부터 재시도한다.
     }
-    return NextResponse.json({ state: merged, saved, at: Date.now() });
+    return NextResponse.json({ error: "동기화 경합으로 저장하지 못했습니다. 다시 시도해 주세요." }, { status: 409 });
   } catch (e) {
     console.error("sync failed", e);
     return NextResponse.json({ error: "동기화 서버에 연결하지 못했습니다." }, { status: 502 });

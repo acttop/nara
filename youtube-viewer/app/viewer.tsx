@@ -25,7 +25,7 @@ type Store = {
 
 const KEY = "mytube:v1";
 // 화면에 보이는 버전 표시 — 폰이 구버전(캐시)인지 한눈에 확인용. 배포마다 올림
-export const APP_VERSION = "2026.12.27-5";
+export const APP_VERSION = "2026.12.27-6";
 const EMPTY: Store = {
   favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
@@ -72,7 +72,9 @@ function useStore() {
     });
   }, []);
   useEffect(() => {
-    setStore(load());
+    // 불러오기는 변경이 아니다: setStore를 쓰면 favAt 등이 '지금'으로 올라
+    // 오래된 기기가 최신인 것처럼 동기화돼 다른 기기의 변경을 덮는다.
+    setRaw(load());
     setReady(true);
   }, []);
   useEffect(() => {
@@ -259,6 +261,13 @@ function useSync(store: Store, setRaw: SetStore, ready: boolean) {
       const remote = data.state as SyncState;
       // 요청하는 동안 바뀐 내용도 잃지 않도록 현재 값과 한 번 더 병합해서 반영
       const merged = mergeState(toSync(storeRef.current), remote);
+      // 병합으로 이 기기 채널이 줄거나 이름이 바뀌면 직전 목록을 백업해 둔다 (복구용)
+      try {
+        const cur = storeRef.current.favorites;
+        const byId = new Map(merged.favorites.map((f) => [f.id, f]));
+        if (cur.some((f) => !byId.has(f.id) || byId.get(f.id)!.title !== f.title))
+          localStorage.setItem("mytube:backup-favorites", JSON.stringify({ at: Date.now(), favorites: cur, groups: storeRef.current.groups }));
+      } catch { /* ignore */ }
       replaceProgress(merged.progress);
       lastSent.current = JSON.stringify(merged);
       setRaw((prev) => ({
@@ -356,7 +365,8 @@ const[minimized,setMinimized]=useState(false);
           : {
               ...s,
               groups: s.groups.includes(group) ? s.groups : [...s.groups, group],
-              favorites: [...s.favorites, { ...c, group, addedAt: Date.now() }],
+              tombs: Object.fromEntries(Object.entries(s.tombs).filter(([k]) => k !== c.id)),
+              favorites: [...s.favorites, { ...c, group, addedAt: Date.now(), updatedAt: Date.now() }],
             },
       );
       notify(`★ ${c.title} 즐겨찾기에 추가`);
@@ -374,7 +384,8 @@ const[minimized,setMinimized]=useState(false);
         try {
           const { channel } = await getJson<{ channel: Channel }>(`/api/channel?q=${f.id}`);
           if (cancelled) return;
-          setStore((s) => ({
+          // 썸네일 보충은 변경이 아니다: favAt을 올리면 오래된 기기가 최신으로 둔갑한다
+          setRaw((s) => ({
             ...s,
             favorites: s.favorites.map((x) =>
               x.id === f.id ? { ...x, thumbnail: channel.thumbnail ?? x.thumbnail, handle: x.handle ?? channel.handle } : x,
@@ -1855,7 +1866,11 @@ function ManageView({
   }
 
   function update(id: string, patch: Partial<Favorite>) {
-    setStore((s) => ({ ...s, favorites: s.favorites.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
+    setStore((s) => ({ ...s, favorites: s.favorites.map((f) => (f.id === id ? { ...f, ...patch, updatedAt: Date.now() } : f)) }));
+  }
+  function rename(f: Favorite) {
+    const name = prompt("채널 이름 변경", f.title)?.trim();
+    if (name && name !== f.title) update(f.id, { title: name });
   }
 
   function move(id: string, dir: -1 | 1) {
@@ -1894,7 +1909,7 @@ function ManageView({
     setStore((s) => ({
       ...s,
       groups: s.groups.includes(g) ? s.groups : [...s.groups, g],
-      favorites: [...s.favorites, ...fresh.map((c) => ({ ...c, group: g, addedAt: Date.now() }))],
+      favorites: [...s.favorites, ...fresh.map((c) => ({ ...c, group: g, addedAt: Date.now(), updatedAt: Date.now() }))],
     }));
     notify(`구독 채널 ${list.length}개 중 신규 ${fresh.length}개를 '구독' 그룹에 가져왔습니다.`);
   }
@@ -1918,7 +1933,7 @@ function ManageView({
         const ids = new Set(s.favorites.map((f) => f.id));
         const add = favs
           .filter((f) => !ids.has(f.id))
-          .map((f) => ({ ...f, group: f.group || DEFAULT_GROUP, addedAt: Date.now() }));
+          .map((f) => ({ ...f, group: f.group || DEFAULT_GROUP, addedAt: Date.now(), updatedAt: Date.now() }));
         const groups = Array.from(new Set([...s.groups, ...(data.groups ?? []), ...add.map((f) => f.group)]));
         return { ...s, groups, favorites: [...s.favorites, ...add] };
       });
@@ -2078,6 +2093,7 @@ function ManageView({
                 fav={f}
                 groups={store.groups}
                 onGroup={(g) => update(f.id, { group: g })}
+                onRename={() => rename(f)}
                 onMove={sort === "manual" ? (d) => move(f.id, d) : undefined}
                 onRemove={() => {
                   if (confirm(`'${f.title}' 채널을 즐겨찾기에서 삭제할까요?`))
@@ -2118,6 +2134,7 @@ function ChannelRow({
   fav,
   groups,
   onGroup,
+  onRename,
   onMove,
   onRemove,
   onPlay,
@@ -2125,6 +2142,7 @@ function ChannelRow({
   fav: Favorite;
   groups: string[];
   onGroup: (g: string) => void;
+  onRename: () => void;
   onMove?: (d: -1 | 1) => void;
   onRemove: () => void;
   onPlay: (list: Video[], i: number) => void;
@@ -2171,6 +2189,7 @@ function ChannelRow({
             </button>
           </>
         )}
+        <button onClick={onRename}>이름 변경</button>
         <button onClick={toggle}>{open ? "접기" : "영상 보기"}</button>
         <a className="btn" href={`https://www.youtube.com/channel/${fav.id}`} target="_blank" rel="noreferrer">
           YouTube ↗

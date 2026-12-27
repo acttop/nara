@@ -1,7 +1,7 @@
 // 기기 간 동기화: 서버·클라이언트 공용 병합 로직 (순수 함수)
 import type { Channel, Video } from "./youtube";
 
-export type Favorite = Channel & { group: string; addedAt: number };
+export type Favorite = Channel & { group: string; addedAt: number; /** 이름·그룹을 마지막으로 바꾼 시각 (기기별 덮어쓰기 방지) */ updatedAt?: number };
 export type Prog = { t: number; d: number; at: number };
 export type LaterItem = Video & { addedAt: number };
 export type MusicList = { name: string; tracks: Video[] };
@@ -78,6 +78,7 @@ export function sanitize(input: unknown): SyncState {
       ...(isStr(f.handle) ? { handle: f.handle } : {}),
       group: isStr(f.group) && f.group ? f.group : DEFAULT_GROUP,
       addedAt: isNum(f.addedAt) ? f.addedAt : 0,
+      ...(isNum(f.updatedAt) ? { updatedAt: f.updatedAt } : {}),
     }));
   const groups = (Array.isArray(o.groups) ? o.groups : []).filter(isStr).slice(0, 200);
   const tombs: Record<string, number> = {};
@@ -143,6 +144,25 @@ function mergeItems<T extends { id: string; addedAt: number }>(
 }
 
 /**
+ * 즐겨찾기 병합: 순서는 최근에 바꾼 쪽 기준, 같은 채널의 이름·그룹은
+ * updatedAt이 더 나중인 쪽이 이긴다. 오래된 기기가 나중에 동기화해도
+ * 다른 기기에서 바꾼 이름이 옛 이름으로 되돌아가지 않게 하기 위함.
+ */
+function mergeFavorites(a: Favorite[], aAt: number, b: Favorite[], bAt: number, tombs: Record<string, number>): Favorite[] {
+  const [base, other] = bAt > aAt ? [b, a] : [a, b];
+  const otherById = new Map(other.map((x) => [x.id, x]));
+  const ids = new Set(base.map((x) => x.id));
+  const pick = (x: Favorite, y?: Favorite): Favorite => {
+    if (!y) return x;
+    const winner = (y.updatedAt ?? 0) > (x.updatedAt ?? 0) ? y : x;
+    const loser = winner === x ? y : x;
+    return { ...winner, thumbnail: winner.thumbnail ?? loser.thumbnail, handle: winner.handle ?? loser.handle };
+  };
+  return [...base.map((x) => pick(x, otherById.get(x.id))), ...other.filter((x) => !ids.has(x.id))]
+    .filter((x) => !(tombs[x.id] && tombs[x.id] >= Math.max(x.addedAt, x.updatedAt ?? 0)));
+}
+
+/**
  * 두 상태 병합. 같은 입력이면 a를 그대로 돌려준다(불필요한 저장 방지).
  * - 즐겨찾기: 더 최근에 바꾼 쪽의 목록·순서·그룹을 기준으로, 상대에만 있는 채널을 뒤에 추가.
  *   삭제 기록(tombs)이 추가 시각보다 나중이면 제거.
@@ -155,7 +175,7 @@ export function mergeState(a: SyncState, b: SyncState, now = Date.now()): SyncSt
     if (now - v < TOMB_TTL && (!tombs[k] || v > tombs[k])) tombs[k] = v;
 
   const base = b.favAt > a.favAt ? b : a;
-  const favorites = mergeItems(a.favorites, a.favAt, b.favorites, b.favAt, tombs);
+  const favorites = mergeFavorites(a.favorites, a.favAt, b.favorites, b.favAt, tombs);
   const later = mergeItems(a.later, a.laterAt, b.later, b.laterAt, tombs).slice(0, LATER_MAX);
   const groups = Array.from(new Set([...base.groups, ...favorites.map((f) => f.group)]));
 
