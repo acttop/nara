@@ -86,7 +86,7 @@ async function player(videoId: string): Promise<PlayerInfo | null> {
       if (d.playabilityStatus?.status === "OK" && tracks.length) {
         // 다른 클라이언트에만 있는 자막(언어/자동)이 있을 수 있어 합치기 위해 보관하고 계속 시도
         const prev: PlayerInfo | null = fallback;
-        fallback = prev ? { ...prev, tracks: [...prev.tracks, ...tracks], details: { ...info.details, ...prev.details } } : info;
+        fallback = prev ? { ua: prev.ua, tracks: [...prev.tracks, ...tracks], details: { ...info.details, ...prev.details } } : info;
         if (tracks.some((t) => t.languageCode.toLowerCase().startsWith("ko"))) return fallback;
         continue;
       }
