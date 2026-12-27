@@ -1,5 +1,7 @@
 :root {
   --sat: env(safe-area-inset-top, 0px);
+  /* iOS Safari에서 safe-area 하단값이 브라우저 바 높이까지 커져 탭이 위로 뜨는 문제 방지: 상한 24px */
+  --sab: min(env(safe-area-inset-bottom, 0px), 24px);
   --bg: #0f0f0f; --surface: #1c1c1c; --surface2: #272727; --border: #333;
   --text: #f1f1f1; --muted: #aaa; --primary: #3ea6ff; --red: #ff3b3b;
   --danger: #ff6b6b; --notice: #3a3218;
@@ -220,7 +222,7 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .more { margin: 24px 0 8px; } .more button { padding: 10px 22px; }
 
 /* ── 맨 위로 버튼 ── */
-.to-top { position: fixed; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+.to-top { position: fixed; right: 16px; bottom: calc(20px + var(--sab)); z-index: 40;
   width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border); padding: 0;
   background: rgba(39,39,39,.92); color: var(--text); font-size: 22px; font-weight: 700; line-height: 1;
   box-shadow: 0 4px 14px rgba(0,0,0,.45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -323,7 +325,7 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .next-wrap { display: flex; align-items: center; gap: 4px; }
 .next-wrap .next-row { flex: 1; min-width: 0; }
 .queue-btn { flex: none; padding: 6px 9px; font-size: 12px; border-radius: 999px; }
-.pv.mini { inset: auto 12px calc(12px + env(safe-area-inset-bottom, 0px)) 12px; height: 76px;
+.pv.mini { inset: auto 12px calc(12px + var(--sab)) 12px; height: 76px;
   border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: flex;
   box-shadow: 0 10px 30px rgba(0,0,0,.55); }
 .pv.mini .pv-bar, .pv.mini .pv-info, .pv.mini .pv-next, .pv.mini .to-top { display: none !important; }
@@ -343,7 +345,7 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .recent-chips { max-width: 900px; margin: 0 auto 16px; justify-content: center; }
 .sheet-back { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: min(480px, 100%); background: var(--surface); border-radius: 16px 16px 0 0; padding: 16px;
-  display: flex; flex-direction: column; gap: 4px; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  display: flex; flex-direction: column; gap: 4px; padding-bottom: calc(16px + var(--sab)); }
 .sheet-title { font-size: 14px; line-height: 1.4; margin-bottom: 8px; overflow-wrap: anywhere; }
 .sheet button, .sheet a { padding: 13px 12px; border: 0; border-radius: 10px; background: var(--surface2);
   color: var(--text); text-align: left; text-decoration: none; font-size: 15px; }
@@ -354,14 +356,14 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
   .topbar .logout { display: none; }
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; justify-content: space-around;
     background: rgba(15,15,15,.97); border-top: 1px solid var(--border);
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
+    padding: 8px 8px calc(8px + var(--sab)); }
   .tabs button { flex: 1; padding: 10px 4px; font-size: 15px; }
-  .main { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
-  .toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
-  .pv.mini { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .main { padding-bottom: calc(84px + var(--sab)); }
+  .toast { bottom: calc(84px + var(--sab)); }
+  .pv.mini { bottom: calc(76px + var(--sab)); }
 }
 
-.main.has-mini { padding-bottom: calc(176px + env(safe-area-inset-bottom, 0px)); }
+.main.has-mini { padding-bottom: calc(176px + var(--sab)); }
 @media (max-width: 640px) {
   .manage-row { padding: 8px 2px; row-gap: 6px; }
   .ch-name b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -461,14 +463,14 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 .list-tools input { flex: 1 1 160px; min-width: 0; max-width: 260px; }
 .sort-select { flex: 0 0 auto; }
 @media (max-width: 640px) {
-  .tabs { padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); gap: 4px; }
-  .tabs button { min-height: 52px; padding: 12px 4px; font-size: 15px; border-radius: 10px; }
-  .main { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
-  .main.has-mini { padding-bottom: calc(188px + env(safe-area-inset-bottom, 0px)); }
-  .toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .tabs { padding: 6px 6px calc(6px + var(--sab)); gap: 4px; align-items: stretch; }
+  .tabs button { flex: 1 1 0; min-width: 0; height: 52px; min-height: 52px; padding: 0 4px; font-size: 15px; line-height: 1.2; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+  .main { padding-bottom: calc(84px + var(--sab)); }
+  .main.has-mini { padding-bottom: calc(176px + var(--sab)); }
+  .toast { bottom: calc(84px + var(--sab)); }
   /* 맨 위로 버튼이 하단 탭(채널 관리)을 덮어 터치를 막던 문제: 탭바 위로 올림 */
-  .to-top { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
-  .pv.mini { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+  .to-top { bottom: calc(84px + var(--sab)); }
+  .pv.mini { bottom: calc(76px + var(--sab)); }
   .list-tools { flex-basis: 100%; }
   .list-tools input { max-width: none; }
 }
