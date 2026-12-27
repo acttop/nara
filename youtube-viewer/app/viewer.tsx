@@ -2581,6 +2581,7 @@ onQueueNext,
   const wasPlaying = useRef(false);
   const [fallback, setFallback] = useState(false);
   const mainRef = useRef<HTMLDivElement>(null);
+  const infoRef = useRef<HTMLDivElement>(null);
   // 📥 VidBox에 저장: 서버(/api/vidbox)가 VidBox 보관함으로 보냄. 키가 없으면 VidBox를 새 탭으로 열어 직접 저장
   const [vbBusy, setVbBusy] = useState(false);
   const [vbMsg, setVbMsg] = useState<string | null>(null);
@@ -2781,7 +2782,7 @@ onQueueNext,
     const d = { startY: 0, startX: 0, dy: 0, t0: 0, active: false, decided: false };
     const scrolledUp = (target: HTMLElement) => {
       if (root.scrollTop > 0) return true;
-      const sc = target.closest(".pv-main, .pv-next") as HTMLElement | null;
+      const sc = target.closest(".pv-info, .pv-main, .pv-next") as HTMLElement | null;
       return !!sc && sc.scrollTop > 0 && getComputedStyle(sc).overflowY !== "visible";
     };
     const reset = (animate: boolean) => {
@@ -2963,6 +2964,7 @@ onQueueNext,
     setExpanded(false);
     scrollRef.current?.scrollTo({ top: 0 });
     mainRef.current?.scrollTo({ top: 0 });
+    infoRef.current?.scrollTo({ top: 0 });
     nextRef.current?.scrollTo({ top: 0 });
     const start = music ? 0 : resumeAt(v.id);
     setResumeFrom(start || null);
@@ -3177,6 +3179,37 @@ onQueueNext,
   }
 
   const upNext = list.slice(index + 1, index + 31);
+  const nextList = (
+    <>
+      <h3>다음 영상 {upNext.length > 0 && <span className="muted small">({list.length - index - 1})</span>}</h3>
+      {upNext.length === 0 ? (
+        <p className="muted small">마지막 영상입니다.</p>
+      ) : (
+        upNext.map((n, i) => (
+          <div key={n.id + i} className="next-wrap">
+            <button className="next-row" onClick={() => onNavigate(index + 1 + i)}>
+              <span className="nthumb">
+                <Thumb src={n.thumbnail} small />
+                <ProgressBar id={n.id} />
+              </span>
+              <span className="ntext">
+                <span className="ntitle">{n.title}</span>
+                <span className="meta">
+                  {n.channelTitle}
+                  {n.publishedAt && ` · ${timeAgo(n.publishedAt)}`}
+                </span>
+              </span>
+            </button>
+            {i > 0 && (
+              <button className="queue-btn" onClick={() => onQueueNext(n)} title="바로 다음에 재생">
+                ⏭ 다음
+              </button>
+            )}
+          </div>
+        ))
+      )}
+    </>
+  );
 
   return (
     <div className={minimized ? "pv mini" : "pv"} ref={scrollRef} role="dialog" aria-label={v.title}>
@@ -3224,7 +3257,7 @@ onQueueNext,
               </button>
             </div>
           )}
-          <div className="pv-info">
+          <div className="pv-info" ref={infoRef}>
             <h2 className={expanded ? "pv-title open" : "pv-title"} onClick={() => setExpanded((x) => !x)}>
               {v.title}
             </h2>
@@ -3383,42 +3416,15 @@ onQueueNext,
             {panel === "summary" && <Summary key={v.id} videoId={v.id} onSeek={seekTo} />}
 
             <Comments key={v.id} videoId={v.id} onSeek={seekTo} />
+            <div className="pv-next-mobile">{nextList}</div>
           </div>
         </div>
 
         {vbMsg && <div className="toast">{vbMsg}</div>}
         {/* 휴대폰: 플레이어 전체가 스크롤 / 태블릿·PC: 오른쪽 목록만 스크롤 */}
-        <ToTop target={scrollRef} className="in-player" />
+        <ToTop target={infoRef} className="in-player" />
         <ToTop target={nextRef} className="in-player" />
-        <aside className="pv-next" ref={nextRef}>
-          <h3>다음 영상 {upNext.length > 0 && <span className="muted small">({list.length - index - 1})</span>}</h3>
-          {upNext.length === 0 ? (
-            <p className="muted small">마지막 영상입니다.</p>
-          ) : (
-            upNext.map((n, i) => (
-              <div key={n.id + i} className="next-wrap">
-              <button className="next-row" onClick={() => onNavigate(index + 1 + i)}>
-                <span className="nthumb">
-                  <Thumb src={n.thumbnail} small />
-                  <ProgressBar id={n.id} />
-                </span>
-                <span className="ntext">
-                  <span className="ntitle">{n.title}</span>
-                  <span className="meta">
-                    {n.channelTitle}
-                    {n.publishedAt && ` · ${timeAgo(n.publishedAt)}`}
-                  </span>
-                </span>
-              </button>
-              {i > 0 && (
-                <button className="queue-btn" onClick={() => onQueueNext(n)} title="바로 다음에 재생">
-                  ⏭ 다음
-                </button>
-              )}
-              </div>
-            ))
-          )}
-        </aside>
+        <aside className="pv-next" ref={nextRef}>{nextList}</aside>
       </div>
       {minimized && (
         <div className="mini-bar" onClick={onExpand}>
