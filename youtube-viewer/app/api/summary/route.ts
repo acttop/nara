@@ -30,6 +30,20 @@ const CLIENTS = [
     headers: { "X-Goog-Api-Format-Version": "2" } as Record<string, string>,
   },
   {
+    name: "ANDROID",
+    version: "20.10.38",
+    ua: "com.google.android.youtube/20.10.38 (Linux; U; Android 14; SM-S928N Build/UP1A.231005.007) gzip",
+    extra: { deviceMake: "Samsung", deviceModel: "SM-S928N", androidSdkVersion: 34, osName: "Android", osVersion: "14" },
+    headers: { "X-Goog-Api-Format-Version": "2" } as Record<string, string>,
+  },
+  {
+    name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+    version: "2.0",
+    ua: "Mozilla/5.0 (PlayStation; PlayStation 4/12.02) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15",
+    extra: {},
+    headers: {} as Record<string, string>,
+  },
+  {
     // 자막은 못 받아도 제목·설명은 오는 경우가 있어 마지막 대체용
     name: "WEB",
     version: "2.20241219.01.00",
@@ -69,13 +83,19 @@ async function player(videoId: string): Promise<PlayerInfo | null> {
       if (!d) continue;
       const tracks: Track[] = d.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
       const info: PlayerInfo = { details: d.videoDetails ?? {}, tracks, ua: c.ua };
-      if (d.playabilityStatus?.status === "OK") return info;
+      if (d.playabilityStatus?.status === "OK" && tracks.length) {
+        // 다른 클라이언트에만 있는 자막(언어/자동)이 있을 수 있어 합치기 위해 보관하고 계속 시도
+        if (!fallback) fallback = info;
+        else fallback = { ...fallback, tracks: [...fallback.tracks, ...tracks], details: { ...info.details, ...fallback.details } };
+        if (tracks.some((t) => t.languageCode.toLowerCase().startsWith("ko"))) return fallback;
+        continue;
+      }
       console.error(
         `[summary] ${c.name} status=${d.playabilityStatus?.status} tracks=${tracks.length} desc=${(info.details.shortDescription ?? "").length} v=${videoId}`,
       );
       if (tracks.length || info.details.shortDescription || info.details.title) {
         if (!fallback || tracks.length > fallback.tracks.length) fallback = info;
-        if (tracks.length) return info; // 자막 목록이 있으면 재생 가능 여부와 무관하게 시도
+        if (tracks.some((t) => t.languageCode.toLowerCase().startsWith("ko"))) return fallback;
       }
     } catch (e) {
       console.error(`[summary] ${c.name} 실패 v=${videoId}: ${(e as Error).message}`);
@@ -124,7 +144,9 @@ function sortTracks(tracks: Track[]): Track[] {
     if (t.kind !== "asr") s += 10; // 수동 자막 우선
     return s;
   };
-  return [...tracks].sort((a, b) => score(b) - score(a));
+  const seen = new Set<string>();
+  return tracks.filter((t) => { const k = `${t.languageCode}|${t.kind ?? ""}|${t.baseUrl}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => score(b) - score(a));
 }
 
 function clean(s: string): string {
@@ -136,7 +158,17 @@ function clean(s: string): string {
 }
 
 async function fetchCues(track: Track, ua: string): Promise<Cue[]> {
-  const res = await fetch(`${track.baseUrl}&fmt=json3`, {
+  const urls = [`${track.baseUrl}&fmt=json3`, `${track.baseUrl}&fmt=srv3`, `${track.baseUrl}&fmt=vtt`];
+  if (!track.languageCode.toLowerCase().startsWith("ko")) urls.unshift(`${track.baseUrl}&fmt=json3&tlang=ko`);
+  for (const url of urls) {
+    const cues = await fetchCuesUrl(url, ua);
+    if (cues.length >= 5) return cues;
+  }
+  return [];
+}
+
+async function fetchCuesUrl(url: string, ua: string): Promise<Cue[]> {
+  const res = await fetch(url, {
     headers: { "User-Agent": ua },
     cache: "no-store",
     signal: AbortSignal.timeout(12_000),
@@ -166,6 +198,12 @@ async function fetchCues(track: Track, ua: string): Promise<Cue[]> {
         .replace(/&gt;/g, ">"),
     );
     if (t) cues.push({ t: Math.floor(Number(m[1]) / 1000), text: t });
+  }
+  if (!cues.length) {
+    for (const m of text.matchAll(/(\d+):(\d{2}):(\d{2})\.\d+\s*-->.*\n([^\n]+)/g)) {
+      const t = clean(m[4].replace(/<[^>]+>/g, ""));
+      if (t) cues.push({ t: Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]), text: t });
+    }
   }
   return cues;
 }
@@ -221,16 +259,19 @@ function summarize(sentences: Point[], title: string, duration: number) {
   // 핵심 문장: 점수 상위이되 서로 너무 붙은 문장은 제외
   const picked: typeof scored = [];
   for (const s of [...scored].sort((a, b) => b.score - a.score)) {
-    if (picked.length >= 5) break;
+    const want = duration >= 1800 ? 10 : duration >= 600 ? 8 : 6;
+    if (picked.length >= want) break;
     if (picked.some((p) => Math.abs(p.i - s.i) < 3)) continue;
+    const ws = new Set(tokens(s.text));
+    if (picked.some((p) => { const pw = tokens(p.text); return pw.filter((w) => ws.has(w)).length / Math.max(1, Math.min(pw.length, ws.size)) > 0.7; })) continue;
     picked.push(s);
   }
   const points = picked.sort((a, b) => a.t - b.t).map(({ t, text }) => ({ t, text }));
 
   // 구간별 대표 문장 (6분 이상이면 최대 6구간)
   const sections: Point[] = [];
-  if (duration >= 360) {
-    const n = Math.min(6, Math.max(3, Math.floor(duration / 300)));
+  if (duration >= 240) {
+    const n = Math.min(10, Math.max(3, Math.floor(duration / 240)));
     for (let k = 0; k < n; k++) {
       const from = (duration / n) * k;
       const to = (duration / n) * (k + 1);
@@ -259,18 +300,32 @@ function chapters(desc: string): { t: number; label: string }[] {
   return out.length >= 3 ? out.slice(0, 30) : [];
 }
 
-function descriptionPoints(desc: string): Point[] {
-  const lines = desc
-    .split(/\n{2,}|\n/)
+const BOILER = /무단\s*전재|재배포|저작권|copyright|©|\(c\)|all rights reserved|AI\s*학습|구독|좋아요|알림\s*설정|인스타그램|페이스북|트위터|카카오|네이버\s*TV|문의|제보|광고|협찬|비즈니스|이메일|@\S+\.\S+|https?:\/\/|www\.|bit\.ly|링크|클릭|댓글|공유해|팔로우|follow|subscribe/i;
+
+function descriptionPoints(desc: string, title = ""): Point[] {
+  const cleaned = desc
+    .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l.length >= 20 && !/^https?:\/\//.test(l) && !/^#/.test(l) && !/^\d{1,2}:\d{2}/.test(l));
-  // 한 덩어리로 길게 붙은 설명(뉴스 등)은 문장 단위로 쪼개 핵심만
-  const units = lines.length <= 2 ? desc.replace(/\s+/g, " ").split(/(?<=[.!?…。])\s+/) : lines;
-  return units
-    .map((l) => l.trim())
-    .filter((l) => l.length >= 20 && !/^https?:\/\//.test(l) && !/^#/.test(l))
-    .slice(0, 5)
-    .map((text) => ({ t: 0, text: text.slice(0, 220) }));
+    .filter((l) => l && !BOILER.test(l) && !/^#/.test(l) && !/^\d{1,2}:\d{2}/.test(l))
+    .join(" ")
+    .replace(/#\S+/g, " ")
+    .replace(/\s+/g, " ");
+  const units = cleaned.split(/(?<=[.!?…。])\s+/).map((l) => l.trim())
+    .filter((l) => l.length >= 25 && l.length <= 300 && !BOILER.test(l));
+  const uniq = [...new Set(units)];
+  if (uniq.length <= 8) return uniq.map((text) => ({ t: 0, text }));
+  const tf = new Map<string, number>();
+  for (const u of uniq) for (const w of new Set(tokens(u))) tf.set(w, (tf.get(w) ?? 0) + 1);
+  const tw = new Set(tokens(title));
+  const scored = uniq.map((text, i) => {
+    const ws = [...new Set(tokens(text))];
+    let score = ws.reduce((a, w) => a + Math.log(1 + (tf.get(w) ?? 0)), 0) / Math.max(4, ws.length);
+    score += ws.filter((w) => tw.has(w)).length * 0.4;
+    if (i < 3) score += 0.3 - i * 0.1;
+    return { text, i, score };
+  });
+  return scored.sort((a, b) => b.score - a.score).slice(0, 8)
+    .sort((a, b) => a.i - b.i).map(({ text }) => ({ t: 0, text }));
 }
 
 export async function GET(req: NextRequest) {
@@ -300,10 +355,10 @@ export async function GET(req: NextRequest) {
   // 첫 자막이 빈 본문이면 다음 후보(다른 언어/자동)도 시도
   let track: Track | null = null;
   let sentences: Point[] = [];
-  for (const t of sortTracks(p?.tracks ?? []).slice(0, 3)) {
+  for (const t of sortTracks(p?.tracks ?? []).slice(0, 6)) {
     const cues = await fetchCues(t, p!.ua);
     sentences = toSentences(cues);
-    if (sentences.length >= 5) {
+    if (sentences.length >= 3) {
       track = t;
       break;
     }
@@ -311,7 +366,7 @@ export async function GET(req: NextRequest) {
   }
 
   let body: Record<string, unknown>;
-  if (sentences.length >= 5) {
+  if (sentences.length >= 3) {
     const { points, sections, keywords } = summarize(sentences, title, duration);
     body = {
       source: "captions",
@@ -322,9 +377,10 @@ export async function GET(req: NextRequest) {
       points,
       sections,
       chapters: ch,
+      descPoints: descriptionPoints(desc, title).slice(0, 3),
     };
   } else {
-    const points = descriptionPoints(desc);
+    const points = descriptionPoints(desc, title);
     if (!points.length && !ch.length) {
       return NextResponse.json(
         { error: "이 영상은 자막이 없고 설명도 짧아 요약할 내용이 없습니다." },

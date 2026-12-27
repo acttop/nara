@@ -25,7 +25,7 @@ type Store = {
 
 const KEY = "mytube:v1";
 // 화면에 보이는 버전 표시 — 폰이 구버전(캐시)인지 한눈에 확인용. 배포마다 올림
-export const APP_VERSION = "2026.12.27-4";
+export const APP_VERSION = "2026.12.27-5";
 const EMPTY: Store = {
   favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
@@ -2435,6 +2435,7 @@ type SummaryData = {
   points: { t: number; text: string }[];
   sections: { t: number; text: string }[];
   chapters: { t: number; label: string }[];
+  descPoints?: { t: number; text: string }[];
 };
 
 /** 영상 요약 — 자막(없으면 설명)에서 핵심 문장을 뽑아 보여줌. 열 때만 불러옴 */
@@ -2569,6 +2570,16 @@ function Summary({
               </li>
             ))}
           </ul>
+          {data.data.descPoints && data.data.descPoints.length > 0 && (
+            <>
+              <h4 className="sum-sub">설명에서</h4>
+              <ul className="sum-points">
+                {data.data.descPoints.map((p, i) => (
+                  <li key={i}>{p.text}</li>
+                ))}
+              </ul>
+            </>
+          )}
           {data.data.sections.length > 0 && (
             <>
               <h4 className="sum-sub">구간별 흐름</h4>
