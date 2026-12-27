@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { apiKey } from "@/lib/server";
 
 // GET /api/summary?v=영상ID → 자막(없으면 설명) 기반 추출식 요약. 무료 범위(외부 AI 키 없음).
 // 자막은 InnerTube IOS/ANDROID_VR 클라이언트로 받는다. WEB 클라이언트 timedtext는
@@ -28,9 +29,26 @@ const CLIENTS = [
     extra: { deviceMake: "Oculus", deviceModel: "Quest 3", androidSdkVersion: 32, osName: "Android", osVersion: "12L" },
     headers: { "X-Goog-Api-Format-Version": "2" } as Record<string, string>,
   },
+  {
+    // 자막은 못 받아도 제목·설명은 오는 경우가 있어 마지막 대체용
+    name: "WEB",
+    version: "2.20241219.01.00",
+    ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+    extra: {},
+    headers: {} as Record<string, string>,
+  },
 ];
 
-async function player(videoId: string) {
+type PlayerInfo = {
+  details: { title?: string; shortDescription?: string; lengthSeconds?: string };
+  tracks: Track[];
+  ua: string;
+};
+
+async function player(videoId: string): Promise<PlayerInfo | null> {
+  // Vercel 서버 IP에서는 LOGIN_REQUIRED(봇 확인)로 막히는 경우가 있다.
+  // 그때도 videoDetails(제목·설명)가 실려 오는 응답이 있어 버리지 않고 대체용으로 보관한다.
+  let fallback: PlayerInfo | null = null;
   for (const c of CLIENTS) {
     try {
       const res = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
@@ -41,22 +59,63 @@ async function player(videoId: string) {
           videoId,
         }),
         cache: "no-store",
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(10_000),
       });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        console.error(`[summary] ${c.name} HTTP ${res.status} v=${videoId}`);
+        continue;
+      }
       const d = await res.json().catch(() => null);
-      if (!d || d.playabilityStatus?.status !== "OK") continue;
+      if (!d) continue;
       const tracks: Track[] = d.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
-      return { details: d.videoDetails ?? {}, tracks, ua: c.ua };
-    } catch {
-      /* 다음 클라이언트 */
+      const info: PlayerInfo = { details: d.videoDetails ?? {}, tracks, ua: c.ua };
+      if (d.playabilityStatus?.status === "OK") return info;
+      console.error(
+        `[summary] ${c.name} status=${d.playabilityStatus?.status} tracks=${tracks.length} desc=${(info.details.shortDescription ?? "").length} v=${videoId}`,
+      );
+      if (tracks.length || info.details.shortDescription || info.details.title) {
+        if (!fallback || tracks.length > fallback.tracks.length) fallback = info;
+        if (tracks.length) return info; // 자막 목록이 있으면 재생 가능 여부와 무관하게 시도
+      }
+    } catch (e) {
+      console.error(`[summary] ${c.name} 실패 v=${videoId}: ${(e as Error).message}`);
     }
   }
-  return null;
+  return fallback;
 }
 
-function pickTrack(tracks: Track[]): Track | null {
-  if (!tracks.length) return null;
+/** InnerTube가 막힐 때 Data API로 제목·설명·길이만이라도 가져옴 (할당량 1 unit) */
+async function dataApiDetails(videoId: string): Promise<PlayerInfo["details"] | null> {
+  const key = apiKey();
+  if (!key) return null;
+  try {
+    const p = new URLSearchParams({ part: "snippet,contentDetails", id: videoId, key });
+    const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?${p}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      console.error(`[summary] Data API HTTP ${res.status} v=${videoId}`);
+      return null;
+    }
+    const d = await res.json().catch(() => null);
+    const item = d?.items?.[0];
+    if (!item) return null;
+    const iso: string = item.contentDetails?.duration ?? "";
+    const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+    const sec = m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0;
+    return {
+      title: item.snippet?.title ?? "",
+      shortDescription: item.snippet?.description ?? "",
+      lengthSeconds: String(sec),
+    };
+  } catch (e) {
+    console.error(`[summary] Data API 실패 v=${videoId}: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+function sortTracks(tracks: Track[]): Track[] {
   const score = (t: Track) => {
     const lang = t.languageCode.toLowerCase();
     let s = 0;
@@ -65,7 +124,7 @@ function pickTrack(tracks: Track[]): Track | null {
     if (t.kind !== "asr") s += 10; // 수동 자막 우선
     return s;
   };
-  return [...tracks].sort((a, b) => score(b) - score(a))[0];
+  return [...tracks].sort((a, b) => score(b) - score(a));
 }
 
 function clean(s: string): string {
@@ -201,10 +260,15 @@ function chapters(desc: string): { t: number; label: string }[] {
 }
 
 function descriptionPoints(desc: string): Point[] {
-  return desc
+  const lines = desc
     .split(/\n{2,}|\n/)
     .map((l) => l.trim())
-    .filter((l) => l.length >= 20 && !/^https?:\/\//.test(l) && !/^#/.test(l) && !/^\d{1,2}:\d{2}/.test(l))
+    .filter((l) => l.length >= 20 && !/^https?:\/\//.test(l) && !/^#/.test(l) && !/^\d{1,2}:\d{2}/.test(l));
+  // 한 덩어리로 길게 붙은 설명(뉴스 등)은 문장 단위로 쪼개 핵심만
+  const units = lines.length <= 2 ? desc.replace(/\s+/g, " ").split(/(?<=[.!?…。])\s+/) : lines;
+  return units
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 20 && !/^https?:\/\//.test(l) && !/^#/.test(l))
     .slice(0, 5)
     .map((text) => ({ t: 0, text: text.slice(0, 220) }));
 }
@@ -217,20 +281,34 @@ export async function GET(req: NextRequest) {
   if (hit && Date.now() - hit.at < TTL) return NextResponse.json(hit.body);
 
   const p = await player(videoId);
-  if (!p) {
+  let details = p?.details ?? {};
+  if (!details.shortDescription) {
+    const d = await dataApiDetails(videoId);
+    if (d) details = { ...d, ...details, shortDescription: d.shortDescription };
+  }
+  if (!p && !details.title && !details.shortDescription) {
     return NextResponse.json(
       { error: "영상 정보를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요." },
       { status: 502 },
     );
   }
-  const title: string = p.details.title ?? "";
-  const desc: string = p.details.shortDescription ?? "";
-  const duration = Number(p.details.lengthSeconds ?? 0);
+  const title: string = details.title ?? "";
+  const desc: string = details.shortDescription ?? "";
+  const duration = Number(details.lengthSeconds ?? 0);
   const ch = chapters(desc);
 
-  const track = pickTrack(p.tracks);
-  const cues = track ? await fetchCues(track, p.ua) : [];
-  const sentences = toSentences(cues);
+  // 첫 자막이 빈 본문이면 다음 후보(다른 언어/자동)도 시도
+  let track: Track | null = null;
+  let sentences: Point[] = [];
+  for (const t of sortTracks(p?.tracks ?? []).slice(0, 3)) {
+    const cues = await fetchCues(t, p!.ua);
+    sentences = toSentences(cues);
+    if (sentences.length >= 5) {
+      track = t;
+      break;
+    }
+    console.error(`[summary] 자막 부족 lang=${t.languageCode} kind=${t.kind ?? ""} sentences=${sentences.length} v=${videoId}`);
+  }
 
   let body: Record<string, unknown>;
   if (sentences.length >= 5) {

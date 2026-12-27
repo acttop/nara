@@ -2435,6 +2435,21 @@ type SummaryData = {
 };
 
 /** 영상 요약 — 자막(없으면 설명)에서 핵심 문장을 뽑아 보여줌. 열 때만 불러옴 */
+// 같은 영상을 여러 번 열거나 다시 시도해도 요청은 하나로 합침 (중복 패널·과다 요청 방지)
+const summaryCache = new Map<string, Promise<SummaryData>>();
+function fetchSummary(videoId: string, force = false): Promise<SummaryData> {
+  if (force) summaryCache.delete(videoId);
+  let p = summaryCache.get(videoId);
+  if (!p) {
+    p = getJson<SummaryData>(`/api/summary?v=${videoId}`).catch((e) => {
+      summaryCache.delete(videoId); // 실패는 캐시하지 않아 다시 시도 가능
+      throw e;
+    });
+    summaryCache.set(videoId, p);
+  }
+  return p;
+}
+
 function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) => void }) {
   const [state, setState] = useState<"loading" | "done" | "error">("loading");
   const [data, setData] = useState<SummaryData | null>(null);
@@ -2445,7 +2460,7 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
     let alive = true;
     setState("loading");
     setErr("");
-    getJson<SummaryData>(`/api/summary?v=${videoId}`)
+    fetchSummary(videoId, tryNo > 0)
       .then((d) => alive && (setData(d), setState("done")))
       .catch((e) => alive && (setErr((e as Error).message), setState("error")));
     return () => {
