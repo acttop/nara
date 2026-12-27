@@ -62,6 +62,7 @@ type PlayerInfo = {
 async function player(videoId: string): Promise<PlayerInfo | null> {
   // Vercel 서버 IP에서는 LOGIN_REQUIRED(봇 확인)로 막히는 경우가 있다.
   // 그때도 videoDetails(제목·설명)가 실려 오는 응답이 있어 버리지 않고 대체용으로 보관한다.
+  const collected: PlayerInfo[] = [];
   let fallback: PlayerInfo | null = null;
   for (const c of CLIENTS) {
     try {
@@ -85,8 +86,8 @@ async function player(videoId: string): Promise<PlayerInfo | null> {
       const info: PlayerInfo = { details: d.videoDetails ?? {}, tracks, ua: c.ua };
       if (d.playabilityStatus?.status === "OK" && tracks.length) {
         // 다른 클라이언트에만 있는 자막(언어/자동)이 있을 수 있어 합치기 위해 보관하고 계속 시도
-        const prev: PlayerInfo | null = fallback;
-        fallback = prev ? { ua: prev.ua, tracks: [...prev.tracks, ...tracks], details: { ...info.details, ...prev.details } } : info;
+        collected.push(info);
+        fallback = { ua: info.ua, tracks: collected.flatMap((x) => x.tracks), details: Object.assign({}, ...collected.map((x) => x.details)) };
         if (tracks.some((t) => t.languageCode.toLowerCase().startsWith("ko"))) return fallback;
         continue;
       }
