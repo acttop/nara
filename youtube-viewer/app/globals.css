@@ -456,7 +456,8 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 }
 
 /* ── 하단 탭 터치·채널 정렬·검색 입력 (2026-12-27) ── */
-/* viewport-fit=cover와 함께 safe-area가 실제로 잡히므로, 홈 인디케이터 영역을 비우고 버튼 높이를 키움 */
+/* 하단 탭 버튼 높이를 키워 터치 영역 확보. viewport-fit=cover는 iOS 홈 화면 앱에서
+   레이아웃 높이가 상단 인셋만큼 짧아져 탭바가 위로 뜨므로 쓰지 않음 (layout.tsx 참고) */
 input[type="search"] { -webkit-appearance: none; appearance: none; }
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 .list-tools { flex: 1 1 320px; justify-content: flex-end; min-width: 0; }
@@ -464,7 +465,9 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 .sort-select { flex: 0 0 auto; }
 @media (max-width: 640px) {
   .tabs { padding: 6px 6px calc(6px + var(--sab)); gap: 4px; align-items: stretch; }
-  .tabs button { flex: 1 1 0; min-width: 0; height: 52px; min-height: 52px; padding: 0 4px; font-size: 15px; line-height: 1.2; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+  /* 선택 안 된 탭도 배경을 줘서 네 버튼 모두 같은 크기로 보이게 (선택된 것만 커 보이던 문제) */
+  .tabs button { flex: 1 1 0; min-width: 0; height: 52px; min-height: 52px; padding: 0 4px; font-size: 15px; line-height: 1.2; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--surface2); }
+  .tabs button.on { background: var(--text); }
   .main { padding-bottom: calc(84px + var(--sab)); }
   .main.has-mini { padding-bottom: calc(176px + var(--sab)); }
   .toast { bottom: calc(84px + var(--sab)); }
@@ -473,4 +476,15 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
   .pv.mini { bottom: calc(76px + var(--sab)); }
   .list-tools { flex-basis: 100%; }
   .list-tools input { max-width: none; }
+}
+
+/* 홈 화면 앱(standalone): viewport-fit=cover 없이 safe-area가 0이므로,
+   홈 인디케이터와 겹치지 않게 탭바 아래 여백을 고정값으로 확보 */
+@media (max-width: 640px) and (display-mode: standalone) {
+  .tabs { padding-bottom: 20px; }
+  .main { padding-bottom: 92px; }
+  .main.has-mini { padding-bottom: 184px; }
+  .toast, .to-top { bottom: 92px; }
+  .pv.mini { bottom: 88px; }
+  .sheet { padding-bottom: 28px; }
 }
