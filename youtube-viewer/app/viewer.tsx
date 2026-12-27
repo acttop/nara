@@ -24,7 +24,7 @@ type Store = {
 
 const KEY = "mytube:v1";
 // 화면에 보이는 버전 표시 — 폰이 구버전(캐시)인지 한눈에 확인용. 배포마다 올림
-export const APP_VERSION = "2026.12.27-2";
+export const APP_VERSION = "2026.12.27-3";
 const EMPTY: Store = {
   favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
@@ -2458,6 +2458,12 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
   const [data, setData] = useState<{ videoId: string; data: SummaryData } | null>(null);
   const [err, setErr] = useState("");
   const [tryNo, setTryNo] = useState(0);
+  const wrapRef = useRef<HTMLElement>(null);
+
+  // 열면 패널이 영상 아래에 보이도록 스크롤 (제목·버튼 아래에 있어 안 보이던 문제)
+  useEffect(() => {
+    wrapRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -2473,7 +2479,7 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
   }, [videoId, tryNo]);
 
   return (
-    <section className="sum-wrap" aria-label="영상 요약" data-video-id={videoId} data-app-version={APP_VERSION}>
+    <section ref={wrapRef} className="sum-wrap" aria-label="영상 요약" data-video-id={videoId} data-app-version={APP_VERSION}>
       <h3 className="sum-head">📝 영상 요약 <span className="muted small">v{APP_VERSION}</span></h3>
       {state === "loading" && <p className="muted small">자막을 읽어 요약하는 중…</p>}
       {state === "error" && (
@@ -2794,8 +2800,11 @@ onQueueNext,
       const sc = target.closest(".pv-info, .pv-main, .pv-next") as HTMLElement | null;
       return !!sc && sc.scrollTop > 0 && getComputedStyle(sc).overflowY !== "visible";
     };
-    const reset = (animate: boolean) => {
-      root.style.transition = animate ? "transform .22s ease-out, opacity .22s" : "";
+    // 플레이어 전체에 transform을 걸면 iOS가 스크롤 타일을 다시 그리지 못해
+    // 요약 패널 같은 내용이 여러 개로 겹쳐 보인다 (2026-12-27 v2에서도 재발).
+    // 끌어내리기 시각 효과(transform/opacity)는 쓰지 않고 거리만 재서 닫는다.
+    const reset = () => {
+      root.style.transition = "";
       root.style.transform = "";
       root.style.opacity = "";
     };
@@ -2823,20 +2832,13 @@ onQueueNext,
       }
       e.preventDefault();
       d.dy = Math.max(0, y);
-      root.style.transition = "none";
-      root.style.transform = `translateY(${d.dy}px)`;
-      root.style.opacity = String(1 - Math.min(d.dy / 900, 0.35));
     };
     const onEnd = () => {
       if (!d.active || !d.decided) return;
       d.active = false;
       const speed = d.dy / Math.max(1, Date.now() - d.t0); // px/ms
-      if (d.dy > 120 || (d.dy > 60 && speed > 0.35)) {
-        root.style.transition = "transform .2s ease-in, opacity .2s";
-        root.style.transform = "translateY(100%)";
-        root.style.opacity = "0";
-        setTimeout(() => closeRef.current(), 190);
-      } else reset(true);
+      if (d.dy > 120 || (d.dy > 60 && speed > 0.35)) closeRef.current();
+      else reset();
     };
     root.addEventListener("touchstart", onStart, { passive: true });
     root.addEventListener("touchmove", onMove, { passive: false });
@@ -3430,8 +3432,10 @@ onQueueNext,
         </div>
 
         {vbMsg && <div className="toast">{vbMsg}</div>}
-        {/* 휴대폰: 플레이어 전체가 스크롤 / 태블릿·PC: 오른쪽 목록만 스크롤 */}
-        <ToTop target={infoRef} className="in-player" />
+        {/* 휴대폰: 플레이어(.pv) 하나만 스크롤 / 태블릿·PC: 왼쪽·오른쪽 열이 각각 스크롤.
+            실제로 스크롤되는 영역의 버튼만 나타난다 */}
+        <ToTop target={scrollRef} className="in-player" />
+        <ToTop target={mainRef} className="in-player" />
         <ToTop target={nextRef} className="in-player" />
         <aside className="pv-next" ref={nextRef}>{nextList}</aside>
       </div>

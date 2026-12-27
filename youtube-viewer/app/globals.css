@@ -501,21 +501,28 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
   .sheet { padding-bottom: 28px; }
 }
 
-/* ── 휴대폰 플레이어 구조 변경 (2026-12-27 요약 패널 중복 수정) ──
-   원인: .pv(고정+스크롤) 안에 상단바·영상을 position:fixed로 띄우고 그 아래 내용이
-   스크롤되는 구조라, iOS가 스크롤 타일을 다시 그리지 못해 요약 패널이 로딩/완료
-   상태로 여러 개 겹쳐 보였다 (DOM에는 패널이 하나뿐).
-   해결: PC와 같은 flex 구조로 바꿔 상단바·영상은 흐름 안에 고정하고
-   정보 영역(.pv-info)만 스크롤한다. 다음 영상은 정보 스크롤 안에 넣어 표시. */
+/* ── 휴대폰 플레이어 구조 v3 (2026-12-27 요약 패널 중복 근본 수정) ──
+   확인: DOM에는 요약 패널이 하나뿐이다 (Summary 렌더링 1곳, Player 1개).
+   v1(고정 바·영상 + 그 아래 스크롤)과 v2(flex + .pv-info 중첩 스크롤) 모두
+   iOS에서 스크롤 타일이 다시 그려지지 않아 로딩/완료 패널이 3개로 겹쳐 보였다.
+   중첩 스크롤 컨테이너 자체가 원인이라, 휴대폰에서는 플레이어(.pv) 하나만
+   스크롤하고 상단바·영상은 sticky로 붙인다. 정보 영역은 일반 흐름이다.
+   끌어내려 닫기의 transform도 viewer.tsx에서 제거했다 (같은 타일 문제). */
 .pv-next-mobile { display: none; }
 @media (max-width: 900px) {
-  .pv:not(.mini) { display: flex; flex-direction: column; overflow: hidden; height: 100vh; height: 100dvh; }
-  .pv:not(.mini) .pv-bar { position: relative; flex: none; height: calc(48px + var(--sat)); padding-top: var(--sat); }
-  .pv:not(.mini) .pv-body { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-  .pv:not(.mini) .pv-main { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .pv:not(.mini) .pv-frame { position: relative; top: auto; left: auto; right: auto; flex: none; }
-  .pv:not(.mini) .pv-info { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(40px + var(--sab)); }
+  .pv:not(.mini) { display: block; overflow-y: auto; overflow-x: hidden; height: auto; }
+  .pv:not(.mini) .pv-bar { position: sticky; top: 0; z-index: 5; flex: none;
+    height: calc(48px + var(--sat)); padding-top: var(--sat); background: var(--bg); }
+  .pv:not(.mini) .pv-body { display: block; width: 100%; padding: 0 0 calc(40px + var(--sab)); overflow: visible; }
+  .pv:not(.mini) .pv-main { display: block; }
+  .pv:not(.mini) .pv-frame { position: sticky; top: calc(48px + var(--sat)); z-index: 4;
+    left: auto; right: auto; border-radius: 0; background: #000; }
+  .pv:not(.mini) .pv-info { overflow: visible; padding: 0 16px; background: var(--bg); }
   .pv:not(.mini) aside.pv-next { display: none; }
   .pv-next-mobile { display: block; margin-top: 18px; border-top: 1px solid var(--border); padding-top: 14px; }
   .pv-next-mobile h3 { font-size: 15px; margin: 0 0 10px; }
+  /* 요약으로 스크롤할 때 sticky 상단바·영상 아래에 패널 제목이 오게 */
+  .sum-wrap { scroll-margin-top: calc(48px + var(--sat) + 56.25vw + 8px); }
 }
+/* 로딩→완료 높이 변화를 줄여 스크롤 위치가 튀지 않게 */
+.sum-wrap { min-height: 110px; }
