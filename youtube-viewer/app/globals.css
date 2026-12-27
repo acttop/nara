@@ -290,6 +290,16 @@ button:active:not(:disabled), .btn:active, a.pill:active, .sub-btn:active { opac
 .cm-replies { margin-top: 2px; }
 .cm-yt { display: block; margin: 10px 0 4px; text-align: center; font-weight: 400; color: var(--muted); text-decoration: none; }
 
+/* ── 영상 요약 (자막/설명 기반) ── */
+.sum-wrap { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.sum-head { margin: 0 0 6px; font-size: 15px; }
+.sum-note { margin: 0 0 8px; line-height: 1.5; }
+.sum-keys { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sum-key { border-radius: 999px; padding: 4px 10px; background: var(--surface2); font-size: 12px; color: var(--muted); }
+.sum-points { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.sum-sub { margin: 16px 0 8px; font-size: 14px; }
+.sum-chapters { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* ── 휴대폰 가로: 영상만 화면 전체에 표시 (세로로 돌리면 원래 화면) ── */
 @media (orientation: landscape) and (max-height: 500px) {
   .pv { overflow: hidden !important; background: #000; }

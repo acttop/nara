@@ -2424,6 +2424,108 @@ function Comments({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) 
   );
 }
 
+type SummaryData = {
+  source: "captions" | "description";
+  lang: string;
+  auto: boolean;
+  keywords: string[];
+  points: { t: number; text: string }[];
+  sections: { t: number; text: string }[];
+  chapters: { t: number; label: string }[];
+};
+
+/** 영상 요약 — 자막(없으면 설명)에서 핵심 문장을 뽑아 보여줌. 열 때만 불러옴 */
+function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) => void }) {
+  const [state, setState] = useState<"loading" | "done" | "error">("loading");
+  const [data, setData] = useState<SummaryData | null>(null);
+  const [err, setErr] = useState("");
+  const [tryNo, setTryNo] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setState("loading");
+    setErr("");
+    getJson<SummaryData>(`/api/summary?v=${videoId}`)
+      .then((d) => alive && (setData(d), setState("done")))
+      .catch((e) => alive && (setErr((e as Error).message), setState("error")));
+    return () => {
+      alive = false;
+    };
+  }, [videoId, tryNo]);
+
+  return (
+    <section className="sum-wrap" aria-label="영상 요약">
+      <h3 className="sum-head">📝 영상 요약</h3>
+      {state === "loading" && <p className="muted small">자막을 읽어 요약하는 중…</p>}
+      {state === "error" && (
+        <p className="muted small">
+          {err}{" "}
+          <button className="cm-link" onClick={() => setTryNo((n) => n + 1)}>
+            다시 시도
+          </button>
+        </p>
+      )}
+      {state === "done" && data && (
+        <>
+          <p className="muted small sum-note">
+            {data.source === "captions"
+              ? `${data.auto ? "자동 생성 " : ""}자막(${data.lang})에서 핵심 문장을 뽑았어요. 문장은 자막 원문이라 어색할 수 있어요.`
+              : "자막이 없어 영상 설명으로 정리했어요."}
+          </p>
+          {data.keywords.length > 0 && (
+            <div className="sum-keys">
+              {data.keywords.map((k) => (
+                <span key={k} className="sum-key">
+                  #{k}
+                </span>
+              ))}
+            </div>
+          )}
+          <ul className="sum-points">
+            {data.points.map((p, i) => (
+              <li key={i}>
+                {data.source === "captions" && (
+                  <button className="cm-ts" onClick={() => onSeek(p.t)}>
+                    {fmtTime(p.t)}
+                  </button>
+                )}{" "}
+                {p.text}
+              </li>
+            ))}
+          </ul>
+          {data.sections.length > 0 && (
+            <>
+              <h4 className="sum-sub">구간별 흐름</h4>
+              <ul className="sum-points">
+                {data.sections.map((p, i) => (
+                  <li key={i}>
+                    <button className="cm-ts" onClick={() => onSeek(p.t)}>
+                      {fmtTime(p.t)}
+                    </button>{" "}
+                    {p.text}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {data.chapters.length > 0 && (
+            <>
+              <h4 className="sum-sub">챕터</h4>
+              <div className="sum-chapters">
+                {data.chapters.map((c, i) => (
+                  <button key={i} className="pill" onClick={() => onSeek(c.t)}>
+                    {fmtTime(c.t)} {c.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function Player({
   list,
   index,
@@ -2528,7 +2630,7 @@ onQueueNext,
     setMutedStart(false);
   }
   const [expanded, setExpanded] = useState(false);
-  const [panel, setPanel] = useState<null | "bg" | "tv">(null);
+  const [panel, setPanel] = useState<null | "bg" | "tv" | "summary">(null);
   const [platform, setPlatform] = useState<"ios" | "android" | "desktop">("desktop");
   useEffect(() => {
     const ua = navigator.userAgent;
@@ -3129,6 +3231,12 @@ onQueueNext,
               <button className="pill" disabled={vbBusy} onClick={() => void saveToVidbox()}>
                 {vbBusy ? "저장 중…" : "📥 VidBox"}
               </button>
+              <button
+                className={panel === "summary" ? "pill on" : "pill"}
+                onClick={() => setPanel((x) => (x === "summary" ? null : "summary"))}
+              >
+                📝 요약
+              </button>
               <button className="pill" disabled={!hasPrev} onClick={() => onNavigate(index - 1)}>
                 ⏮ 이전
               </button>
@@ -3256,6 +3364,8 @@ onQueueNext,
                 </ul>
               </div>
             )}
+
+            {panel === "summary" && <Summary key={v.id} videoId={v.id} onSeek={seekTo} />}
 
             <Comments key={v.id} videoId={v.id} onSeek={seekTo} />
           </div>
