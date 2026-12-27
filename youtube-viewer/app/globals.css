@@ -526,3 +526,22 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 }
 /* 로딩→완료 높이 변화를 줄여 스크롤 위치가 튀지 않게 */
 .sum-wrap { min-height: 110px; }
+
+/* ── 영상 요약 시트 v4 (2026-12-27) ──
+   v1~v3 인라인 패널은 구조를 바꿔도 iPhone에서 로딩+완료+완료로 겹쳐 보였다.
+   요약을 플레이어 스크롤 흐름에서 완전히 빼 body 포털의 고정 시트로 분리한다.
+   시트 자체만 스크롤하고, 배경은 불투명하며, 닫기/배경 탭/시간 이동 시 닫힌다. */
+.sum-sheet-back { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.62);
+  display: flex; align-items: flex-end; justify-content: center; }
+.sum-sheet { width: min(640px, 100%); max-height: 82dvh; overflow-y: auto;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  background: var(--bg); border-top: 1px solid var(--border);
+  border-radius: 16px 16px 0 0; padding: 14px 18px calc(20px + var(--sab));
+  margin-top: 0; }
+.sum-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sum-sheet-head .sum-head { margin: 0; }
+.sum-sheet .sum-title { margin: 4px 0 10px; line-height: 1.45; overflow-wrap: anywhere; }
+@media (min-width: 901px) {
+  .sum-sheet-back { align-items: center; padding: 24px; }
+  .sum-sheet { border: 1px solid var(--border); border-radius: 16px; max-height: 84dvh; }
+}

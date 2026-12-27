@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { embedUrl, parseTakeoutCsv, parseVideoId, type Channel, type Video } from "@/lib/youtube";
 import { DEFAULT_GROUP, LATER_MAX, mergeState, type Favorite, type LaterItem, type AppleSaveRequest, type MusicList, type Prog, type SyncState } from "@/lib/sync";
 
@@ -24,7 +25,7 @@ type Store = {
 
 const KEY = "mytube:v1";
 // 화면에 보이는 버전 표시 — 폰이 구버전(캐시)인지 한눈에 확인용. 배포마다 올림
-export const APP_VERSION = "2026.12.27-3";
+export const APP_VERSION = "2026.12.27-4";
 const EMPTY: Store = {
   favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
@@ -2452,18 +2453,46 @@ function fetchSummary(videoId: string, force = false): Promise<SummaryData> {
   return p;
 }
 
-function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) => void }) {
+// 요약 시트는 화면에 하나만: 어떤 경로로든 Summary가 둘 이상 마운트되면
+// 마지막에 마운트된 하나만 렌더링하고 나머지는 null을 반환한다.
+// (v1~v3 인라인 패널 중복 재발 방지 — 2026-12-27)
+let summarySeq = 0;
+let summaryOwner = 0;
+const summaryListeners = new Set<() => void>();
+
+function Summary({
+  videoId,
+  title,
+  onSeek,
+  onClose,
+}: {
+  videoId: string;
+  title: string;
+  onSeek: (sec: number) => void;
+  onClose: () => void;
+}) {
   const [state, setState] = useState<"loading" | "done" | "error">("loading");
   // 데이터에 영상 id를 함께 저장해, 다른 영상으로 넘어간 뒤 이전 요약이 보이는 일을 구조적으로 막음
   const [data, setData] = useState<{ videoId: string; data: SummaryData } | null>(null);
   const [err, setErr] = useState("");
   const [tryNo, setTryNo] = useState(0);
-  const wrapRef = useRef<HTMLElement>(null);
-
-  // 열면 패널이 영상 아래에 보이도록 스크롤 (제목·버튼 아래에 있어 안 보이던 문제)
+  const myId = useRef(++summarySeq).current;
+  const [, force] = useReducer((x: number) => x + 1, 0);
   useEffect(() => {
-    wrapRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, []);
+    summaryOwner = myId;
+    summaryListeners.forEach((f) => f());
+    const l = () => force();
+    summaryListeners.add(l);
+    return () => {
+      summaryListeners.delete(l);
+      if (summaryOwner === myId) summaryOwner = 0;
+    };
+  }, [myId]);
+  // 시간 표시를 누르면 시트를 닫고 그 위치로 이동 (영상이 시트 뒤에 가려지지 않게)
+  const seekAndClose = (sec: number) => {
+    onClose();
+    onSeek(sec);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -2478,9 +2507,31 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
     };
   }, [videoId, tryNo]);
 
-  return (
-    <section ref={wrapRef} className="sum-wrap" aria-label="영상 요약" data-video-id={videoId} data-app-version={APP_VERSION}>
-      <h3 className="sum-head">📝 영상 요약 <span className="muted small">v{APP_VERSION}</span></h3>
+  // 소유권을 잃은 중복 마운트는 아무것도 그리지 않음
+  if (summaryOwner !== 0 && summaryOwner !== myId) return null;
+
+  // 플레이어 스크롤 흐름 안에 넣지 않고 body 포털의 고정 시트로 분리.
+  // 인라인 패널(v1~v3)은 로딩→완료 높이 변화와 sticky 영상 아래 스크롤이 겹쳐
+  // iPhone에서 패널이 여러 개로 겹쳐 보였다. 고정 시트는 그 경로 자체가 없다.
+  return createPortal(
+    <div className="sum-sheet-back" onClick={onClose}>
+      <section
+        className="sum-sheet sum-wrap"
+        role="dialog"
+        aria-label="영상 요약"
+        data-video-id={videoId}
+        data-app-version={APP_VERSION}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sum-sheet-head">
+          <h3 className="sum-head">
+            📝 영상 요약 <span className="muted small">v{APP_VERSION}</span>
+          </h3>
+          <button className="icon" onClick={onClose} aria-label="요약 닫기">
+            ✕
+          </button>
+        </div>
+        <p className="muted small sum-title">{title}</p>
       {state === "loading" && <p className="muted small">자막을 읽어 요약하는 중…</p>}
       {state === "error" && (
         <p className="muted small">
@@ -2510,7 +2561,7 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
             {data.data.points.map((p, i) => (
               <li key={i}>
                 {data.data.source === "captions" && (
-                  <button className="cm-ts" onClick={() => onSeek(p.t)}>
+                  <button className="cm-ts" onClick={() => seekAndClose(p.t)}>
                     {fmtTime(p.t)}
                   </button>
                 )}{" "}
@@ -2524,7 +2575,7 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
               <ul className="sum-points">
                 {data.data.sections.map((p, i) => (
                   <li key={i}>
-                    <button className="cm-ts" onClick={() => onSeek(p.t)}>
+                    <button className="cm-ts" onClick={() => seekAndClose(p.t)}>
                       {fmtTime(p.t)}
                     </button>{" "}
                     {p.text}
@@ -2538,7 +2589,7 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
               <h4 className="sum-sub">챕터</h4>
               <div className="sum-chapters">
                 {data.data.chapters.map((c, i) => (
-                  <button key={i} className="pill" onClick={() => onSeek(c.t)}>
+                  <button key={i} className="pill" onClick={() => seekAndClose(c.t)}>
                     {fmtTime(c.t)} {c.label}
                   </button>
                 ))}
@@ -2547,7 +2598,9 @@ function Summary({ videoId, onSeek }: { videoId: string; onSeek: (sec: number) =
           )}
         </>
       )}
-    </section>
+      </section>
+    </div>,
+    document.body,
   );
 }
 
@@ -3424,8 +3477,6 @@ onQueueNext,
               </div>
             )}
 
-            {panel === "summary" && <Summary key={v.id} videoId={v.id} onSeek={seekTo} />}
-
             <Comments key={v.id} videoId={v.id} onSeek={seekTo} />
             <div className="pv-next-mobile">{nextList}</div>
           </div>
@@ -3439,6 +3490,10 @@ onQueueNext,
         <ToTop target={nextRef} className="in-player" />
         <aside className="pv-next" ref={nextRef}>{nextList}</aside>
       </div>
+      {/* 요약은 인라인 패널이 아니라 body 포털 고정 시트 (Summary 내부에서 포털 렌더링) */}
+      {panel === "summary" && !minimized && (
+        <Summary key={v.id} videoId={v.id} title={v.title} onSeek={seekTo} onClose={() => setPanel(null)} />
+      )}
       {minimized && (
         <div className="mini-bar" onClick={onExpand}>
           <button className="mini-title" onClick={onExpand}>
