@@ -25,7 +25,7 @@ type Store = {
 
 const KEY = "mytube:v1";
 // 화면에 보이는 버전 표시 — 폰이 구버전(캐시)인지 한눈에 확인용. 배포마다 올림
-export const APP_VERSION = "2026.12.27-6";
+export const APP_VERSION = "2027.01.01-1";
 const EMPTY: Store = {
   favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
@@ -202,6 +202,31 @@ function NewBadge({ v }: { v: Video }) {
 
 type Tab = "feed" | "search" | "manage"	|	"music";
 
+// ───────────────────────── 마지막 재생 복원 (이 기기 전용) ─────────────────────────
+// 동기화 Store(mytube:v1)와 분리된 키라 채널 이름·추가, v6 병합(favAt/updatedAt/CAS)에 영향 없음.
+// 앱을 완전히 닫았다 열면 재생 중이던 영상을 같은 자리(이어보기 위치)에서 되살리기 위함.
+// 소리 있는 자동재생은 iOS가 사용자 제스처 없이 막으므로, 복원된 플레이어는
+// '▶ 눌러서 이어서 재생' 버튼을 띄우고 탭 한 번(제스처)으로 바로 재생한다.
+const LAST_PLAYER_KEY = "mytube:lastPlayer";
+type LastPlayer = { list: Video[]; index: number; music?: boolean; minimized: boolean; at: number };
+function saveLastPlayer(lp: Omit<LastPlayer, "at"> | null) {
+  try {
+    if (!lp) { localStorage.removeItem(LAST_PLAYER_KEY); return; }
+    // 목록이 길면 현재 영상 주변만 저장 (localStorage 용량 보호)
+    const from = Math.max(0, lp.index - 5);
+    const list = lp.list.slice(from, lp.index + 46);
+    localStorage.setItem(LAST_PLAYER_KEY, JSON.stringify({ ...lp, list, index: lp.index - from, at: Date.now() }));
+  } catch { /* ignore */ }
+}
+function loadLastPlayer(): LastPlayer | null {
+  try {
+    const lp = JSON.parse(localStorage.getItem(LAST_PLAYER_KEY) || "null") as LastPlayer | null;
+    if (!lp?.list?.length || !lp.list[lp.index]?.id) return null;
+    if (Date.now() - lp.at > 7 * 24 * 3600 * 1000) return null; // 일주일 지난 복원은 하지 않음
+    return lp;
+  } catch { return null; }
+}
+
 // ───────────────────────── 메인 ─────────────────────────
 
 // ───────────────────────── 기기 간 동기화 ─────────────────────────
@@ -339,13 +364,12 @@ export default function App() {
   const { store, setStore, setRaw, ready } = useStore();
   const sync = useSync(store, setRaw, ready);
   const [tab, setTab] = useState<Tab>("feed");
-  const [player, setPlayer] = useState<{ list: Video[]; index: number; music?: boolean } | null>(null);
+  const [player, setPlayer] = useState<{ list: Video[]; index: number; music?: boolean; restored?: boolean } | null>(null);
 const[minimized,setMinimized]=useState(false);
-  // 영상을 누르기 전에 YouTube 플레이어 스크립트를 미리 받아 둠 → 누르자마자 바로 재생
-  useEffect(() => {
-    const t = setTimeout(() => void loadYT(), 1500);
-    return () => clearTimeout(t);
-  }, []);
+  // 영상을 누르기 전에 YouTube 플레이어 스크립트를 미리 받아 둠 → 누르자마자 바로 재생.
+  // 1.5초 지연이 있으면 재실행 직후 빨리 누른 탭이 스크립트 로딩을 기다리며
+  // iOS 자동재생 허용(제스처 연결)이 끊길 수 있어 즉시 받는다.
+  useEffect(() => { void loadYT(); }, []);
   const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -464,6 +488,7 @@ const[minimized,setMinimized]=useState(false);
     (list: Video[], index: number, music = false) => {
       setPlayer({ list, index, music });
       setMinimized(false);
+      saveLastPlayer({ list, index, music, minimized: false });
       const v = list[index];
       if (!music) setStore((s) => ({ ...s, history: [v, ...s.history.filter((h) => h.id !== v.id)].slice(0, 50) }));
     },
@@ -486,6 +511,19 @@ const[minimized,setMinimized]=useState(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
+
+  // 완전히 닫았다 다시 연 경우: 마지막 재생 영상을 복원 (링크 ?v=로 연 경우는 제외).
+  // 복원 플레이어는 자동재생하지 않고 탭 한 번으로 재생 (iOS 제스처 정책).
+  const restoreTried = useRef(false);
+  useEffect(() => {
+    if (!ready || restoreTried.current) return;
+    restoreTried.current = true;
+    if (new URLSearchParams(location.search).get("v")) return;
+    const lp = loadLastPlayer();
+    if (!lp) return;
+    setPlayer({ list: lp.list, index: lp.index, music: lp.music, restored: true });
+    setMinimized(lp.minimized);
+  }, [ready]);
 
   return (
     <LaterCtx.Provider value={laterApi}>
@@ -532,13 +570,14 @@ const[minimized,setMinimized]=useState(false);
           list={player.list}
           index={player.index}
 		music={player.music}
+          restored={player.restored}
           favIds={favIds}
           onToggleFav={toggleFavorite}
           onNavigate={(i) => play(player.list, i, player.music)}
-          onClose={() => setPlayer(null)}
+          onClose={() => { setPlayer(null); saveLastPlayer(null); }}
           minimized={minimized}
-          onMinimize={() => setMinimized(true)}
-          onExpand={() => setMinimized(false)}
+          onMinimize={() => { setMinimized(true); saveLastPlayer({ list: player.list, index: player.index, music: player.music, minimized: true }); }}
+          onExpand={() => { setMinimized(false); saveLastPlayer({ list: player.list, index: player.index, music: player.music, minimized: false }); }}
           onQueueNext={(vid) => {
             setPlayer((cur) => {
               if (!cur) return cur;
@@ -2638,6 +2677,7 @@ function Player({
   list,
   index,
 	music = false,
+  restored = false,
   favIds,
   onToggleFav,
   onNavigate,
@@ -2651,6 +2691,7 @@ onQueueNext,
   list: Video[];
   index: number;
 	music?: boolean;
+  restored?: boolean;
   favIds: Set<string>;
   onToggleFav: (c: Channel) => void;
   onNavigate: (i: number) => void;
@@ -2712,6 +2753,20 @@ onQueueNext,
   }
   // 아이폰 등에서 소리 있는 자동 재생이 막히면 음소거로 재생 시작 → '소리 켜기' 버튼 표시
   const [mutedStart, setMutedStart] = useState(false);
+  // 자동재생이 막혔거나 복원된 플레이어: 화면 전체가 탭 한 번으로 재생되는 버튼이 됨.
+  // iOS는 제스처 없는 소리 있는 재생을 막지만, 이 탭 자체가 제스처라 바로 소리와 함께 재생됨.
+  const [needsTap, setNeedsTap] = useState(restored);
+  const returnedAt = useRef(0); // 포그라운드 복귀 시각 (복귀 직후 자동 일시정지를 사용자 정지로 오인 방지)
+  function tapToPlay() {
+    wasPlaying.current = true;
+    try {
+      playerRef.current?.unMute?.();
+      playerRef.current?.setVolume?.(100);
+      playerRef.current?.playVideo?.();
+    } catch { /* ignore */ }
+    setNeedsTap(false);
+    setMutedStart(false);
+  }
   const kickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   function ensurePlaying() {
     if (kickTimer.current) clearTimeout(kickTimer.current);
@@ -2727,6 +2782,14 @@ onQueueNext,
         /* ignore */
       }
     }, 900);
+    // 그래도 안 돌면(onAutoplayBlocked 신호가 안 오는 경우 포함) 탭 버튼을 띄움.
+    // 버퍼링(3)은 로딩 중이라 제외.
+    setTimeout(() => {
+      try {
+        const st = playerRef.current?.getPlayerState?.();
+        if (st === -1 || st === 5 || st === YT_PAUSED) setNeedsTap(true);
+      } catch { /* ignore */ }
+    }, 2000);
   }
   function unmute() {
     try {
@@ -2963,7 +3026,7 @@ onQueueNext,
         host: "https://www.youtube-nocookie.com",
         videoId: loadedId.current,
         playerVars: {
-          autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3,
+          autoplay: restored ? 0 : 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3,
           ...(!music && resumeAt(loadedId.current) ? { start: resumeAt(loadedId.current) } : {}),
         },
         events: {
@@ -2980,11 +3043,11 @@ onQueueNext,
           onReady: () => {
             try {
               playerRef.current?.setPlaybackRate?.(rateRef.current);
-              playerRef.current?.playVideo?.();
+              if (!restored) playerRef.current?.playVideo?.();
             } catch {
               /* ignore */
             }
-            ensurePlaying();
+            if (!restored) ensurePlaying();
           },
           onError: (e: { data: number }) => {
             // 100 삭제·비공개, 101·150 임베드 금지 → 안내 후 다음 곡, 연속 3개면 멈춤
@@ -2999,7 +3062,7 @@ onQueueNext,
             setTimeout(() => c.onNavigate(c.index + 1), 600);
           },
           onStateChange: (e: { data: number }) => {
-            if (e.data === YT_PLAYING && !playerRef.current?.isMuted?.()) setMutedStart(false);
+            if (e.data === YT_PLAYING) { setNeedsTap(false); if (!playerRef.current?.isMuted?.()) setMutedStart(false); }
             setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
             if (e.data === YT_PAUSED || e.data === YT_ENDED) savePos();
             // 전체화면 → 일반 화면으로 줄일 때 생기는 자동 일시정지는 다시 재생
@@ -3024,7 +3087,7 @@ onQueueNext,
               wasPlaying.current = true;
               try { playerRef.current?.setPlaybackRate?.(rateRef.current); } catch { /* ignore */ }
             }
-            else if (e.data === YT_PAUSED && !document.hidden) wasPlaying.current = false;
+            else if (e.data === YT_PAUSED && !document.hidden && Date.now() - returnedAt.current > 2000) wasPlaying.current = false;
             else if (e.data === YT_ENDED) {
               wasPlaying.current = false;
               latest.current.onFinished(loadedId.current);
@@ -3187,10 +3250,32 @@ onQueueNext,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [v.id, v.title, v.channelTitle, v.thumbnail, isPlaying, index, list.length]);
-  // 화면이 꺼지거나 다른 앱으로 전환되면 YouTube가 일시정지하므로 재생을 다시 시도
+  // 화면이 꺼지거나 다른 앱으로 전환되면 YouTube가 일시정지하므로 재생을 다시 시도.
+  // 돌아왔을 때(visible/pageshow)도 다시 시도한다 — 기존 코드는 숨겨질 때만 시도해서
+  // 닫았다 열면 멈춘 채로 남아 있었다.
   useEffect(() => {
+    const resumeOnReturn = () => {
+      if (!wasPlaying.current) return;
+      returnedAt.current = Date.now();
+      [0, 300, 900].forEach((ms) =>
+        setTimeout(() => {
+          try {
+            const p = playerRef.current;
+            if (p?.getPlayerState?.() !== YT_PLAYING) p?.playVideo?.();
+          } catch { /* ignore */ }
+        }, ms),
+      );
+      // iOS가 제스처 없이 막으면 탭 한 번 버튼으로 전환
+      setTimeout(() => {
+        try {
+          const st = playerRef.current?.getPlayerState?.();
+          if (wasPlaying.current && (st === -1 || st === 5 || st === YT_PAUSED)) setNeedsTap(true);
+        } catch { /* ignore */ }
+      }, 1600);
+    };
     const onVis = () => {
-      if (!document.hidden || !wasPlaying.current) return;
+      if (!document.hidden) { resumeOnReturn(); return; }
+      if (!wasPlaying.current) return;
       if (bgRef.current) startKeepAlive();
       (bgRef.current ? [150, 700, 1600, 3000, 5000, 9000, 14000, 20000, 30000] : [150, 700, 1600]).forEach((ms) =>
         setTimeout(() => {
@@ -3204,7 +3289,11 @@ onQueueNext,
       );
     };
     document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    window.addEventListener("pageshow", resumeOnReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pageshow", resumeOnReturn);
+    };
   }, []);
 
   useEffect(() => {
@@ -3340,6 +3429,16 @@ onQueueNext,
             )}
             {minimized && (
               <button className="mini-tap" aria-label="크게 보기" onClick={onExpand} />
+            )}
+            {needsTap && (
+              <>
+                <button className="tap-play" onClick={tapToPlay} aria-label="눌러서 이어서 재생">
+                  ▶ 눌러서 이어서 재생
+                </button>
+                <button className="tap-play-x" onClick={() => { setNeedsTap(false); wasPlaying.current = false; }} aria-label="재생 버튼 닫기">
+                  ✕
+                </button>
+              </>
             )}
           </div>
 

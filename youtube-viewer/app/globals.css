@@ -545,3 +545,11 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
   .sum-sheet-back { align-items: center; padding: 24px; }
   .sum-sheet { border: 1px solid var(--border); border-radius: 16px; max-height: 84dvh; }
 }
+
+/* 자동재생 차단/복원 시 탭 한 번 재생 (mini-tap z5보다 위) */
+.tap-play { position: absolute; inset: 0; z-index: 6; border: 0; cursor: pointer;
+  background: rgba(0,0,0,.45); color: #fff; font-size: 17px; font-weight: 700; }
+.pv.mini .tap-play { font-size: 11px; }
+.tap-play-x { position: absolute; right: 6px; top: 6px; z-index: 7; border: 0; cursor: pointer;
+  background: rgba(0,0,0,.55); color: #fff; border-radius: 999px; width: 28px; height: 28px; }
+.pv.mini .tap-play-x { display: none; }
