@@ -25,7 +25,7 @@ type Store = {
 
 const KEY = "mytube:v1";
 // 화면에 보이는 버전 표시 — 폰이 구버전(캐시)인지 한눈에 확인용. 배포마다 올림
-export const APP_VERSION = "2027.01.01-1";
+export const APP_VERSION = "2027.01.01-2";
 const EMPTY: Store = {
   favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
@@ -2757,15 +2757,60 @@ onQueueNext,
   // iOS는 제스처 없는 소리 있는 재생을 막지만, 이 탭 자체가 제스처라 바로 소리와 함께 재생됨.
   const [needsTap, setNeedsTap] = useState(restored);
   const returnedAt = useRef(0); // 포그라운드 복귀 시각 (복귀 직후 자동 일시정지를 사용자 정지로 오인 방지)
+  // 탭 재생 워치독: cue 상태(start 위치 지정)에 playVideo만 보내면 라이브/DVR에서
+  // 버퍼링 스피너에 걸린 채 시작되지 않는 경우가 있어(2027-01-01 실기기),
+  // 탭 시 loadVideoById로 새로 로드하고, 그래도 안 돌면 한 번 더 로드한 뒤
+  // 탭 버튼을 다시 띄운다(✕로 닫으면 iframe을 직접 눌러 재생 가능).
+  const tapWatchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tapAttempt = useRef(0);
+  function loadForTap(withStart: boolean) {
+    const p = playerRef.current;
+    if (!p?.loadVideoById) return false;
+    let start = 0;
+    if (withStart && !music) {
+      try {
+        start = Math.max(resumeAt(loadedId.current) || 0, Math.floor(p.getCurrentTime?.() ?? 0));
+      } catch { /* ignore */ }
+    }
+    try {
+      p.unMute?.();
+      p.setVolume?.(100);
+      if (start > 0) p.loadVideoById({ videoId: loadedId.current, startSeconds: start });
+      else p.loadVideoById({ videoId: loadedId.current });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function armTapWatchdog() {
+    if (tapWatchdog.current) clearTimeout(tapWatchdog.current);
+    tapWatchdog.current = setTimeout(() => {
+      let st: number | undefined;
+      try { st = playerRef.current?.getPlayerState?.(); } catch { /* ignore */ }
+      if (st === YT_PLAYING) { tapAttempt.current = 0; return; }
+      if (tapAttempt.current === 0) {
+        // 첫 로드가 버퍼링에 걸림: 라이브면 시작 위치 없이(라이브 엣지), 아니면 같은 위치로 다시 로드
+        tapAttempt.current = 1;
+        let isLive = false;
+        try { isLive = !!playerRef.current?.getVideoData?.()?.isLive; } catch { /* ignore */ }
+        if (loadForTap(!isLive)) { armTapWatchdog(); return; }
+      }
+      // 그래도 안 돌면 탭 버튼을 다시 띄움 (다시 탭하거나 ✕ 후 iframe 직접 탭)
+      tapAttempt.current = 0;
+      if (wasPlaying.current) setNeedsTap(true);
+    }, 4000);
+  }
   function tapToPlay() {
     wasPlaying.current = true;
-    try {
-      playerRef.current?.unMute?.();
-      playerRef.current?.setVolume?.(100);
-      playerRef.current?.playVideo?.();
-    } catch { /* ignore */ }
+    tapAttempt.current = 0;
+    if (!loadForTap(true)) {
+      // 플레이어 준비 전 탭: 오버레이를 유지한 채 잠시 뒤 다시 시도
+      setTimeout(() => { if (wasPlaying.current) tapToPlay(); }, 600);
+      return;
+    }
     setNeedsTap(false);
     setMutedStart(false);
+    armTapWatchdog();
   }
   const kickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   function ensurePlaying() {
@@ -3062,7 +3107,7 @@ onQueueNext,
             setTimeout(() => c.onNavigate(c.index + 1), 600);
           },
           onStateChange: (e: { data: number }) => {
-            if (e.data === YT_PLAYING) { setNeedsTap(false); if (!playerRef.current?.isMuted?.()) setMutedStart(false); }
+            if (e.data === YT_PLAYING) { setNeedsTap(false); tapAttempt.current = 0; if (tapWatchdog.current) clearTimeout(tapWatchdog.current); if (!playerRef.current?.isMuted?.()) setMutedStart(false); }
             setIsPlaying(e.data === YT_PLAYING || (e.data === YT_ENDED && latest.current.autoNext));
             if (e.data === YT_PAUSED || e.data === YT_ENDED) savePos();
             // 전체화면 → 일반 화면으로 줄일 때 생기는 자동 일시정지는 다시 재생
