@@ -1,6 +1,9 @@
 // 즐겨찾기(다시 볼 영상)·최근 본 영상 데이터와 순수 함수. 저장은 화면 쪽에서 localStorage에 한다.
 
 import { parseVideoUrl, type Provider } from "./video.ts";
+import { classifyFolder, planAutoOrganize, type OrganizePlan } from "./classify.ts";
+
+export { planAutoOrganize, type OrganizePlan };
 
 export type Favorite = {
   key: string;
@@ -61,7 +64,11 @@ export function addFavorite(
       thumb: exist.thumb ?? item.thumb,
     });
   }
-  const folder = (item.folder ?? "").trim();
+  // 폴더를 직접 고르지 않았으면 제목·메모로 자동 분류 (못 고르면 폴더 없음)
+  const folder =
+    (item.folder ?? "").trim() ||
+    classifyFolder({ title: item.title, note: item.note, provider: item.provider, url: item.url }, lib.folders, lib.locked ?? []) ||
+    "";
   const fav: Favorite = {
     ...item,
     folder,
@@ -106,6 +113,21 @@ export function setFavoritesFolder(lib: Library, keys: Iterable<string>, folder:
     ...lib,
     favorites: lib.favorites.map((f) => (set.has(f.key) ? { ...f, folder: name } : f)),
     folders: name && !lib.folders.includes(name) ? [...lib.folders, name] : lib.folders,
+  };
+}
+
+/** 자동 정리 계획 적용. 계획에 없는 항목(이미 폴더 있음·잠긴 폴더·분류 불가)은 그대로 둔다. */
+export function applyAutoOrganize(lib: Library, plan: OrganizePlan): Library {
+  if (!plan.assignments.size) return lib;
+  const folders = [...lib.folders];
+  for (const folder of plan.assignments.values()) if (!folders.includes(folder)) folders.push(folder);
+  return {
+    ...lib,
+    folders,
+    favorites: lib.favorites.map((f) => {
+      const folder = plan.assignments.get(f.key);
+      return folder && !f.folder ? { ...f, folder } : f;
+    }),
   };
 }
 

@@ -21,6 +21,9 @@ import type { InboxItem } from "@/lib/inbox";
 import { clearFaceId, faceIdReadyNow, faceIdSupported, faceIdTicket, prefetchChallenge, registerFaceId, unlockWithFaceId } from "@/lib/faceid-client";
 import {
   addFavorite,
+  applyAutoOrganize,
+  planAutoOrganize,
+  type OrganizePlan,
   addFolder,
   clearHistory,
   emptyLibrary,
@@ -73,6 +76,7 @@ export default function Browser() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("added");
   const [editing, setEditing] = useState<Favorite | null>(null);
+  const [organizePlan, setOrganizePlan] = useState<OrganizePlan | null>(null);
   // 일괄 선택 모드: 고른 영상들을 한 번에 폴더 지정/삭제
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -409,7 +413,7 @@ export default function Browser() {
     });
     setLib(next);
     const added = next.favorites.find((f) => f.key === cur.video.key)!;
-    showToast({ msg: "★ 다시 볼 영상에 저장했습니다", action: { label: "폴더·메모", run: () => setEditing(added) } });
+    showToast({ msg: `★ 다시 볼 영상에 저장했습니다${added.folder ? ` · 📁 ${added.folder}` : ""}`, action: { label: "폴더·메모", run: () => setEditing(added) } });
   };
 
   // ── 공유: 아이폰 공유 창(카카오톡·메시지 등). 지원하지 않는 브라우저는 복사 ──
@@ -736,6 +740,15 @@ export default function Browser() {
               </button>
             )}
             <button className="chip add" onClick={newFolder}>＋ 폴더</button>
+            {counts.none > 0 && (
+              <button
+                className="chip add"
+                onClick={() => setOrganizePlan(planAutoOrganize(lib.favorites, lib.folders, lib.locked ?? []))}
+                title="폴더 없는 영상을 제목으로 분류해 폴더에 넣기"
+              >
+                🪄 자동 정리
+              </button>
+            )}
             {openLocked && (
               <button className="chip" onClick={() => setFolder("")}>
                 🔒 잠그기
@@ -1002,12 +1015,15 @@ export default function Browser() {
               </ul>
             </>
           )}
+          <p className="srcurl">버전 {BUILD_ID.slice(0, 7)}</p>
           <h3>가로 화면</h3>
           <p>휴대폰을 가로로 돌리면 재생 중인 영상이 화면 전체로 보이고, 세로로 돌리면 원래 화면으로 돌아옵니다.</p>
           <h3>잠그기</h3>
           <form method="post" action="/api/logout">
             <button>로그아웃 (다음에 열 때 비밀번호 다시 입력)</button>
           </form>
+          <h3>자동 폴더 정리</h3>
+          <p>새로 저장할 때 폴더를 고르지 않으면 제목·메모의 단어로 폴더를 자동으로 정합니다(음악·뉴스·시사·스포츠·요리·여행·게임·코미디·교육·강의·영화·드라마). 단서가 없으면 폴더 없이 저장되고, 폴더 칩 옆 <b>🪄 자동 정리</b>로 기존 영상도 미리보기 후 정리할 수 있습니다.</p>
           <h3>백업</h3>
           <p>즐겨찾기는 이 기기 브라우저에 저장됩니다. 기기를 옮길 때는 백업 파일로 옮겨 주세요.</p>
           <div className="row">
@@ -1087,6 +1103,48 @@ export default function Browser() {
           onDelete={() => deleteFav(editing)}
           onShare={(f) => shareOne(f)}
         />
+      )}
+
+      {organizePlan && (
+        <div className="sheetbg" onClick={() => setOrganizePlan(null)}>
+          <div className="sheet" role="dialog" aria-label="자동 정리 미리보기" onClick={(e) => e.stopPropagation()}>
+            <h2>🪄 자동 정리</h2>
+            {organizePlan.assignments.size ? (
+              <>
+                <p className="srcurl">폴더 없는 영상 {organizePlan.assignments.size}개를 제목으로 분류해 아래 폴더에 넣습니다. 이미 폴더가 있는 영상은 건드리지 않습니다.</p>
+                <ul className="caststeps">
+                  {organizePlan.counts.map((c) => (
+                    <li key={c.folder}>📁 {c.folder} — {c.count}개{c.isNew ? " (새 폴더)" : ""}</li>
+                  ))}
+                </ul>
+                {organizePlan.unclassified > 0 && (
+                  <p className="srcurl">제목만으로 분류 못 한 {organizePlan.unclassified}개는 폴더 없이 그대로 둡니다.</p>
+                )}
+                <div className="row">
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      const before = lib;
+                      setLib(applyAutoOrganize(lib, organizePlan));
+                      setOrganizePlan(null);
+                      showToast({ msg: `🪄 ${organizePlan.assignments.size}개를 폴더로 정리했습니다`, undo: before });
+                    }}
+                  >
+                    이대로 정리
+                  </button>
+                  <button onClick={() => setOrganizePlan(null)}>취소</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="srcurl">폴더 없는 영상 중 제목으로 분류할 수 있는 게 없습니다. 그대로 둡니다.</p>
+                <div className="row">
+                  <button onClick={() => setOrganizePlan(null)}>닫기</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       {toast && (
