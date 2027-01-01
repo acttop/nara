@@ -21,9 +21,10 @@ import type { InboxItem } from "@/lib/inbox";
 import { clearFaceId, faceIdReadyNow, faceIdSupported, faceIdTicket, prefetchChallenge, registerFaceId, unlockWithFaceId } from "@/lib/faceid-client";
 import {
   addFavorite,
-  applyAutoOrganize,
-  planAutoOrganize,
-  type OrganizePlan,
+  applyCleanup,
+  proposeCleanup,
+  isWeakTitle,
+  type CleanupProposal,
   addFolder,
   clearHistory,
   emptyLibrary,
@@ -48,13 +49,13 @@ import {
   updateFavorite,
 } from "@/lib/library";
 
-type Current = { video: Video; title: string; thumb?: string; start: number; nonce: number };
+type Current = { video: Video; title: string; thumb?: string; desc?: string; start: number; nonce: number };
 /** 재생 전에 미리보기(썸네일·제목)를 먼저 보여 주는 곳: 외부 재생이 자주 막히는 SNS */
 const PREVIEW_FIRST = new Set(["facebook", "instagram", "threads"]);
 const UNLOCK_IDLE = 5 * 60_000; // 열어 둔 채 앱을 5분 넘게 떠나 있으면 다시 잠금
 type Toast = { msg: string; undo?: Library; action?: { label: string; run: () => void } };
 
-const OEMBED = new Set(["youtube", "vimeo", "dailymotion", "facebook", "instagram", "threads"]);
+const OEMBED = new Set(["youtube", "vimeo", "dailymotion", "facebook", "instagram", "threads", "web"]);
 
 const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? "dev";
 
@@ -76,7 +77,14 @@ export default function Browser() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("added");
   const [editing, setEditing] = useState<Favorite | null>(null);
-  const [organizePlan, setOrganizePlan] = useState<OrganizePlan | null>(null);
+  const [cleanup, setCleanup] = useState<{
+    phase: "scanning" | "preview";
+    done: number;
+    total: number;
+    remaining: number;
+    failed: number;
+    proposals: (CleanupProposal & { oldTitle: string })[];
+  } | null>(null);
   // 일괄 선택 모드: 고른 영상들을 한 번에 폴더 지정/삭제
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -214,20 +222,21 @@ export default function Browser() {
     if (OEMBED.has(video.provider)) {
       fetch(`/api/oembed?url=${encodeURIComponent(video.url)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((j: { title?: string | null; thumb?: string | null } | null) => {
-          if (!j?.title && !j?.thumb) return;
+        .then((j: { title?: string | null; thumb?: string | null; desc?: string | null } | null) => {
+          if (!j?.title && !j?.thumb && !j?.desc) return;
           const t = j.title ?? "";
           const th = j.thumb ?? undefined;
           setCur((c) =>
             c && c.video.key === video.key
               ? {
                   ...c,
-                  title: t && (c.title === c.video.url || isPlaceholderTitle(c.title)) ? t : c.title,
+                  title: t && isWeakTitle(c.title, c.video.url) ? t : c.title,
                   thumb: c.thumb ?? th,
+                  desc: c.desc ?? j.desc ?? undefined,
                 }
               : c,
           );
-          setLib((l) => fillTitle(l, video.key, t, th));
+          setLib((l) => fillTitle(l, video.key, t, th, j.desc ?? undefined));
         })
         .catch(() => {});
     }
@@ -309,11 +318,12 @@ export default function Browser() {
         });
         // 저장할 때 제목을 못 받은 영상은 지금 다시 조회
         for (const it of items) {
-          if (!OEMBED.has(it.provider) || (it.title !== it.url && !isPlaceholderTitle(it.title) && it.thumb)) continue;
+          if (!OEMBED.has(it.provider) || (!isWeakTitle(it.title, it.url) && it.thumb && it.note)) continue;
           fetch(`/api/oembed?url=${encodeURIComponent(it.url)}`)
             .then((x) => (x.ok ? x.json() : null))
-            .then((j: { title?: string | null; thumb?: string | null } | null) => {
-              if (j?.title || j?.thumb) setLib((l) => fillTitle(l, it.key, j.title ?? "", j.thumb ?? undefined));
+            .then((j: { title?: string | null; thumb?: string | null; desc?: string | null } | null) => {
+              if (j?.title || j?.thumb || j?.desc)
+                setLib((l) => fillTitle(l, it.key, j.title ?? "", j.thumb ?? undefined, j.desc ?? undefined));
             })
             .catch(() => {});
         }
@@ -330,12 +340,17 @@ export default function Browser() {
     return () => document.removeEventListener("visibilitychange", pull);
   }, [loaded, showToast]);
 
-  // 미리보기(썸네일) 없는 기존 영상도 목록에 보이게: 한 번씩 다시 조회해 채움
+  // 미리보기 없는 기존 영상 + 제목이 도메인뿐인 웹 글은 앱 열 때 다시 조회해 채움(잠긴 폴더 제외)
   const thumbTried = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!loaded) return;
+    const lockedSet0 = new Set(lib.locked ?? []);
     const missing = [...lib.favorites, ...lib.history].filter(
-      (it) => !it.thumb && OEMBED.has(it.provider) && !parseVideoUrl(it.url)?.thumb && !thumbTried.current.has(it.key),
+      (it) =>
+        OEMBED.has(it.provider) &&
+        !thumbTried.current.has(it.key) &&
+        !("folder" in it && lockedSet0.has(it.folder)) &&
+        ((!it.thumb && !parseVideoUrl(it.url)?.thumb) || (it.provider === "web" && isWeakTitle(it.title, it.url))),
     );
     if (!missing.length) return;
     let stop = false;
@@ -345,8 +360,9 @@ export default function Browser() {
         thumbTried.current.add(it.key);
         try {
           const r = await fetch(`/api/oembed?url=${encodeURIComponent(it.url)}`);
-          const j = r.ok ? ((await r.json()) as { title?: string | null; thumb?: string | null }) : null;
-          if (j?.thumb || j?.title) setLib((l) => fillTitle(l, it.key, j.title ?? "", j.thumb ?? undefined));
+          const j = r.ok ? ((await r.json()) as { title?: string | null; thumb?: string | null; desc?: string | null }) : null;
+          if (j?.thumb || j?.title || j?.desc)
+            setLib((l) => fillTitle(l, it.key, j.title ?? "", j.thumb ?? undefined, j.desc ?? undefined));
         } catch {
           /* 다음 실행 때 다시 */
         }
@@ -355,7 +371,7 @@ export default function Browser() {
     return () => {
       stop = true;
     };
-  }, [loaded, lib.favorites, lib.history]);
+  }, [loaded, lib.favorites, lib.history, lib.locked]);
 
   // 주소창 ?url= 로 열기 (아이폰 단축어·북마클릿용)
   useEffect(() => {
@@ -408,12 +424,43 @@ export default function Browser() {
       url: cur.video.url,
       title: cur.title,
       thumb: cur.thumb,
+      note: cur.desc ?? "",
       start: cur.video.start,
       folder: folder && folder !== NO_FOLDER ? folder : "",
     });
     setLib(next);
     const added = next.favorites.find((f) => f.key === cur.video.key)!;
     showToast({ msg: `★ 다시 볼 영상에 저장했습니다${added.folder ? ` · 📁 ${added.folder}` : ""}`, action: { label: "폴더·메모", run: () => setEditing(added) } });
+  };
+
+  // ── 콘텐츠 정리: 빈약한 제목·빈 메모·폴더 없는 항목을 메타데이터로 채우는 제안 만들기 ──
+  const cleanupCandidates = lib.favorites.filter(
+    (f) => !(lib.locked ?? []).includes(f.folder) && (isWeakTitle(f.title, f.url) || !f.folder || (f.provider === "web" && !f.note)),
+  );
+  const startCleanup = async () => {
+    const batch = cleanupCandidates.slice(0, 30);
+    setCleanup({ phase: "scanning", done: 0, total: batch.length, remaining: cleanupCandidates.length - batch.length, failed: 0, proposals: [] });
+    const proposals: (CleanupProposal & { oldTitle: string })[] = [];
+    let failed = 0;
+    for (let i = 0; i < batch.length; i++) {
+      const fav = batch[i];
+      let meta: { title?: string | null; desc?: string | null; thumb?: string | null } = {};
+      if (OEMBED.has(fav.provider)) {
+        try {
+          const r = await fetch(`/api/oembed?url=${encodeURIComponent(fav.url)}`);
+          if (r.ok) meta = await r.json();
+          else failed++;
+        } catch {
+          failed++;
+        }
+      }
+      if (isWeakTitle(fav.title, fav.url) && !meta.title) failed++;
+      const proposal = proposeCleanup(lib, fav, meta);
+      if (proposal) proposals.push({ ...proposal, oldTitle: fav.title });
+      setCleanup((c) => (c ? { ...c, done: i + 1, failed, proposals: [...proposals] } : c));
+      if (i + 1 < batch.length) await new Promise((res) => setTimeout(res, 150));
+    }
+    setCleanup((c) => (c ? { ...c, phase: "preview", failed, proposals } : c));
   };
 
   // ── 공유: 아이폰 공유 창(카카오톡·메시지 등). 지원하지 않는 브라우저는 복사 ──
@@ -740,13 +787,13 @@ export default function Browser() {
               </button>
             )}
             <button className="chip add" onClick={newFolder}>＋ 폴더</button>
-            {counts.none > 0 && (
+            {cleanupCandidates.length > 0 && (
               <button
                 className="chip add"
-                onClick={() => setOrganizePlan(planAutoOrganize(lib.favorites, lib.folders, lib.locked ?? []))}
-                title="폴더 없는 영상을 제목으로 분류해 폴더에 넣기"
+                onClick={startCleanup}
+                title="제목·요약을 가져와 채우고 폴더까지 분류하기"
               >
-                🪄 자동 정리
+                🪄 콘텐츠 정리
               </button>
             )}
             {openLocked && (
@@ -1023,7 +1070,7 @@ export default function Browser() {
             <button>로그아웃 (다음에 열 때 비밀번호 다시 입력)</button>
           </form>
           <h3>자동 폴더 정리</h3>
-          <p>새로 저장할 때 폴더를 고르지 않으면 제목·메모의 단어로 폴더를 자동으로 정합니다(음악·뉴스·시사·스포츠·요리·여행·게임·코미디·교육·강의·영화·드라마). 단서가 없으면 폴더 없이 저장되고, 폴더 칩 옆 <b>🪄 자동 정리</b>로 기존 영상도 미리보기 후 정리할 수 있습니다.</p>
+          <p>웹 글 링크는 실제 제목과 요약을 가져와 채우고, 폴더를 고르지 않으면 제목·메모의 단어로 폴더를 자동으로 정합니다(음악·뉴스·시사·스포츠·요리·여행·게임·코미디·IT·개발·교육·강의·영화·드라마). 폴더 칩 옆 <b>🪄 콘텐츠 정리</b>로 기존 항목도 제목·요약·폴더를 미리보기 후 한 번에 정리할 수 있습니다.</p>
           <h3>백업</h3>
           <p>즐겨찾기는 이 기기 브라우저에 저장됩니다. 기기를 옮길 때는 백업 파일로 옮겨 주세요.</p>
           <div className="row">
@@ -1105,41 +1152,60 @@ export default function Browser() {
         />
       )}
 
-      {organizePlan && (
-        <div className="sheetbg" onClick={() => setOrganizePlan(null)}>
-          <div className="sheet" role="dialog" aria-label="자동 정리 미리보기" onClick={(e) => e.stopPropagation()}>
-            <h2>🪄 자동 정리</h2>
-            {organizePlan.assignments.size ? (
+      {cleanup && (
+        <div className="sheetbg" onClick={() => cleanup.phase === "preview" && setCleanup(null)}>
+          <div className="sheet" role="dialog" aria-label="콘텐츠 정리 미리보기" onClick={(e) => e.stopPropagation()}>
+            <h2>🪄 콘텐츠 정리</h2>
+            {cleanup.phase === "scanning" ? (
+              <p className="srcurl">링크 내용을 가져오는 중… {cleanup.done}/{cleanup.total}개 확인했어요.</p>
+            ) : cleanup.proposals.length ? (
               <>
-                <p className="srcurl">폴더 없는 영상 {organizePlan.assignments.size}개를 제목으로 분류해 아래 폴더에 넣습니다. 이미 폴더가 있는 영상은 건드리지 않습니다.</p>
+                <p className="srcurl">
+                  제목 교체 {cleanup.proposals.filter((x) => x.title).length}개 · 요약 채움{" "}
+                  {cleanup.proposals.filter((x) => x.note).length}개 · 폴더 분류{" "}
+                  {cleanup.proposals.filter((x) => x.folder).length}개
+                  {cleanup.failed > 0 && <> · 가져오기 실패 {cleanup.failed}개(그대로 둠)</>}
+                  {cleanup.remaining > 0 && <> · 남은 {cleanup.remaining}개는 다음 정리에서</>}
+                </p>
                 <ul className="caststeps">
-                  {organizePlan.counts.map((c) => (
-                    <li key={c.folder}>📁 {c.folder} — {c.count}개{c.isNew ? " (새 폴더)" : ""}</li>
-                  ))}
+                  {[...cleanup.proposals.reduce((m, x) => (x.folder ? m.set(x.folder, (m.get(x.folder) ?? 0) + 1) : m), new Map<string, number>())].map(
+                    ([f, n]) => (
+                      <li key={f}>📁 {f} — {n}개{lib.folders.includes(f) ? "" : " (새 폴더)"}</li>
+                    ),
+                  )}
                 </ul>
-                {organizePlan.unclassified > 0 && (
-                  <p className="srcurl">제목만으로 분류 못 한 {organizePlan.unclassified}개는 폴더 없이 그대로 둡니다.</p>
-                )}
+                <ul className="caststeps">
+                  {cleanup.proposals.slice(0, 8).map((x) => (
+                    <li key={x.key}>
+                      {x.title ? `${x.oldTitle} → ${x.title}` : x.oldTitle}
+                      {x.folder ? ` · 📁 ${x.folder}` : ""}
+                    </li>
+                  ))}
+                  {cleanup.proposals.length > 8 && <li>… 외 {cleanup.proposals.length - 8}개</li>}
+                </ul>
+                <p className="srcurl">직접 고친 제목·메모·폴더와 잠긴 폴더 항목은 건드리지 않아요.</p>
                 <div className="row">
                   <button
                     className="primary"
                     onClick={() => {
                       const before = lib;
-                      setLib(applyAutoOrganize(lib, organizePlan));
-                      setOrganizePlan(null);
-                      showToast({ msg: `🪄 ${organizePlan.assignments.size}개를 폴더로 정리했습니다`, undo: before });
+                      setLib(applyCleanup(lib, cleanup.proposals));
+                      setCleanup(null);
+                      showToast({ msg: `🪄 ${cleanup.proposals.length}개를 정리했습니다`, undo: before });
                     }}
                   >
                     이대로 정리
                   </button>
-                  <button onClick={() => setOrganizePlan(null)}>취소</button>
+                  <button onClick={() => setCleanup(null)}>취소</button>
                 </div>
               </>
             ) : (
               <>
-                <p className="srcurl">폴더 없는 영상 중 제목으로 분류할 수 있는 게 없습니다. 그대로 둡니다.</p>
+                <p className="srcurl">
+                  정리할 게 없었어요.{cleanup.failed > 0 && ` 가져오기 실패 ${cleanup.failed}개는 그대로 뒀어요.`}
+                </p>
                 <div className="row">
-                  <button onClick={() => setOrganizePlan(null)}>닫기</button>
+                  <button onClick={() => setCleanup(null)}>닫기</button>
                 </div>
               </>
             )}

@@ -1,4 +1,6 @@
-// 서버 전용: 영상 제목 조회(oEmbed)와 단축 주소 풀기. /api/oembed·/api/resolve·/api/save 공용.
+// 서버 전용: 영상 제목 조회(oEmbed), 웹 글 메타데이터, 단축 주소 풀기. /api/oembed·/api/resolve·/api/save 공용.
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { isShortLink, mergeResolved, parseVideoUrl, type Video } from "./video.ts";
 
 const OEMBED: Record<string, string> = {
@@ -7,7 +9,7 @@ const OEMBED: Record<string, string> = {
   dailymotion: "https://www.dailymotion.com/services/oembed?format=json&url=",
 };
 
-export type Meta = { title: string | null; author: string | null; thumb: string | null };
+export type Meta = { title: string | null; author: string | null; thumb: string | null; desc: string | null };
 
 const UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -56,6 +58,121 @@ export function parseOgTags(html: string): PageMeta {
     desc: desc ? desc.slice(0, 300) : null,
     thumb: thumb && /^https:\/\//.test(thumb) ? thumb : null,
   };
+}
+
+/** HTML 메타 태그 → 글 제목·요약·썸네일. og → twitter → <title>/meta description 순 */
+export function parsePageMeta(html: string): PageMeta {
+  const og = parseOgTags(html);
+  const meta = (name: string) => {
+    const re = new RegExp(
+      `<meta[^>]+(?:property|name)=["']${name}["'][^>]*content=["']([^"']*)["']|<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${name}["']`,
+      "i",
+    );
+    const m = html.match(re);
+    const v = m ? decodeEntities(m[1] ?? m[2] ?? "").replace(/\s+/g, " ").trim() : "";
+    return v || null;
+  };
+  const titleTag = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1];
+  const title =
+    meta("og:title") ?? meta("twitter:title") ?? (titleTag ? decodeEntities(titleTag).replace(/\s+/g, " ").trim() || null : null);
+  const desc = meta("og:description") ?? meta("twitter:description") ?? meta("description");
+  const thumb = meta("og:image") ?? meta("twitter:image");
+  return {
+    url: og.url,
+    title: title ? title.slice(0, 300) : null,
+    desc: desc ? desc.slice(0, 500) : null,
+    thumb: thumb && /^https:\/\//.test(thumb) ? thumb : null,
+  };
+}
+
+/** 사설·로컬·예약 IP인지 (SSRF 방어) */
+export function isPrivateIp(ip: string): boolean {
+  const v = isIP(ip);
+  if (v === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return (
+      a === 0 || a === 10 || a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 192 && b === 0) || (a === 198 && b === 51) ||
+      (a === 203 && b === 0) || a >= 224
+    );
+  }
+  if (v === 6) {
+    const s = ip.toLowerCase();
+    if (s === "::1" || s === "::") return true;
+    if (s.startsWith("::ffff:")) return isPrivateIp(s.slice(7));
+    const head = s.split(":")[0];
+    const n = parseInt(head || "0", 16);
+    return (n >= 0xfe80 && n <= 0xfebf) || (n >= 0xfc00 && n <= 0xfdff) || n >= 0xff00 || s.startsWith("2001:db8");
+  }
+  return true;
+}
+
+/** 서버가 대신 열어도 되는 공개 웹 주소인지: http(s), 자격정보·비표준 포트·로컬/사설 주소 차단, DNS 결과까지 검사 */
+export async function isPublicWebUrl(raw: string): Promise<boolean> {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+  if (u.username || u.password) return false;
+  if (u.port && u.port !== "80" && u.port !== "443") return false;
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || !host.includes(".")) return false;
+  if (isIP(host)) return !isPrivateIp(host);
+  try {
+    const addrs = await lookup(host, { all: true });
+    return addrs.length > 0 && addrs.every((a) => !isPrivateIp(a.address));
+  } catch {
+    return false;
+  }
+}
+
+/** 일반 웹 글의 메타데이터. 리디렉션마다 공개 주소인지 다시 검사, 6초·600KB 제한, HTML만 */
+export async function fetchWebMeta(start: string): Promise<PageMeta> {
+  const none = { url: null, title: null, desc: null, thumb: null };
+  let cur = start;
+  try {
+    for (let i = 0; i < 5; i++) {
+      if (!(await isPublicWebUrl(cur))) return none;
+      const r = await fetch(cur, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(6000),
+        headers: { "User-Agent": UA, "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.8", Accept: "text/html,application/xhtml+xml" },
+      });
+      const loc = r.headers.get("location");
+      if (r.status >= 300 && r.status < 400 && loc) {
+        r.body?.cancel().catch(() => {});
+        cur = new URL(loc, cur).href;
+        continue;
+      }
+      if (!r.ok) return none;
+      const ct = r.headers.get("content-type") ?? "";
+      if (ct && !/text\/html|application\/xhtml/i.test(ct)) return none;
+      const reader = r.body?.getReader();
+      let html = "";
+      if (reader) {
+        const dec = new TextDecoder();
+        while (html.length < 600_000) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          html += dec.decode(value, { stream: true });
+          if (/<\/head>/i.test(html)) break;
+        }
+        reader.cancel().catch(() => {});
+      }
+      const m = parsePageMeta(html);
+      return { ...m, url: m.url ?? (cur !== start ? cur : null) };
+    }
+  } catch {
+    /* 실패하면 빈 결과 — 저장 자체는 막지 않음 */
+  }
+  return none;
 }
 
 /** Facebook·Instagram·Threads 페이지의 미리보기 정보(원래 주소·제목·썸네일). 그 두 곳 주소만 받고, 리디렉션도 그 안에서만 따라감 */
@@ -115,11 +232,15 @@ export async function fetchPageMeta(start: string): Promise<PageMeta> {
 
 /** 정해진 oEmbed 주소로만 요청 (임의 주소를 서버가 대신 열지 않음). Facebook·Instagram·Threads는 페이지 미리보기 정보 */
 export async function fetchMeta(v: Video): Promise<Meta> {
-  const none = { title: null, author: null, thumb: null };
+  const none = { title: null, author: null, thumb: null, desc: null };
+  if (v.provider === "web") {
+    const m = await fetchWebMeta(v.url);
+    return { title: m.title, author: null, thumb: m.thumb, desc: m.desc };
+  }
   if (v.provider === "facebook" || v.provider === "instagram" || v.provider === "threads") {
     const m = await fetchPageMeta(v.url);
     // Threads og:title은 "Threads의 ○○(@사용자)님"이라 게시물 글(og:description)이 제목으로 낫다
-    return { title: v.provider === "threads" ? (m.desc ?? m.title) : m.title, author: null, thumb: m.thumb };
+    return { title: v.provider === "threads" ? (m.desc ?? m.title) : m.title, author: null, thumb: m.thumb, desc: m.desc };
   }
   if (!OEMBED[v.provider]) return none;
   try {
@@ -133,6 +254,7 @@ export async function fetchMeta(v: Video): Promise<Meta> {
       title: typeof j.title === "string" ? j.title.slice(0, 300) : null,
       author: typeof j.author_name === "string" ? j.author_name.slice(0, 100) : null,
       thumb: typeof j.thumbnail_url === "string" && j.thumbnail_url.startsWith("https://") ? j.thumbnail_url : null,
+      desc: null,
     };
   } catch {
     return none;

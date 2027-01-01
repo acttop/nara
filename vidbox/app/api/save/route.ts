@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     thumb: meta.thumb ?? v.thumb,
     start: v.start,
     folder: body.folder,
-    note: body.note,
+    note: body.note || (meta.desc ?? ""),
     savedAt: now,
   };
   try {

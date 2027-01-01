@@ -144,3 +144,42 @@ test("예전에 web으로 저장된 Threads 링크는 읽을 때 바로잡음", 
   assert.equal(lib.favorites[1].provider, "web");
   assert.equal(lib.history[0].key, "threads:AbCdEfGh");
 });
+
+import { isWeakTitle, proposeCleanup, applyCleanup } from "./library.ts";
+import { classifyFolder } from "./classify.ts";
+
+test("빈약한 제목 판별: 도메인·숫자/일반 제목만 교체 대상", () => {
+  assert.equal(isWeakTitle("yozm.wishket.com · 4132", "https://yozm.wishket.com/magazine/detail/4132"), true);
+  assert.equal(isWeakTitle("Facebook 릴스", "https://www.facebook.com/share/r/19njG25HVH/"), true);
+  assert.equal(isWeakTitle("내가 고친 제목", "https://yozm.wishket.com/magazine/detail/4132"), false);
+});
+
+test("콘텐츠 정리 제안·적용: 제목/요약/폴더 채우고 사용자 값은 보존", () => {
+  let lib = addFavorite(emptyLibrary(), {
+    key: "web:https://yozm.wishket.com/magazine/detail/4132",
+    provider: "web",
+    url: "https://yozm.wishket.com/magazine/detail/4132",
+    title: "yozm.wishket.com · 4132",
+    start: 0,
+  });
+  const fav = lib.favorites[0];
+  assert.equal(fav.folder, ""); // 단서 없어 분류 안 됨
+  const proposal = proposeCleanup(lib, fav, {
+    title: "에이전트가 코드를 리뷰하면, 동료는 무엇을 리뷰할까?",
+    desc: "AI 에이전트 시대의 코드 리뷰 방식에 대한 글",
+    thumb: null,
+  });
+  assert.ok(proposal);
+  assert.equal(proposal.folder, "IT·개발");
+  lib = applyCleanup(lib, [proposal]);
+  assert.equal(lib.favorites[0].title, "에이전트가 코드를 리뷰하면, 동료는 무엇을 리뷰할까?");
+  assert.match(lib.favorites[0].note, /코드 리뷰/);
+  assert.equal(lib.favorites[0].folder, "IT·개발");
+  // 사용자가 고친 제목·메모는 제안이 와도 덮어쓰지 않음
+  const edited = { ...lib.favorites[0], title: "내 제목", note: "내 메모", folder: "" };
+  const lib2 = { ...lib, favorites: [edited] };
+  const p2 = proposeCleanup(lib2, edited, { title: "다른 제목", desc: "다른 요약", thumb: null });
+  assert.equal(p2?.title, undefined);
+  assert.equal(p2?.note, undefined);
+  assert.equal(classifyFolder({ title: "에이전트가 코드를 리뷰하면" }, [], []), "IT·개발");
+});

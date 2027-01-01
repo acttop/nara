@@ -25,3 +25,33 @@ test("임시 제목은 진짜 제목으로 바뀔 수 있음", () => {
   assert.equal(isPlaceholderTitle("Threads 게시물"), true);
   assert.equal(isPlaceholderTitle("오늘의 요리"), false);
 });
+
+import { parsePageMeta, isPrivateIp, isPublicWebUrl } from "./server-fetch.ts";
+
+test("웹 글 메타데이터: og → twitter → title/meta description 순", () => {
+  const html = `<html><head><title>문서 제목 | 사이트</title>
+<meta name="description" content="메타 설명">
+<meta property="og:title" content="에이전트가 코드를 리뷰하면, 동료는 무엇을 리뷰할까?">
+<meta property="og:description" content="AI 에이전트 시대의 코드 리뷰 이야기">
+<meta property="og:image" content="https://example.com/a.png"></head>`;
+  const m = parsePageMeta(html);
+  assert.equal(m.title, "에이전트가 코드를 리뷰하면, 동료는 무엇을 리뷰할까?");
+  assert.equal(m.desc, "AI 에이전트 시대의 코드 리뷰 이야기");
+  assert.equal(m.thumb, "https://example.com/a.png");
+  const m2 = parsePageMeta(`<title>제목만 있음</title><meta name="twitter:description" content="트위터 설명">`);
+  assert.equal(m2.title, "제목만 있음");
+  assert.equal(m2.desc, "트위터 설명");
+});
+
+test("SSRF 방어: 사설·로컬 주소 차단", async () => {
+  assert.equal(isPrivateIp("127.0.0.1"), true);
+  assert.equal(isPrivateIp("192.168.0.1"), true);
+  assert.equal(isPrivateIp("10.0.0.5"), true);
+  assert.equal(isPrivateIp("::1"), true);
+  assert.equal(isPrivateIp("8.8.8.8"), false);
+  assert.equal(await isPublicWebUrl("http://localhost/admin"), false);
+  assert.equal(await isPublicWebUrl("http://192.168.1.1/"), false);
+  assert.equal(await isPublicWebUrl("https://user:pass@example.com/"), false);
+  assert.equal(await isPublicWebUrl("https://example.com:8080/"), false);
+  assert.equal(await isPublicWebUrl("file:///etc/passwd"), false);
+});

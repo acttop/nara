@@ -1,6 +1,6 @@
 // 즐겨찾기(다시 볼 영상)·최근 본 영상 데이터와 순수 함수. 저장은 화면 쪽에서 localStorage에 한다.
 
-import { parseVideoUrl, type Provider } from "./video.ts";
+import { defaultTitle, parseVideoUrl, type Provider } from "./video.ts";
 import { classifyFolder, planAutoOrganize, type OrganizePlan } from "./classify.ts";
 
 export { planAutoOrganize, type OrganizePlan };
@@ -59,10 +59,14 @@ export function addFavorite(
 ): Library {
   const exist = lib.favorites.find((f) => f.key === item.key);
   if (exist) {
-    return updateFavorite(lib, item.key, {
-      title: isBetterTitle(item.title, exist.title, exist.url) ? item.title : exist.title,
-      thumb: exist.thumb ?? item.thumb,
-    });
+    const title = isBetterTitle(item.title, exist.title, exist.url) ? item.title : exist.title;
+    const note = exist.note || item.note || "";
+    const folder =
+      exist.folder ||
+      (item.folder ?? "").trim() ||
+      classifyFolder({ title, note, provider: exist.provider, url: exist.url }, lib.folders, lib.locked ?? []) ||
+      "";
+    return updateFavorite(lib, item.key, { title, note, folder, thumb: exist.thumb ?? item.thumb });
   }
   // 폴더를 직접 고르지 않았으면 제목·메모로 자동 분류 (못 고르면 폴더 없음)
   const folder =
@@ -89,8 +93,22 @@ export function isPlaceholderTitle(t: string) {
   return /^(Facebook 릴스|Facebook 영상 \S+|Instagram 릴스 \S+|TikTok 영상 \S+|Threads 게시물( \S+)?)$/.test(t);
 }
 
+/**
+ * 제목이 빈약해 실제 제목으로 교체해도 되는 상태인지.
+ * 판별: 주소 그대로, "Facebook 릴스" 같은 일반 제목, 주소에서 자동 생성한 기본 제목
+ * (예: "yozm.wishket.com · 4132"), 도메인·숫자 형태. 사용자가 직접 고친 제목은
+ * 이 형태들과 달라서 건드리지 않는다(기본 제목과 똑같이 고친 경우는 구분 불가).
+ */
+export function isWeakTitle(title: string, url: string): boolean {
+  const t = (title ?? "").trim();
+  if (!t || t === url || isPlaceholderTitle(t)) return true;
+  const v = parseVideoUrl(url);
+  if (v && t === defaultTitle(v)) return true;
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+\s*·\s*\S+$/i.test(t) || /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(t);
+}
+
 function isBetterTitle(next: string, prev: string, url: string) {
-  return !!next && next !== url && !isPlaceholderTitle(next) && (prev === url || !prev || isPlaceholderTitle(prev));
+  return !!next && next !== url && !isPlaceholderTitle(next) && !isWeakTitle(next, url) && isWeakTitle(prev, url);
 }
 
 export function removeFavorite(lib: Library, key: string): Library {
@@ -172,18 +190,84 @@ export function recordPlay(lib: Library, item: Omit<HistoryItem, "at">, now = Da
   };
 }
 
-/** 나중에 제목을 알게 되면(oEmbed) 기록·즐겨찾기 제목을 채운다. 사용자가 고친 제목은 건드리지 않음. */
-export function fillTitle(lib: Library, key: string, title: string, thumb?: string): Library {
-  if (!title) return lib;
+/**
+ * 나중에 제목·요약을 알게 되면(oEmbed·웹 메타데이터) 기록·즐겨찾기를 채운다.
+ * 사용자가 고친 제목·메모·폴더는 건드리지 않고, 폴더 없는 항목만 새 제목·메모로 분류한다.
+ * 잠긴 폴더 항목은 제외한다.
+ */
+export function fillTitle(lib: Library, key: string, title: string, thumb?: string, desc?: string): Library {
+  if (!title && !thumb && !desc) return lib;
+  const locked = new Set(lib.locked ?? []);
+  let folders = lib.folders;
+  const favorites = lib.favorites.map((f) => {
+    if (f.key !== key || locked.has(f.folder)) return f;
+    const nextTitle = title && isBetterTitle(title, f.title, f.url) ? title : f.title;
+    const note = f.note || (desc ?? "").slice(0, 500);
+    let folder = f.folder;
+    if (!folder) {
+      folder = classifyFolder({ title: nextTitle, note, provider: f.provider, url: f.url }, folders, lib.locked ?? []) || "";
+      if (folder && !folders.includes(folder)) folders = [...folders, folder];
+    }
+    return { ...f, title: nextTitle, note, folder, thumb: f.thumb ?? thumb };
+  });
   return {
     ...lib,
+    folders,
     history: lib.history.map((h) =>
-      h.key === key ? { ...h, title: isBetterTitle(title, h.title, h.url) ? title : h.title, thumb: h.thumb ?? thumb } : h,
+      h.key === key ? { ...h, title: title && isBetterTitle(title, h.title, h.url) ? title : h.title, thumb: h.thumb ?? thumb } : h,
     ),
-    favorites: lib.favorites.map((f) =>
-      f.key === key ? { ...f, title: isBetterTitle(title, f.title, f.url) ? title : f.title, thumb: f.thumb ?? thumb } : f,
-    ),
+    favorites,
   };
+}
+
+/** 콘텐츠 정리 제안 하나. 없는 필드는 바꾸지 않음 */
+export type CleanupProposal = { key: string; title?: string; note?: string; folder?: string; thumb?: string };
+
+/**
+ * 메타데이터 하나로 정리 제안을 만든다. 바꿀 게 없으면 null.
+ * 제목은 빈약할 때만, 메모는 비어 있을 때만, 폴더는 없을 때만(분류 결과) 제안한다.
+ */
+export function proposeCleanup(
+  lib: Library,
+  fav: Favorite,
+  meta: { title?: string | null; desc?: string | null; thumb?: string | null },
+): CleanupProposal | null {
+  if ((lib.locked ?? []).includes(fav.folder)) return null;
+  const title = meta.title && isBetterTitle(meta.title, fav.title, fav.url) ? meta.title : undefined;
+  const note = !fav.note && meta.desc ? meta.desc.slice(0, 500) : undefined;
+  const thumb = !fav.thumb && meta.thumb ? meta.thumb : undefined;
+  let folder: string | undefined;
+  if (!fav.folder) {
+    folder =
+      classifyFolder(
+        { title: title ?? fav.title, note: note ?? fav.note, provider: fav.provider, url: fav.url },
+        lib.folders,
+        lib.locked ?? [],
+      ) ?? undefined;
+  }
+  if (!title && !note && !thumb && !folder) return null;
+  return { key: fav.key, title, note, folder, thumb };
+}
+
+/** 콘텐츠 정리 제안 적용. 적용 시점에도 사용자가 고친 값(제목·메모·폴더)은 다시 검사해 덮어쓰지 않는다. */
+export function applyCleanup(lib: Library, proposals: CleanupProposal[]): Library {
+  if (!proposals.length) return lib;
+  const byKey = new Map(proposals.map((p) => [p.key, p]));
+  const locked = new Set(lib.locked ?? []);
+  const folders = [...lib.folders];
+  const favorites = lib.favorites.map((f) => {
+    const p = byKey.get(f.key);
+    if (!p || locked.has(f.folder)) return f;
+    const title = p.title && isBetterTitle(p.title, f.title, f.url) ? p.title : f.title;
+    const note = f.note || p.note || "";
+    let folder = f.folder;
+    if (!folder && p.folder && !locked.has(p.folder)) {
+      folder = p.folder;
+      if (!folders.includes(folder)) folders.push(folder);
+    }
+    return { ...f, title, note, folder, thumb: f.thumb ?? p.thumb };
+  });
+  return { ...lib, folders, favorites };
 }
 
 export function clearHistory(lib: Library): Library {
