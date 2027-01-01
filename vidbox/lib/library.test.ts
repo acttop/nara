@@ -183,3 +183,30 @@ test("콘텐츠 정리 제안·적용: 제목/요약/폴더 채우고 사용자 
   assert.equal(p2?.note, undefined);
   assert.equal(classifyFolder({ title: "에이전트가 코드를 리뷰하면" }, [], []), "IT·개발");
 });
+
+test("선택 정리: 제안에 든 항목만 바뀌고 선택 안 한 항목은 그대로", () => {
+  let lib = addFavorite(emptyLibrary(), {
+    key: "web:https://example.com/a",
+    provider: "web",
+    url: "https://example.com/a",
+    title: "example.com · 1",
+    start: 0,
+  });
+  lib = addFavorite(lib, {
+    key: "web:https://example.com/b",
+    provider: "web",
+    url: "https://example.com/b",
+    title: "example.com · 2",
+    start: 0,
+  });
+  const picked = lib.favorites.find((f) => f.key.endsWith("/a"))!;
+  const proposal = proposeCleanup(lib, picked, { title: "양배추 토스트 레시피", desc: "빠르게 만드는 법", thumb: null });
+  assert.ok(proposal);
+  const next = applyCleanup(lib, [proposal]);
+  const a = next.favorites.find((f) => f.key.endsWith("/a"))!;
+  const b = next.favorites.find((f) => f.key.endsWith("/b"))!;
+  assert.equal(a.title, "양배추 토스트 레시피");
+  assert.equal(b.title, "example.com · 2");
+  assert.equal(b.note, "");
+  assert.equal(b.folder, "");
+});

@@ -84,6 +84,7 @@ export default function Browser() {
     remaining: number;
     failed: number;
     proposals: (CleanupProposal & { oldTitle: string })[];
+    selectedOnly?: boolean;
   } | null>(null);
   // 일괄 선택 모드: 고른 영상들을 한 번에 폴더 지정/삭제
   const [selecting, setSelecting] = useState(false);
@@ -437,9 +438,9 @@ export default function Browser() {
   const cleanupCandidates = lib.favorites.filter(
     (f) => !(lib.locked ?? []).includes(f.folder) && (isWeakTitle(f.title, f.url) || !f.folder || (f.provider === "web" && !f.note)),
   );
-  const startCleanup = async () => {
-    const batch = cleanupCandidates.slice(0, 30);
-    setCleanup({ phase: "scanning", done: 0, total: batch.length, remaining: cleanupCandidates.length - batch.length, failed: 0, proposals: [] });
+  const startCleanup = async (targets: Favorite[] = cleanupCandidates, selectedOnly = false) => {
+    const batch = targets.slice(0, 30);
+    setCleanup({ phase: "scanning", done: 0, total: batch.length, remaining: targets.length - batch.length, failed: 0, proposals: [], selectedOnly });
     const proposals: (CleanupProposal & { oldTitle: string })[] = [];
     let failed = 0;
     for (let i = 0; i < batch.length; i++) {
@@ -461,6 +462,15 @@ export default function Browser() {
       if (i + 1 < batch.length) await new Promise((res) => setTimeout(res, 150));
     }
     setCleanup((c) => (c ? { ...c, phase: "preview", failed, proposals } : c));
+  };
+
+  const startSelectedCleanup = () => {
+    const targets = lib.favorites.filter((f) => picked.has(f.key) && !(lib.locked ?? []).includes(f.folder));
+    if (!targets.length) {
+      showToast({ msg: "잠긴 폴더 항목은 정리할 수 없어요" });
+      return;
+    }
+    void startCleanup(targets, true);
   };
 
   // ── 공유: 아이폰 공유 창(카카오톡·메시지 등). 지원하지 않는 브라우저는 복사 ──
@@ -790,7 +800,7 @@ export default function Browser() {
             {cleanupCandidates.length > 0 && (
               <button
                 className="chip add"
-                onClick={startCleanup}
+                onClick={() => void startCleanup()}
                 title="제목·요약을 가져와 채우고 폴더까지 분류하기"
               >
                 🪄 콘텐츠 정리
@@ -860,6 +870,9 @@ export default function Browser() {
                 ))}
                 <option value="__new">＋ 새 폴더…</option>
               </select>
+              <button onClick={startSelectedCleanup} disabled={!picked.size} title="선택한 항목만 제목·요약·폴더 정리">
+                🪄 선택 정리
+              </button>
               <button className="bulkdel" onClick={bulkDelete} disabled={!picked.size}>
                 🗑 삭제
               </button>
@@ -1190,6 +1203,7 @@ export default function Browser() {
                     onClick={() => {
                       const before = lib;
                       setLib(applyCleanup(lib, cleanup.proposals));
+                      if (cleanup.selectedOnly) exitSelecting();
                       setCleanup(null);
                       showToast({ msg: `🪄 ${cleanup.proposals.length}개를 정리했습니다`, undo: before });
                     }}
@@ -1626,7 +1640,7 @@ function EditSheet({
         </label>
         <label>
           메모
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="예: 7분부터 양념 비율" />
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} placeholder="예: 7분부터 양념 비율" />
         </label>
         <p className="srcurl">{fav.url}</p>
         <div className="row">
