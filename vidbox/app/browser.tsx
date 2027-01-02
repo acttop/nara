@@ -18,6 +18,7 @@ import {
   type Video,
 } from "@/lib/video";
 import type { InboxItem } from "@/lib/inbox";
+import { classifyFolder } from "@/lib/classify";
 import { clearFaceId, faceIdReadyNow, faceIdSupported, faceIdTicket, prefetchChallenge, registerFaceId, unlockWithFaceId } from "@/lib/faceid-client";
 import {
   addFavorite,
@@ -1555,6 +1556,51 @@ function EditSheet({
   const [newFolder, setNewFolder] = useState(fav.folder);
   const [note, setNote] = useState(fav.note);
   const [start, setStart] = useState(fav.start ? formatTime(fav.start) : "");
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeMsg, setAnalyzeMsg] = useState("");
+
+  // 링크 내용을 분석해 제목·메모·폴더 제안값을 폼에 채운다. 저장은 사용자가 확정.
+  const analyze = async () => {
+    setAnalyzing(true);
+    setAnalyzeMsg("");
+    try {
+      const r = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: fav.url }),
+      });
+      const j = (await r.json()) as {
+        ok?: boolean;
+        error?: string;
+        title?: string;
+        note?: string;
+        translated?: boolean;
+      };
+      if (!j.ok || !j.title) {
+        setAnalyzeMsg(j.error ?? "링크 내용을 가져오지 못했어요. 기존 값을 유지합니다.");
+        return;
+      }
+      setTitle(j.title);
+      if (j.note) setNote(j.note);
+      const suggested = classifyFolder({ title: j.title, note: j.note ?? "" }, folders, [...locked]);
+      if (suggested) {
+        if (folders.includes(suggested)) {
+          setAdding(false);
+          setFolder(suggested);
+        } else {
+          setAdding(true);
+          setNewFolder(suggested);
+        }
+      }
+      setAnalyzeMsg(
+        `제안값을 채웠어요${j.translated ? " (한국어로 번역함)" : ""}${suggested ? ` · 폴더: ${suggested}` : ""}. 확인 후 저장하세요.`,
+      );
+    } catch {
+      setAnalyzeMsg("링크 내용을 가져오지 못했어요. 기존 값을 유지합니다.");
+    } finally {
+      setAnalyzing(false);
+    }
+  };
   return (
     <div className="sheetbg" onClick={onClose}>
       <form
@@ -1571,6 +1617,10 @@ function EditSheet({
         }}
       >
         <h2>다시 볼 영상 편집</h2>
+        <button type="button" onClick={() => void analyze()} disabled={analyzing}>
+          {analyzing ? "🔍 분석 중…" : "🔍 링크 분석해서 정리"}
+        </button>
+        {analyzeMsg && <p className="srcurl" role="status">{analyzeMsg}</p>}
         <label>
           제목
           <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
