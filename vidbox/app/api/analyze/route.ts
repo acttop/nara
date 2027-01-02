@@ -18,6 +18,13 @@ export async function POST(req: Request) {
   const v = parseVideoUrl(url);
   if (!v) return NextResponse.json({ ok: false, error: "주소를 알아볼 수 없어요" });
   const meta = await fetchMeta(v);
+  if (meta.avail.state === "unavailable") {
+    return NextResponse.json({
+      ok: false,
+      unavailable: true,
+      error: `이용할 수 없는 콘텐츠예요. ${meta.avail.reason}. 기존 값을 유지합니다.`,
+    });
+  }
   if (!meta.title && !meta.desc) {
     return NextResponse.json({ ok: false, error: "링크 내용을 가져오지 못했어요. 기존 값을 유지합니다." });
   }

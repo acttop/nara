@@ -2,6 +2,9 @@
 
 import { defaultTitle, parseVideoUrl, type Provider } from "./video.ts";
 import { classifyFolder, planAutoOrganize, type OrganizePlan } from "./classify.ts";
+import type { UnavailableMark } from "./availability.ts";
+
+export type { UnavailableMark };
 
 export { planAutoOrganize, type OrganizePlan };
 
@@ -21,6 +24,8 @@ export type Favorite = {
   playCount: number;
   /** 세로(9:16) 화면으로 볼지. 없으면 주소로 판단 (릴스·쇼츠는 세로) */
   vertical?: boolean;
+  /** 이용 불가(삭제·비공개·링크 죽음)로 확인된 표시. 없으면 정상이거나 미확인 */
+  unavail?: UnavailableMark;
 };
 
 export type HistoryItem = {
@@ -122,6 +127,24 @@ export function removeFavorites(lib: Library, keys: Iterable<string>): Library {
   return { ...lib, favorites: lib.favorites.filter((f) => !set.has(f.key)) };
 }
 
+/** 이용 불가 표시를 붙이거나(mark) 지운다(null). 잠긴 폴더 항목은 건드리지 않는다. */
+export function markAvailability(lib: Library, marks: Map<string, UnavailableMark | null>): Library {
+  if (!marks.size) return lib;
+  const locked = new Set(lib.locked ?? []);
+  return {
+    ...lib,
+    favorites: lib.favorites.map((f) => {
+      if (!marks.has(f.key) || locked.has(f.folder)) return f;
+      const mark = marks.get(f.key);
+      if (!mark) {
+        const { unavail: _drop, ...rest } = f;
+        return rest;
+      }
+      return { ...f, unavail: mark };
+    }),
+  };
+}
+
 /** 선택한 영상들을 한 번에 폴더 지정("" = 폴더 없음). 없는 폴더면 새로 만든다. */
 export function setFavoritesFolder(lib: Library, keys: Iterable<string>, folder: string): Library {
   const set = new Set(keys);
@@ -208,7 +231,9 @@ export function fillTitle(lib: Library, key: string, title: string, thumb?: stri
       folder = classifyFolder({ title: nextTitle, note, provider: f.provider, url: f.url }, folders, lib.locked ?? []) || "";
       if (folder && !folders.includes(folder)) folders = [...folders, folder];
     }
-    return { ...f, title: nextTitle, note, folder, thumb: f.thumb ?? thumb };
+    // 제목을 실제로 받아 왔으면 다시 이용 가능한 것이므로 이용 불가 표시를 지운다
+    const base = title ? { ...f, unavail: undefined } : f;
+    return { ...base, title: nextTitle, note, folder, thumb: f.thumb ?? thumb };
   });
   return {
     ...lib,
@@ -232,7 +257,7 @@ export function proposeCleanup(
   fav: Favorite,
   meta: { title?: string | null; desc?: string | null; thumb?: string | null },
 ): CleanupProposal | null {
-  if ((lib.locked ?? []).includes(fav.folder)) return null;
+  if ((lib.locked ?? []).includes(fav.folder) || fav.unavail) return null;
   const title = meta.title && isBetterTitle(meta.title, fav.title, fav.url) ? meta.title : undefined;
   const note = !fav.note && meta.desc ? meta.desc.slice(0, 500) : undefined;
   const thumb = !fav.thumb && meta.thumb ? meta.thumb : undefined;
@@ -342,6 +367,14 @@ export function normalizeLibrary(data: unknown): Library {
         lastPlayedAt: num(x.lastPlayedAt),
         playCount: Math.max(0, Math.floor(num(x.playCount))),
         ...(typeof x.vertical === "boolean" ? { vertical: x.vertical } : {}),
+        ...(x.unavail && typeof x.unavail === "object" && str((x.unavail as Record<string, unknown>).reason, 200)
+          ? {
+              unavail: {
+                reason: str((x.unavail as Record<string, unknown>).reason, 200),
+                checkedAt: num((x.unavail as Record<string, unknown>).checkedAt),
+              },
+            }
+          : {}),
       });
     }
   }

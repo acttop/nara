@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 export async function GET(req: Request) {
   const v = parseVideoUrl(new URL(req.url).searchParams.get("url") ?? "");
-  if (!v) return NextResponse.json({ title: null, desc: null, thumb: null });
+  if (!v) return NextResponse.json({ title: null, desc: null, thumb: null, avail: { state: "unknown", reason: "" } });
   const m = await fetchMeta(v);
   return NextResponse.json(m, m.title ? { headers: { "Cache-Control": "public, max-age=86400" } } : undefined);
 }

@@ -19,6 +19,7 @@ import {
 } from "@/lib/video";
 import type { InboxItem } from "@/lib/inbox";
 import { classifyFolder } from "@/lib/classify";
+import { canCheckAvailability, type Availability } from "@/lib/availability";
 import { clearFaceId, faceIdReadyNow, faceIdSupported, faceIdTicket, prefetchChallenge, registerFaceId, unlockWithFaceId } from "@/lib/faceid-client";
 import {
   addFavorite,
@@ -34,6 +35,7 @@ import {
   isPlaceholderTitle,
   filterFavorites,
   type Library,
+  markAvailability,
   mergeLibrary,
   NO_FOLDER,
   normalizeLibrary,
@@ -86,6 +88,14 @@ export default function Browser() {
     failed: number;
     proposals: (CleanupProposal & { oldTitle: string })[];
     selectedOnly?: boolean;
+  } | null>(null);
+  // 이용 불가 확인: 죽은 링크 점검 결과 미리보기
+  const [availCheck, setAvailCheck] = useState<{
+    phase: "scanning" | "preview";
+    done: number;
+    total: number;
+    remaining: number;
+    results: { fav: Favorite; avail: Availability }[];
   } | null>(null);
   // 일괄 선택 모드: 고른 영상들을 한 번에 폴더 지정/삭제
   const [selecting, setSelecting] = useState(false);
@@ -224,7 +234,15 @@ export default function Browser() {
     if (OEMBED.has(video.provider)) {
       fetch(`/api/oembed?url=${encodeURIComponent(video.url)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((j: { title?: string | null; thumb?: string | null; desc?: string | null } | null) => {
+        .then((j: { title?: string | null; thumb?: string | null; desc?: string | null; avail?: Availability } | null) => {
+          if (j?.avail?.state === "unavailable") {
+            setLib((l) =>
+              l.favorites.some((f) => f.key === video.key)
+                ? markAvailability(l, new Map([[video.key, { reason: j.avail!.reason, checkedAt: Date.now() }]]))
+                : l,
+            );
+            showToast({ msg: `🚫 이용할 수 없는 콘텐츠예요. ${j.avail.reason}` });
+          }
           if (!j?.title && !j?.thumb && !j?.desc) return;
           const t = j.title ?? "";
           const th = j.thumb ?? undefined;
@@ -242,7 +260,7 @@ export default function Browser() {
         })
         .catch(() => {});
     }
-  }, []);
+  }, [showToast]);
 
   const openInput = useCallback(
     (text: string) => {
@@ -437,7 +455,10 @@ export default function Browser() {
 
   // ── 콘텐츠 정리: 빈약한 제목·빈 메모·폴더 없는 항목을 메타데이터로 채우는 제안 만들기 ──
   const cleanupCandidates = lib.favorites.filter(
-    (f) => !(lib.locked ?? []).includes(f.folder) && (isWeakTitle(f.title, f.url) || !f.folder || (f.provider === "web" && !f.note)),
+    (f) =>
+      !(lib.locked ?? []).includes(f.folder) &&
+      !f.unavail &&
+      (isWeakTitle(f.title, f.url) || !f.folder || (f.provider === "web" && !f.note)),
   );
   const startCleanup = async (targets: Favorite[] = cleanupCandidates, selectedOnly = false) => {
     const batch = targets.slice(0, 30);
@@ -466,12 +487,78 @@ export default function Browser() {
   };
 
   const startSelectedCleanup = () => {
-    const targets = lib.favorites.filter((f) => picked.has(f.key) && !(lib.locked ?? []).includes(f.folder));
+    const pickedFavs = lib.favorites.filter((f) => picked.has(f.key) && !(lib.locked ?? []).includes(f.folder));
+    const targets = pickedFavs.filter((f) => !f.unavail);
     if (!targets.length) {
-      showToast({ msg: "잠긴 폴더 항목은 정리할 수 없어요" });
+      showToast({
+        msg: pickedFavs.length
+          ? "선택한 항목이 모두 이용 불가로 표시돼 있어 정리에서 제외했어요"
+          : "잠긴 폴더 항목은 정리할 수 없어요",
+      });
       return;
     }
+    if (targets.length < pickedFavs.length)
+      showToast({ msg: `이용 불가 ${pickedFavs.length - targets.length}개는 정리에서 제외했어요` });
     void startCleanup(targets, true);
+  };
+
+  // ── 이용 불가 확인: 확실한 경우만 표시, 애매하면 확인 불가로 두고 건드리지 않음 ──
+  const startAvailCheck = async () => {
+    const all = lib.favorites.filter((f) => !(lib.locked ?? []).includes(f.folder));
+    // 아직 표시 없는 항목 먼저, 이미 표시된 항목은 다시 살아났는지 뒤에 확인
+    const ordered = [...all.filter((f) => !f.unavail), ...all.filter((f) => f.unavail)];
+    const batch = ordered.slice(0, 30);
+    setAvailCheck({ phase: "scanning", done: 0, total: batch.length, remaining: ordered.length - batch.length, results: [] });
+    const results: { fav: Favorite; avail: Availability }[] = [];
+    for (let i = 0; i < batch.length; i++) {
+      const fav = batch[i];
+      let avail: Availability = { state: "unknown", reason: "확인하지 못했어요" };
+      if (canCheckAvailability(fav.provider)) {
+        try {
+          const r = await fetch("/api/check", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: fav.url }),
+          });
+          if (r.ok) avail = (await r.json()) as Availability;
+        } catch {
+          /* 확인 불가로 둠 */
+        }
+      } else {
+        avail = { state: "unknown", reason: "이 플랫폼은 서버에서 확인할 수 없어요" };
+      }
+      results.push({ fav, avail });
+      setAvailCheck((c) => (c ? { ...c, done: i + 1, results: [...results] } : c));
+      if (i + 1 < batch.length) await new Promise((res) => setTimeout(res, 150));
+    }
+    setAvailCheck((c) => (c ? { ...c, phase: "preview", results } : c));
+  };
+
+  const applyAvailMarks = (alsoDelete: boolean) => {
+    if (!availCheck) return;
+    const now = Date.now();
+    const marks = new Map<string, { reason: string; checkedAt: number } | null>();
+    const dead: string[] = [];
+    for (const { fav, avail } of availCheck.results) {
+      if (avail.state === "unavailable") {
+        marks.set(fav.key, { reason: avail.reason, checkedAt: now });
+        dead.push(fav.key);
+      } else if (avail.state === "ok" && fav.unavail) {
+        marks.set(fav.key, null); // 다시 이용 가능해짐
+      }
+    }
+    if (alsoDelete && dead.length && !window.confirm(`이용 불가 ${dead.length}개를 삭제할까요? 되돌리기로 복원할 수 있어요.`)) return;
+    const before = lib;
+    let next = markAvailability(lib, marks);
+    if (alsoDelete) next = removeFavorites(next, dead);
+    setLib(next);
+    setAvailCheck(null);
+    showToast({
+      msg: alsoDelete
+        ? `🚫 이용 불가 ${dead.length}개를 삭제했습니다`
+        : `🚫 이용 불가 ${dead.length}개에 표시했습니다`,
+      undo: before,
+    });
   };
 
   // ── 공유: 아이폰 공유 창(카카오톡·메시지 등). 지원하지 않는 브라우저는 복사 ──
@@ -798,6 +885,15 @@ export default function Browser() {
               </button>
             )}
             <button className="chip add" onClick={newFolder}>＋ 폴더</button>
+            {vis.favorites.length > 0 && (
+              <button
+                className="chip add"
+                onClick={() => void startAvailCheck()}
+                title="삭제·비공개·죽은 링크가 확실한 항목만 찾아 표시하기"
+              >
+                🔎 이용 불가 확인
+              </button>
+            )}
             {cleanupCandidates.length > 0 && (
               <button
                 className="chip add"
@@ -871,6 +967,14 @@ export default function Browser() {
                 ))}
                 <option value="__new">＋ 새 폴더…</option>
               </select>
+              {shown.some((f) => f.unavail) && (
+                <button
+                  onClick={() => setPicked(new Set(shown.filter((f) => f.unavail).map((f) => f.key)))}
+                  title="이용 불가로 표시된 항목만 선택"
+                >
+                  🚫 이용 불가만
+                </button>
+              )}
               <button onClick={startSelectedCleanup} disabled={!picked.size} title="선택한 항목만 제목·요약·폴더 정리">
                 🪄 선택 정리
               </button>
@@ -891,7 +995,7 @@ export default function Browser() {
               {shown.map((f) => (
                 <li
                   key={f.key}
-                  className={`card${cur?.video.key === f.key ? " playing" : ""}${selecting && picked.has(f.key) ? " picked" : ""}`}
+                  className={`card${cur?.video.key === f.key ? " playing" : ""}${selecting && picked.has(f.key) ? " picked" : ""}${f.unavail ? " unavailable" : ""}`}
                 >
                   <button
                     className="cardmain"
@@ -899,7 +1003,17 @@ export default function Browser() {
                     onClick={() => {
                       if (selecting) return togglePick(f.key);
                       const pv = parseVideoUrl(f.url);
-                      if (pv) play(f.vertical === undefined ? pv : { ...pv, vertical: f.vertical }, { title: f.title, thumb: f.thumb, start: f.start });
+                      if (!pv) return;
+                      const go = () =>
+                        play(f.vertical === undefined ? pv : { ...pv, vertical: f.vertical }, { title: f.title, thumb: f.thumb, start: f.start });
+                      if (f.unavail) {
+                        showToast({
+                          msg: `🚫 이용 불가로 표시된 콘텐츠예요. ${f.unavail.reason}`,
+                          action: { label: "그래도 재생", run: go },
+                        });
+                        return;
+                      }
+                      go();
                     }}
                   >
                     {selecting && <span className={picked.has(f.key) ? "check on" : "check"} aria-hidden>{picked.has(f.key) ? "✓" : ""}</span>}
@@ -907,11 +1021,13 @@ export default function Browser() {
                     <span className="ctext">
                       <span className="ctitle">{f.title}</span>
                       <span className="cmeta">
+                        {f.unavail && <span className="unavailbadge">🚫 이용 불가</span>}
                         {PROVIDER_LABEL[f.provider]}
                         {f.folder && ` · 📁 ${f.folder}`}
                         {f.start > 0 && ` · ${formatTime(f.start)}부터`}
                         {f.playCount > 0 && ` · ${f.playCount}회`}
                       </span>
+                      {f.unavail && <span className="cnote">{f.unavail.reason}</span>}
                       {f.note && <span className="cnote">{f.note}</span>}
                     </span>
                   </button>
@@ -1085,6 +1201,13 @@ export default function Browser() {
           </form>
           <h3>자동 폴더 정리</h3>
           <p>웹 글 링크는 실제 제목과 요약을 가져와 채우고, 폴더를 고르지 않으면 제목·메모의 단어로 폴더를 자동으로 정합니다(음악·뉴스·시사·스포츠·요리·여행·게임·코미디·IT·개발·교육·강의·영화·드라마). 폴더 칩 옆 <b>🪄 콘텐츠 정리</b>로 기존 항목도 제목·요약·폴더를 미리보기 후 한 번에 정리할 수 있습니다.</p>
+          <h3>이용 불가 확인</h3>
+          <p>
+            폴더 칩 옆 <b>🔎 이용 불가 확인</b>으로 삭제·비공개·죽은 링크를 점검할 수 있습니다. 확실한 경우만
+            🚫 이용 불가로 표시하고 흐리게 보여 주며, 콘텐츠 정리 대상에서 제외합니다. Facebook·Instagram·Threads 등은
+            정상이어도 서버에서 확인할 수 없어 판정하지 않습니다. 자동 삭제는 하지 않고, 삭제는 미리보기에서 확인한 뒤에만
+            하며 되돌릴 수 있습니다.
+          </p>
           <h3>백업</h3>
           <p>즐겨찾기는 이 기기 브라우저에 저장됩니다. 기기를 옮길 때는 백업 파일로 옮겨 주세요.</p>
           <div className="row">
@@ -1222,6 +1345,62 @@ export default function Browser() {
                 <div className="row">
                   <button onClick={() => setCleanup(null)}>닫기</button>
                 </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {availCheck && (
+        <div className="sheetbg" onClick={() => availCheck.phase === "preview" && setAvailCheck(null)}>
+          <div className="sheet" role="dialog" aria-label="이용 불가 확인 결과" onClick={(e) => e.stopPropagation()}>
+            <h2>🔎 이용 불가 확인</h2>
+            {availCheck.phase === "scanning" ? (
+              <p className="srcurl">링크를 확인하는 중… {availCheck.done}/{availCheck.total}개 확인했어요.</p>
+            ) : (
+              <>
+                {(() => {
+                  const dead = availCheck.results.filter((x) => x.avail.state === "unavailable");
+                  const revived = availCheck.results.filter((x) => x.avail.state === "ok" && x.fav.unavail);
+                  const unknown = availCheck.results.filter((x) => x.avail.state === "unknown");
+                  return (
+                    <>
+                      <p className="srcurl">
+                        이용 불가 {dead.length}개 · 정상 {availCheck.results.filter((x) => x.avail.state === "ok").length}개 ·
+                        확인 불가 {unknown.length}개(그대로 둠)
+                        {revived.length > 0 && <> · 다시 이용 가능 {revived.length}개(표시 해제)</>}
+                        {availCheck.remaining > 0 && <> · 남은 {availCheck.remaining}개는 다음 확인에서</>}
+                      </p>
+                      {dead.length > 0 && (
+                        <ul className="caststeps">
+                          {dead.slice(0, 8).map((x) => (
+                            <li key={x.fav.key}>🚫 {x.fav.title} — {x.avail.reason}</li>
+                          ))}
+                          {dead.length > 8 && <li>… 외 {dead.length - 8}개</li>}
+                        </ul>
+                      )}
+                      <p className="srcurl">
+                        Facebook·Instagram·Threads 등은 정상이어도 서버에서 확인할 수 없어 이용 불가로 판정하지 않아요.
+                        자동으로 지우지 않으니, 표시만 하거나 확인 후 삭제하세요.
+                      </p>
+                      <div className="row">
+                        {dead.length > 0 || revived.length > 0 ? (
+                          <>
+                            <button className="primary" onClick={() => applyAvailMarks(false)}>
+                              이용 불가 표시하기
+                            </button>
+                            {dead.length > 0 && (
+                              <button className="danger" onClick={() => applyAvailMarks(true)}>
+                                표시하고 삭제
+                              </button>
+                            )}
+                          </>
+                        ) : null}
+                        <button onClick={() => setAvailCheck(null)}>닫기</button>
+                      </div>
+                    </>
+                  );
+                })()}
               </>
             )}
           </div>
@@ -1617,6 +1796,11 @@ function EditSheet({
         }}
       >
         <h2>다시 볼 영상 편집</h2>
+        {fav.unavail && (
+          <p className="srcurl" role="status">
+            🚫 이용 불가로 표시된 콘텐츠예요. {fav.unavail.reason} 링크 분석·콘텐츠 정리 대상에서 제외됩니다.
+          </p>
+        )}
         <button type="button" onClick={() => void analyze()} disabled={analyzing}>
           {analyzing ? "🔍 분석 중…" : "🔍 링크 분석해서 정리"}
         </button>

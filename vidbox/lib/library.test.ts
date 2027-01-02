@@ -210,3 +210,19 @@ test("선택 정리: 제안에 든 항목만 바뀌고 선택 안 한 항목은 
   assert.equal(b.note, "");
   assert.equal(b.folder, "");
 });
+
+import { markAvailability } from "./library.ts";
+
+test("이용 불가 표시·해제·백업 유지, 정리 제안 제외", () => {
+  let lib = addFavorite(emptyLibrary(), { ...yt, title: "김치찌개", folder: "" }, 1000);
+  lib = markAvailability(lib, new Map([[yt.key, { reason: "삭제됐어요", checkedAt: 2000 }]]));
+  assert.equal(lib.favorites[0].unavail?.reason, "삭제됐어요");
+  // 이용 불가 항목은 콘텐츠 정리 제안 대상이 아님
+  assert.equal(proposeCleanup(lib, lib.favorites[0], { title: "새 제목", desc: "요약" }), null);
+  // 백업 왕복에서도 표시 유지
+  const restored = normalizeLibrary(JSON.parse(JSON.stringify(lib)));
+  assert.equal(restored.favorites[0].unavail?.checkedAt, 2000);
+  // 다시 살아나면 표시 해제
+  lib = markAvailability(lib, new Map([[yt.key, null]]));
+  assert.equal(lib.favorites[0].unavail, undefined);
+});

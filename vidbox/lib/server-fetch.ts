@@ -2,6 +2,13 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { isShortLink, mergeResolved, parseVideoUrl, type Video } from "./video.ts";
+import {
+  canCheckAvailability,
+  judgeHttpStatus,
+  judgeOembedStatus,
+  unknownAvailability,
+  type Availability,
+} from "./availability.ts";
 
 const OEMBED: Record<string, string> = {
   youtube: "https://www.youtube.com/oembed?format=json&url=",
@@ -9,7 +16,14 @@ const OEMBED: Record<string, string> = {
   dailymotion: "https://www.dailymotion.com/services/oembed?format=json&url=",
 };
 
-export type Meta = { title: string | null; author: string | null; thumb: string | null; desc: string | null };
+export type Meta = {
+  title: string | null;
+  author: string | null;
+  thumb: string | null;
+  desc: string | null;
+  /** 이용 여부 판별 (확실한 경우만 unavailable, 애매하면 unknown) */
+  avail: Availability;
+};
 
 const UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -24,7 +38,14 @@ const hostOf = (u: string) => {
   }
 };
 
-export type PageMeta = { url: string | null; title: string | null; desc: string | null; thumb: string | null };
+export type PageMeta = {
+  url: string | null;
+  title: string | null;
+  desc: string | null;
+  thumb: string | null;
+  /** 마지막 HTTP 응답 코드 (웹 글 수집 시에만) */
+  httpStatus?: number | null;
+};
 
 function decodeEntities(s: string) {
   return s
@@ -151,9 +172,9 @@ export async function fetchWebMeta(start: string): Promise<PageMeta> {
         cur = new URL(loc, cur).href;
         continue;
       }
-      if (!r.ok) return none;
+      if (!r.ok) return { ...none, httpStatus: r.status };
       const ct = r.headers.get("content-type") ?? "";
-      if (ct && !/text\/html|application\/xhtml/i.test(ct)) return none;
+      if (ct && !/text\/html|application\/xhtml/i.test(ct)) return { ...none, httpStatus: r.status };
       const reader = r.body?.getReader();
       let html = "";
       if (reader) {
@@ -167,7 +188,7 @@ export async function fetchWebMeta(start: string): Promise<PageMeta> {
         reader.cancel().catch(() => {});
       }
       const m = parsePageMeta(html);
-      return { ...m, url: m.url ?? (cur !== start ? cur : null) };
+      return { ...m, url: m.url ?? (cur !== start ? cur : null), httpStatus: r.status };
     }
   } catch {
     /* 실패하면 빈 결과 — 저장 자체는 막지 않음 */
@@ -232,15 +253,22 @@ export async function fetchPageMeta(start: string): Promise<PageMeta> {
 
 /** 정해진 oEmbed 주소로만 요청 (임의 주소를 서버가 대신 열지 않음). Facebook·Instagram·Threads는 페이지 미리보기 정보 */
 export async function fetchMeta(v: Video): Promise<Meta> {
-  const none = { title: null, author: null, thumb: null, desc: null };
+  const none = { title: null, author: null, thumb: null, desc: null, avail: unknownAvailability(v.provider) };
   if (v.provider === "web") {
     const m = await fetchWebMeta(v.url);
-    return { title: m.title, author: null, thumb: m.thumb, desc: m.desc };
+    return { title: m.title, author: null, thumb: m.thumb, desc: m.desc, avail: judgeHttpStatus(m.httpStatus ?? null) };
   }
   if (v.provider === "facebook" || v.provider === "instagram" || v.provider === "threads") {
     const m = await fetchPageMeta(v.url);
     // Threads og:title은 "Threads의 ○○(@사용자)님"이라 게시물 글(og:description)이 제목으로 낫다
-    return { title: v.provider === "threads" ? (m.desc ?? m.title) : m.title, author: null, thumb: m.thumb, desc: m.desc };
+    // Facebook·Instagram·Threads는 정상이어도 수집이 막혀 이용 불가로 판정하지 않는다
+    return {
+      title: v.provider === "threads" ? (m.desc ?? m.title) : m.title,
+      author: null,
+      thumb: m.thumb,
+      desc: m.desc,
+      avail: unknownAvailability(v.provider),
+    };
   }
   if (!OEMBED[v.provider]) return none;
   try {
@@ -248,13 +276,14 @@ export async function fetchMeta(v: Video): Promise<Meta> {
       signal: AbortSignal.timeout(5000),
       next: { revalidate: 86400 },
     } as RequestInit);
-    if (!r.ok) return none;
+    if (!r.ok) return { ...none, avail: judgeOembedStatus(r.status) };
     const j = (await r.json()) as { title?: unknown; thumbnail_url?: unknown; author_name?: unknown };
     return {
       title: typeof j.title === "string" ? j.title.slice(0, 300) : null,
       author: typeof j.author_name === "string" ? j.author_name.slice(0, 100) : null,
       thumb: typeof j.thumbnail_url === "string" && j.thumbnail_url.startsWith("https://") ? j.thumbnail_url : null,
       desc: null,
+      avail: judgeOembedStatus(r.status),
     };
   } catch {
     return none;
@@ -310,4 +339,45 @@ export async function parseWithResolve(text: string): Promise<Video | null> {
     if (rv) return mergeResolved(v, rv);
   }
   return v;
+}
+
+/**
+ * 이용 여부만 확인한다. 확실한 신호(삭제·비공개·404)일 때만 unavailable,
+ * 그 밖에는 unknown으로 돌려줘 오판을 막는다.
+ */
+export async function checkAvailability(v: Video): Promise<Availability> {
+  if (!canCheckAvailability(v.provider)) return unknownAvailability(v.provider);
+  if (OEMBED[v.provider]) {
+    try {
+      const r = await fetch(OEMBED[v.provider] + encodeURIComponent(v.url), {
+        signal: AbortSignal.timeout(5000),
+      });
+      r.body?.cancel().catch(() => {});
+      return judgeOembedStatus(r.status);
+    } catch {
+      return unknownAvailability(v.provider);
+    }
+  }
+  // 일반 웹·영상 파일: 리디렉션을 따라가며 마지막 응답 코드만 본다(본문은 읽지 않음)
+  let cur = v.url;
+  try {
+    for (let i = 0; i < 5; i++) {
+      if (!(await isPublicWebUrl(cur))) return unknownAvailability(v.provider);
+      const r = await fetch(cur, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(6000),
+        headers: { "User-Agent": UA, Accept: "text/html,video/*,*/*" },
+      });
+      r.body?.cancel().catch(() => {});
+      const loc = r.headers.get("location");
+      if (r.status >= 300 && r.status < 400 && loc) {
+        cur = new URL(loc, cur).href;
+        continue;
+      }
+      return judgeHttpStatus(r.status);
+    }
+  } catch {
+    /* 네트워크 오류는 확인 불가 */
+  }
+  return unknownAvailability(v.provider);
 }
