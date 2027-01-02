@@ -25,7 +25,7 @@ type Store = {
 
 const KEY = "mytube:v1";
 // 화면에 보이는 버전 표시 — 폰이 구버전(캐시)인지 한눈에 확인용. 배포마다 올림
-export const APP_VERSION = "2027.01.01-2";
+export const APP_VERSION = "2027.01.02-1";
 const EMPTY: Store = {
   favorites: [], groups: [DEFAULT_GROUP], history: [], hideShorts: false, favAt: 0, histAt: 0, tombs: {}, later: [], laterAt: 0, musicLists: [], musicAt: 0, appleSaveRequests: [], appleSaveAt: 0,
 };
@@ -1249,7 +1249,26 @@ function MusicView({
 	const [importing, setImporting] = useState("");
 	const [view, setView] = useState<"list" | "search" | "import">("list");
 	const [appleUrl, setAppleUrl] = useState("");
-	const [sel,	setSel]	=	useState(0);
+	// 선택한 플레이리스트는 이름으로 기억한다(기기 전용, 동기화 상태와 분리).
+	// 목록 순서가 바뀌거나 동기화로 다시 와도 같은 플레이리스트를 가리킨다.
+	const [selName, setSelName] = useState<string | null>(null);
+	const [pickerOpen, setPickerOpen] = useState(false);
+	useEffect(() => {
+		try {
+			const saved = localStorage.getItem("mytube:musicSel");
+			if (saved) setSelName(saved);
+		} catch {}
+	}, []);
+	const chooseList = (name: string | null) => {
+		setSelName(name);
+		setPickerOpen(false);
+		try {
+			if (name) localStorage.setItem("mytube:musicSel", name);
+			else localStorage.removeItem("mytube:musicSel");
+		} catch {}
+	};
+	const selFound = lists.findIndex((l) => l.name === selName);
+	const sel = selFound >= 0 ? selFound : 0;
 
 	useEffect(() => {
 		// 동기화 전 로컬 목록은 한 번만 가져온다 (동기화된 목록이 있으면 그쪽 우선)
@@ -1327,7 +1346,7 @@ function MusicView({
 			}
 			const next = [...lists.filter((l) => l.name !== name), { name, tracks }];
 			save(next);
-			setSel(next.length - 1);
+			chooseList(name);
 			notify(name + " " + tracks.length + "곡 가져왔습니다.");
 		} finally {
 			setImporting("");
@@ -1361,7 +1380,7 @@ function MusicView({
 	const addTrack	=	(v:	Video)	=>	{
 		if	(!lists.length)	{
 			save([{	name:	"내\u0020플레이리스트",	tracks:	[v]	}]);
-			setSel(0);
+			chooseList("내 플레이리스트");
 			notify("내\u0020플레이리스트에\u0020담았습니다.");
 			return;
 		}
@@ -1382,14 +1401,15 @@ function MusicView({
 		const	name	=	prompt("새\u0020플레이리스트\u0020이름")?.trim();
 		if	(!name)	return;
 		save([...lists,	{	name,	tracks:	[]	}]);
-		setSel(lists.length);
+		chooseList(name);
 	};
 
 	const	deleteList	=	()	=>	{
 		if	(!cur)	return;
 		if	(!confirm(`'${cur.name}'\u0020플레이리스트를\u0020삭제할까요?`))	return;
-		save(lists.filter((_,	i)	=>	i	!==	sel));
-		setSel(0);
+		const rest = lists.filter((_,	i)	=>	i	!==	sel);
+		save(rest);
+		chooseList(rest[0]?.name ?? null);
 	};
 
 	const	removeTrack	=	(index:	number)	=>	{
@@ -1538,21 +1558,42 @@ function MusicView({
 			{importing && <p className="muted small">{importing}</p>}
 			</>)}
 			{view === "list" && (<>
-			<div className="chips">
-					{lists.map((l,	i)	=>	(
+			<div className="plist-bar">
+				{cur ? (
+					<>
+						<span className="plist-cur">
+							<strong>{cur.name}</strong>
+							<small>{cur.tracks.length}곡</small>
+						</span>
+						<button type="button" className="chip" aria-expanded={pickerOpen} onClick={() => setPickerOpen((o) => !o)}>
+							{pickerOpen ? "닫기" : "바꾸기"}
+						</button>
+					</>
+				) : (
+					<button type="button" className="chip" onClick={createList}>
+						＋ 새 플레이리스트
+					</button>
+				)}
+			</div>
+			{pickerOpen && cur && (
+				<div className="plist-picker">
+					<button type="button" className="plist-item plist-new" onClick={createList}>
+						<span>＋ 새 플레이리스트</span>
+					</button>
+					{lists.map((l, i) => (
 						<button
 							type="button"
 							key={`${l.name}-${i}`}
-							className={i	===	sel	?	"chip	on"	:	"chip"}
-							onClick={()	=>	setSel(i)}
+							className={i === sel ? "plist-item on" : "plist-item"}
+							aria-current={i === sel || undefined}
+							onClick={() => chooseList(l.name)}
 						>
-							{l.name}	·	{l.tracks.length}곡
+							<span className="plist-name">{l.name}</span>
+							<small>{l.tracks.length}곡{i === sel ? " · 선택됨" : ""}</small>
 						</button>
 					))}
-					<button	type="button"	className="chip"	onClick={createList}>
-						＋	새	플레이리스트
-					</button>
 				</div>
+			)}
 				{cur	?	(
 					<>
 						<div	className="chips">

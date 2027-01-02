@@ -553,3 +553,18 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 .tap-play-x { position: absolute; right: 6px; top: 6px; z-index: 7; border: 0; cursor: pointer;
   background: rgba(0,0,0,.55); color: #fff; border-radius: 999px; width: 28px; height: 28px; }
 .pv.mini .tap-play-x { display: none; }
+
+/* ── 음악 플레이리스트 선택: 현재 한 줄 + 펼치는 세로 목록 ── */
+.plist-bar { display: flex; align-items: center; gap: 10px; padding: 2px 0 10px; }
+.plist-cur { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.plist-cur strong { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plist-cur small { color: var(--muted); flex: none; }
+.plist-bar .chip { flex: none; min-height: 40px; padding: 8px 18px; }
+.plist-picker { display: grid; gap: 6px; padding-bottom: 12px; }
+.plist-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 13px 14px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text); font-size: 15px; }
+.plist-item .plist-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plist-item small { color: var(--muted); flex: none; }
+.plist-item.on { border-color: var(--text); font-weight: 700; }
+.plist-item.plist-new { justify-content: center; color: var(--muted); }
